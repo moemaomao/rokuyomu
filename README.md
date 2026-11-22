@@ -4,7 +4,7 @@ Multi-source **manga, comics & light novel** reader built with **SvelteKit** on 
 
 Browse latest updates and search across many sources (manga, manhwa, manhua, doujin, adult titles, light novels, and more) in one UI.
 
-**Live:** [rokuyomu.mikoroku.workers.dev](https://rokuyomu.mikoroku.workers.dev) · **Repo:** [moemaomao/rokuyomu](https://github.com/moemaomao/rokuyomu)
+**Live:** [rokuyomu.mikoroku.workers.dev](https://rokuyomu.rokuyomu.workers.dev) · **Repo:** [moemaomao/rokuyomu](https://github.com/moemaomao/rokuyomu)
 
 ---
 
