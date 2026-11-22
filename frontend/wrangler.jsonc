@@ -26,8 +26,8 @@
 	},
 	"kv_namespaces": [
 		{
-			"binding": "MIKOROKU_CACHE",
-			"id": "bed9746f9fc74d819eaa01aa31b9cf94"
+			"binding": "rokuyomu_cache",
+			"id": "f2fb02bd870b499ebf7cc13662e44a81"
 		}
 	],
 	"triggers": {
