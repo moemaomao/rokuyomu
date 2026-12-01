@@ -255,8 +255,6 @@ export class MangaDexSource extends BaseSource {
 			: new Error('MangaDex request failed');
 	}
 
-	// ── Helpers ──────────────────────────────────────────────────────────────
-
 	private normalizeLang(lang?: string): string | null {
 		const raw = String(lang || '')
 			.trim()
@@ -503,8 +501,6 @@ export class MangaDexSource extends BaseSource {
 		return covers;
 	}
 
-	// ── Catalog ──────────────────────────────────────────────────────────────
-
 	async getLatestManga(
 		page: number,
 		opts?: { lang?: string; type?: string }
@@ -635,8 +631,6 @@ export class MangaDexSource extends BaseSource {
 			return [];
 		}
 	}
-
-	// ── Details ──────────────────────────────────────────────────────────────
 
 	async getMangaDetails(
 		mangaId: string,
