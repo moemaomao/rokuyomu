@@ -215,6 +215,7 @@ const SOURCES: SourceMeta[] = [
 	{ id: 'lunatoons', name: 'Luna Toons' },
 	{ id: 'literaturecity', name: 'Literature City' },
 	{ id: 'secondlifetranslations', name: 'Second Life Translations' },
+	{ id: 'soraraw', name: 'Soraraw' },
 ];
 
 export function getSourceList(): SourceMeta[] {

@@ -115,8 +115,10 @@ import { DrakeComicSource } from '../impl/manga/DrakeComic';
 import { ErisScansSource } from '../impl/manga/ErisScans';
 import { KitsuneDawnSource } from '../impl/manga/KitsuneDawn';
 import { LunaToonsSource } from '../impl/manga/LunaToons';
+import { SorarawSource } from '../impl/manga/Soraraw';
 
 const mangaSources: Record<string, IMangaSource> = {
+	soraraw: new SorarawSource(),
 	lunatoons: new LunaToonsSource(),
 	kitsunedawn: new KitsuneDawnSource(),
 	erisscans: new ErisScansSource(),

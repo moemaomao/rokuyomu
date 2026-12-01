@@ -16,6 +16,12 @@
 	import { downloadChapter } from '$lib/utils/downloadManga';
 	import { autoDownloadMangaChapter } from '$lib/utils/autoDownloadOnRead';
 	import {
+		CANVA2_SOURCES,
+		descrambleCanva2Blob,
+		descrambleCanva2Url,
+		parseCanva2Tag
+	} from '$lib/utils/canva2Descramble';
+	import {
 		getOfflineMangaChapter,
 		hasOfflineMangaChapter,
 		listOfflineMangaChapters,
@@ -43,6 +49,8 @@ let {
 } = $derived(data);
 
 let pages = $state<string[]>([]);
+	let canva2ObjectUrls = $state<Record<string, string>>({});
+	let canva2Loading = $state(false);
 	let offlineMode = $state(false);
 	let offlineObjectUrls = $state<string[]>([]);
 	let readChapterIds = $state(new Set<string>());
@@ -133,12 +141,29 @@ $effect(() => {
 					const urls: string[] = [];
 					for (let i = 0; i < total; i++) {
 						if (cancelled) return;
+						let imageUrl: string;
 						try {
-							urls.push(URL.createObjectURL(row.pages[i].blob));
+							const chapterNumericId =
+								CANVA2_SOURCES.has(src) ? parseCanva2Tag(incoming[i] || '') : null;
+							imageUrl =
+								chapterNumericId
+									? await descrambleCanva2Blob(row.pages[i].blob, chapterNumericId)
+									: URL.createObjectURL(row.pages[i].blob);
 						} catch (e) {
-							console.warn('[reader] objectURL', i, e);
-							break;
+							console.error('[reader] offline Canva2 descramble failed', i, e);
+							try {
+								imageUrl = URL.createObjectURL(row.pages[i].blob);
+							} catch (objectUrlError) {
+								console.warn('[reader] objectURL', i, objectUrlError);
+								break;
+							}
 						}
+						if (cancelled) {
+							URL.revokeObjectURL(imageUrl);
+							for (const url of urls) URL.revokeObjectURL(url);
+							return;
+						}
+						urls.push(imageUrl);
 						if (i === Math.min(BATCH, total) - 1 || i === total - 1) {
 							offlineObjectUrls = urls.slice();
 							pages = urls.slice();
@@ -200,6 +225,63 @@ $effect(() => {
 
 	return () => {
 		cancelled = true;
+	};
+});
+
+$effect(() => {
+	if (!browser) return;
+	const sourceId = String(source || '');
+	const taggedPages =
+		CANVA2_SOURCES.has(sourceId)
+			? pages.flatMap((url) => {
+					const chapterNumericId = parseCanva2Tag(url);
+					return chapterNumericId ? [{ url, chapterNumericId }] : [];
+				})
+			: [];
+
+	canva2ObjectUrls = {};
+	if (taggedPages.length === 0) {
+		canva2Loading = false;
+		return;
+	}
+
+	let cancelled = false;
+	const createdObjectUrls: string[] = [];
+	canva2Loading = true;
+	void (async () => {
+		const results: Array<[string, string]> = [];
+		for (let i = 0; i < taggedPages.length; i += 3) {
+			const batch = taggedPages.slice(i, i + 3);
+			const batchResults = await Promise.all(
+				batch.map(async ({ url, chapterNumericId }): Promise<[string, string] | null> => {
+					try {
+						return [url, await descrambleCanva2Url(url, chapterNumericId)];
+					} catch (error) {
+						console.error('[reader] Canva2 descramble failed', url, error);
+						return null;
+					}
+				})
+			);
+			if (cancelled) {
+				for (const result of batchResults) {
+					if (result) URL.revokeObjectURL(result[1]);
+				}
+				return;
+			}
+			for (const result of batchResults) {
+				if (result) {
+					results.push(result);
+					createdObjectUrls.push(result[1]);
+				}
+			}
+			canva2ObjectUrls = Object.fromEntries(results);
+		}
+		if (!cancelled) canva2Loading = false;
+	})();
+
+	return () => {
+		cancelled = true;
+		for (const url of createdObjectUrls) URL.revokeObjectURL(url);
 	};
 });
 
@@ -868,7 +950,7 @@ $effect(() => {
 
 	<!-- Reader -->
 	<main id="reader" class="relative mx-auto w-full max-w-[900px] flex-1 pb-20">
-		{#if chapterLoading}
+		{#if chapterLoading || canva2Loading}
 			<div
 				class="flex min-h-[50vh] flex-col items-center justify-center gap-3 py-16 text-center
 					{isDarkMode ? 'text-zinc-500' : 'text-zinc-400'}"
@@ -889,7 +971,7 @@ $effect(() => {
 			{#each pages as pageUrl, i (imgEpoch + '-' + i)}
 				<div class="w-full leading-none">
 					<img
-						src={proxyImage(pageUrl)}
+						src={proxyImage(canva2ObjectUrls[pageUrl] || pageUrl)}
 						alt="Page {i + 1}"
 						class="block w-full"
 						loading={i < 4 ? 'eager' : 'lazy'}
@@ -902,7 +984,9 @@ $effect(() => {
 			<div class="flex h-[calc(100vh-140px)] w-full items-center justify-center">
 				{#key imgEpoch + '-' + currentPageIndex}
 					<img
-						src={proxyImage(pages[currentPageIndex])}
+						src={proxyImage(
+							canva2ObjectUrls[pages[currentPageIndex]] || pages[currentPageIndex]
+						)}
 						alt="Page {currentPageIndex + 1}"
 						class="max-h-full max-w-full object-contain"
 						referrerpolicy="no-referrer"
