@@ -322,8 +322,6 @@ export class SorarawSource extends BaseSource {
 			.filter((x): x is Manga => !!x);
 	}
 
-	// ── Search (mangas_N.json index) ────────────────────────────────────────
-
 	private searchIndexCache: RawListItem[] | null = null;
 
 	private async loadSearchIndex(): Promise<RawListItem[]> {
@@ -372,8 +370,6 @@ export class SorarawSource extends BaseSource {
 			.map((it) => this.mapListItem(it))
 			.filter((x): x is Manga => !!x);
 	}
-
-	// ── Details + chapter list ──────────────────────────────────────────────
 
 	async getMangaDetails(
 		mangaId: string,
@@ -464,8 +460,6 @@ export class SorarawSource extends BaseSource {
 			...(authors[1] ? { artists: [authors[1]] } as object : {})
 		} as MangaDetails;
 	}
-
-	// ── Chapter pages ───────────────────────────────────────────────────────
 
 	private parseChapterParts(chapterId: string): {
 		slug: string;
