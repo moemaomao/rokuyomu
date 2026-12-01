@@ -26,11 +26,20 @@
 		BookOpen,
 		Download
 	} from 'lucide-svelte';
-	import { getFirstOfflineChapterHref } from '$lib/utils/offlineChapter';
+	import {
+		countOfflineMangaChapters,
+		getFirstOfflineChapterHref,
+		listAllOfflineMangaChapters
+	} from '$lib/utils/offlineChapter';
 	import { isNovelSource, chapterHref } from '$lib/utils/novelSources';
 	import { proxyImage } from '$lib/utils/image';
 	import { getOfflineCoverObjectUrl } from '$lib/utils/cacheCover';
-	import { rebuildLibraryTitleMetadata } from '$lib/utils/localFs';
+	import {
+		pickLibraryRoot,
+		rebuildLibraryTitleMetadata,
+		requestStoredLibraryRoot,
+		saveMangaChapterToDisk
+	} from '$lib/utils/localFs';
 	import {
 		getPreferences,
 		subscribePreferences,
@@ -40,6 +49,7 @@
 	let items = $state<LibraryEntry[]>([]);
 	let prefs = $state<AppPreferences>(getPreferences());
 	let busy = $state(false);
+	let offlineMangaCount = $state(0);
 	let removingKeys = $state<Set<string>>(new Set());
 	let syncingKey = $state('');
 	let syncingBookmarks = $state(false);
@@ -104,6 +114,7 @@
 	async function load() {
 		diskOk = librarySupportsDisk();
 		folderStatus = await getLibraryFolderStatus();
+		offlineMangaCount = await countOfflineMangaChapters();
 		if (!isLibraryReady()) {
 			items = sortedItems(await ensureLibraryLoaded());
 		} else {
@@ -407,6 +418,109 @@
 				: 'Could not restore access to the linked folder. Choose the folder again to reconnect it.';
 			folderStatus = await getLibraryFolderStatus();
 		} finally {
+			busy = false;
+		}
+	}
+
+	async function handleExportOfflineManga() {
+		if (busy || batch.active) return;
+		if (!offlineMangaCount) {
+			msg = 'There are no offline manga chapters to export.';
+			return;
+		}
+		if (!diskOk) {
+			msg = 'Folder export requires a desktop browser that supports folder access, such as Chrome or Edge.';
+			return;
+		}
+
+		busy = true;
+		msg = '';
+		try {
+			const root = (await requestStoredLibraryRoot()) || (await pickLibraryRoot());
+			if (!root) {
+				msg = 'Folder access was not granted. No offline chapters were changed.';
+				return;
+			}
+			folderStatus = await getLibraryFolderStatus();
+
+			const chapters = await listAllOfflineMangaChapters();
+			const total = chapters.length;
+			if (!total) {
+				offlineMangaCount = 0;
+				msg = 'No offline manga chapter images were found to export.';
+				return;
+			}
+
+			batch = {
+				active: true,
+				title: 'All offline manga',
+				current: 0,
+				total,
+				chapterLabel: `0 / ${total}`,
+				phase: 'export',
+				errors: 0,
+				cancelled: false
+			};
+
+			let completed = 0;
+			let errors = 0;
+			for (const chapter of chapters) {
+				if (batch.cancelled) break;
+				const mangaTitle = chapter.mangaTitle || 'Manga';
+				const chapterTitle = chapter.chapterTitle || chapter.chapterId || 'Chapter';
+				batch = {
+					...batch,
+					current: completed,
+					chapterLabel: `${completed + 1} / ${total} — ${mangaTitle} · ${chapterTitle}`
+				};
+				try {
+					await saveMangaChapterToDisk({
+						root,
+						mangaTitle,
+						chapterTitle,
+						pages: chapter.pages,
+						meta: {
+							source: chapter.sourceId,
+							mangaId: chapter.mangaId,
+							mangaTitle,
+							chapterId: chapter.chapterId,
+							chapterTitle,
+							savedAt: chapter.savedAt,
+							pageCount: chapter.pages.length
+						}
+					});
+				} catch (error) {
+					console.error('[offline export] failed to save chapter', chapter.key, error);
+					errors++;
+					batch = { ...batch, errors };
+				} finally {
+					completed++;
+					batch = {
+						...batch,
+						current: completed,
+						chapterLabel: `${completed} / ${total} — ${mangaTitle} · ${chapterTitle}`
+					};
+				}
+			}
+
+			const saved = completed - errors;
+			msg = batch.cancelled
+				? `Export cancelled: ${saved} of ${total} chapter(s) copied. Browser offline copies were kept.`
+				: `Export finished: ${saved} of ${total} chapter(s) copied to Rokuyomu/Download/Manga.${errors ? ` ${errors} failed; see the console for details.` : ''} Browser offline copies were kept.`;
+		} catch (error) {
+			console.error('[offline export] failed', error);
+			msg = error instanceof Error ? `Export failed: ${error.message}` : 'Export failed.';
+		} finally {
+			batch = {
+				active: false,
+				title: '',
+				current: 0,
+				total: 0,
+				chapterLabel: '',
+				phase: '',
+				errors: 0,
+				cancelled: false
+			};
 			busy = false;
 		}
 	}
@@ -880,6 +994,16 @@
 			</button>
 			<button
 				type="button"
+				onclick={handleExportOfflineManga}
+				disabled={busy || batch.active || offlineMangaCount === 0 || !diskOk}
+				class="flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-sm text-emerald-700 transition hover:bg-emerald-500/20 disabled:opacity-50 dark:border-emerald-600/50 dark:bg-emerald-600/15 dark:text-emerald-200 dark:hover:bg-emerald-600/30"
+				title="Copy manga chapters from browser offline storage to the linked folder"
+			>
+				<FolderOpen class="h-4 w-4" />
+				Export offline manga
+			</button>
+			<button
+				type="button"
 				onclick={handleSync}
 				disabled={busy || batch.active}
 				class="flex items-center gap-1.5 rounded-lg border border-violet-500/40 bg-violet-500/10 px-3 py-1.5 text-sm text-violet-700 transition hover:bg-violet-500/20 disabled:opacity-50 dark:border-violet-600/50 dark:bg-violet-600/15 dark:text-violet-200 dark:hover:bg-violet-600/30"
@@ -909,7 +1033,7 @@
 			<div class="mb-2 flex flex-wrap items-center justify-between gap-2">
 				<div class="min-w-0">
 					<p class="truncate text-sm font-semibold text-violet-900 dark:text-violet-100">
-						Batch download · {batch.title}
+						{batch.phase === 'export' ? 'Export offline manga' : 'Batch download'} · {batch.title}
 					</p>
 					<p class="mt-0.5 truncate text-xs text-violet-700/80 dark:text-violet-300/80">
 						{batch.chapterLabel}
@@ -1012,6 +1136,10 @@
 					newest update.
 				</li>
 				<li>
+					<strong>Export offline manga</strong> copies manga chapters already stored in this
+					browser to the selected folder; it does not remove the browser copies.
+				</li>
+				<li>
 					Browsers without folder access cannot save directly into a device folder: manga downloads
 					fall back to ZIP / single files. Auto-downloads remain in the app's offline browser storage.
 				</li>
@@ -1019,7 +1147,7 @@
 		</div>
 	</div>
 
-	{#if items.length === 0}
+	{#if items.length === 0 && offlineMangaCount === 0}
 		<div
 			class="flex flex-col items-center justify-center py-16 text-center text-zinc-500 dark:text-zinc-500"
 		>
@@ -1028,6 +1156,15 @@
 			<p class="mt-1 max-w-sm text-xs text-zinc-500 opacity-80">
 				Click <strong>Sync Bookmarks</strong> or download a chapter from a title page — entries
 				will show up here.
+			</p>
+		</div>
+	{:else if items.length === 0}
+		<div class="col-span-full rounded-xl border border-zinc-200 p-6 text-center dark:border-zinc-800">
+			<p class="text-sm font-medium text-zinc-800 dark:text-zinc-200">
+				{offlineMangaCount} offline manga chapter(s) are ready to export.
+			</p>
+			<p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+				Use <strong>Export offline manga</strong> above to copy them to your computer.
 			</p>
 		</div>
 	{:else}

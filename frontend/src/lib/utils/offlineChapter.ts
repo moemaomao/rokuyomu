@@ -245,6 +245,21 @@ export async function listOfflineMangaChapters(
 		);
 }
 
+export async function listAllOfflineMangaChapters(): Promise<OfflineMangaChapter[]> {
+	const db = await getDB();
+	const all = await db.getAll('mangaChapters');
+	return all.sort(
+		(a, b) =>
+			a.mangaTitle.localeCompare(b.mangaTitle) ||
+			chapterSortKey(a.chapterTitle, a.chapterId) - chapterSortKey(b.chapterTitle, b.chapterId)
+	);
+}
+
+export async function countOfflineMangaChapters(): Promise<number> {
+	const db = await getDB();
+	return db.count('mangaChapters');
+}
+
 export async function saveOfflineNovelChapter(opts: {
 	sourceId: string;
 	mangaId: string;
