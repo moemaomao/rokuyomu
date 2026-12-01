@@ -222,6 +222,22 @@ Setelah deploy, catat URL HTTPS scraper. Host harus dapat dijangkau dari Cloudfl
 
 ### 6.2 Frontend ke Cloudflare Workers
 
+#### Opsi A: Otomatis via Git Integration (Cloudflare Dashboard)
+
+Jika menghubungkan repositori GitHub langsung ke Cloudflare Workers (**Workers & Pages > [Nama Worker] > Settings > Builds**), sesuaikan pengaturan **Build configuration** dan **Build watch paths** seperti berikut:
+
+- **Build configuration:**
+  - **Build command:** `pnpm install && pnpm run build`
+  - **Deploy command:** `npx wrangler deploy`
+  - **Version command:** `npx wrangler versions upload`
+  - **Root directory:** `/frontend`
+- **Build watch paths:**
+  - **Include paths:** `*`
+  - **Exclude paths:** `node_modules/**, .git/`
+- **API token:** Pilih atau buat API token dengan izin deployment Workers.
+
+#### Opsi B: Manual via CLI
+
 1. Isi ID KV dan URL publik scraper di `frontend/wrangler.jsonc`.
 2. Login ke Cloudflare:
    ```bash
