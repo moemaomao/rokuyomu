@@ -16,11 +16,11 @@
 	import { downloadChapter } from '$lib/utils/downloadManga';
 	import { autoDownloadMangaChapter } from '$lib/utils/autoDownloadOnRead';
 	import {
-		CANVA2_SOURCES,
-		descrambleCanva2Blob,
-		descrambleCanva2Url,
-		parseCanva2Tag
-	} from '$lib/utils/canva2Descramble';
+		descrambleSoraBlob,
+		descrambleSoraUrl,
+		parseSoraScrambleTag,
+		SORA_SOURCES
+	} from '$lib/utils/soraDescramble';
 	import {
 		getOfflineMangaChapter,
 		hasOfflineMangaChapter,
@@ -49,8 +49,8 @@ let {
 } = $derived(data);
 
 let pages = $state<string[]>([]);
-	let canva2ObjectUrls = $state<Record<string, string>>({});
-	let canva2Loading = $state(false);
+	let soraObjectUrls = $state<Record<string, string>>({});
+	let soraLoading = $state(false);
 	let offlineMode = $state(false);
 	let offlineObjectUrls = $state<string[]>([]);
 	let readChapterIds = $state(new Set<string>());
@@ -143,14 +143,13 @@ $effect(() => {
 						if (cancelled) return;
 						let imageUrl: string;
 						try {
-							const chapterNumericId =
-								CANVA2_SOURCES.has(src) ? parseCanva2Tag(incoming[i] || '') : null;
-							imageUrl =
-								chapterNumericId
-									? await descrambleCanva2Blob(row.pages[i].blob, chapterNumericId)
-									: URL.createObjectURL(row.pages[i].blob);
+							const meta =
+								SORA_SOURCES.has(src) ? parseSoraScrambleTag(incoming[i] || '') : null;
+							imageUrl = meta
+								? await descrambleSoraBlob(row.pages[i].blob, meta)
+								: URL.createObjectURL(row.pages[i].blob);
 						} catch (e) {
-							console.error('[reader] offline Canva2 descramble failed', i, e);
+							console.error('[reader] offline Sora descramble failed', i, e);
 							try {
 								imageUrl = URL.createObjectURL(row.pages[i].blob);
 							} catch (objectUrlError) {
@@ -232,32 +231,32 @@ $effect(() => {
 	if (!browser) return;
 	const sourceId = String(source || '');
 	const taggedPages =
-		CANVA2_SOURCES.has(sourceId)
+		SORA_SOURCES.has(sourceId)
 			? pages.flatMap((url) => {
-					const chapterNumericId = parseCanva2Tag(url);
-					return chapterNumericId ? [{ url, chapterNumericId }] : [];
+					const meta = parseSoraScrambleTag(url);
+					return meta ? [{ url, meta }] : [];
 				})
 			: [];
 
-	canva2ObjectUrls = {};
+	soraObjectUrls = {};
 	if (taggedPages.length === 0) {
-		canva2Loading = false;
+		soraLoading = false;
 		return;
 	}
 
 	let cancelled = false;
 	const createdObjectUrls: string[] = [];
-	canva2Loading = true;
+	soraLoading = true;
 	void (async () => {
 		const results: Array<[string, string]> = [];
 		for (let i = 0; i < taggedPages.length; i += 3) {
 			const batch = taggedPages.slice(i, i + 3);
 			const batchResults = await Promise.all(
-				batch.map(async ({ url, chapterNumericId }): Promise<[string, string] | null> => {
+				batch.map(async ({ url, meta }): Promise<[string, string] | null> => {
 					try {
-						return [url, await descrambleCanva2Url(url, chapterNumericId)];
+						return [url, await descrambleSoraUrl(url, meta)];
 					} catch (error) {
-						console.error('[reader] Canva2 descramble failed', url, error);
+						console.error('[reader] Sora descramble failed', url, error);
 						return null;
 					}
 				})
@@ -274,9 +273,9 @@ $effect(() => {
 					createdObjectUrls.push(result[1]);
 				}
 			}
-			canva2ObjectUrls = Object.fromEntries(results);
+			soraObjectUrls = Object.fromEntries(results);
 		}
-		if (!cancelled) canva2Loading = false;
+		if (!cancelled) soraLoading = false;
 	})();
 
 	return () => {
@@ -950,7 +949,7 @@ $effect(() => {
 
 	<!-- Reader -->
 	<main id="reader" class="relative mx-auto w-full max-w-[900px] flex-1 pb-20">
-		{#if chapterLoading || canva2Loading}
+		{#if chapterLoading || soraLoading}
 			<div
 				class="flex min-h-[50vh] flex-col items-center justify-center gap-3 py-16 text-center
 					{isDarkMode ? 'text-zinc-500' : 'text-zinc-400'}"
@@ -971,7 +970,7 @@ $effect(() => {
 			{#each pages as pageUrl, i (imgEpoch + '-' + i)}
 				<div class="w-full leading-none">
 					<img
-						src={proxyImage(canva2ObjectUrls[pageUrl] || pageUrl)}
+						src={proxyImage(soraObjectUrls[pageUrl] || pageUrl)}
 						alt="Page {i + 1}"
 						class="block w-full"
 						loading={i < 4 ? 'eager' : 'lazy'}
@@ -985,7 +984,7 @@ $effect(() => {
 				{#key imgEpoch + '-' + currentPageIndex}
 					<img
 						src={proxyImage(
-							canva2ObjectUrls[pages[currentPageIndex]] || pages[currentPageIndex]
+							soraObjectUrls[pages[currentPageIndex]] || pages[currentPageIndex]
 						)}
 						alt="Page {currentPageIndex + 1}"
 						class="max-h-full max-w-full object-contain"

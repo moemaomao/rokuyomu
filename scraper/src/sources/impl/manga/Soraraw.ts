@@ -16,7 +16,7 @@ import { createDecipheriv } from 'crypto';
 import { BaseSource } from '../../BaseSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import { fetchWithCf } from '../../../lib/fetchWithCf';
-import { tagCanva2Url } from './canva2Descramble';
+import { tagSoraScrambleUrl } from './canva2Descramble';
 
 const PER_PAGE = 24;
 const THUMB_BASE = 'https://i.mangaraw.lat';
@@ -92,6 +92,7 @@ type NextData = {
 					manga_id?: number | string;
 					manga?: { id: number };
 					mode?: string;
+					token?: string;
 					updated_at?: string;
 					uuid?: string;
 					_b?: string;
@@ -127,7 +128,8 @@ export class SorarawSource extends BaseSource {
 
 	private statusFromType(t?: string | null): string {
 		const u = String(t || '').toLowerCase();
-		if (u === 'complete' || u === 'completed' || u === '完結') return 'Completed';
+		if (u === 'complete' || u === 'completed' || u === '完結')
+			return 'Completed';
 		if (u === 'hiatus') return 'Hiatus';
 		return 'Ongoing';
 	}
@@ -246,7 +248,9 @@ export class SorarawSource extends BaseSource {
 		const iv = xored.subarray(0, 16);
 		const ct = xored.subarray(16);
 		const decipher = createDecipheriv('aes-256-ctr', key, iv);
-		return Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
+		return Buffer.concat([decipher.update(ct), decipher.final()]).toString(
+			'utf8'
+		);
 	}
 
 	private async fetchJsonUrl<T>(url: string): Promise<T> {
@@ -263,8 +267,7 @@ export class SorarawSource extends BaseSource {
 	private latestMergedCache: RawListItem[] | null = null;
 
 	private itemUpdatedTs(it: RawListItem): number {
-		const raw =
-			it.c_published_at || it.c_published || it.updated_at || '';
+		const raw = it.c_published_at || it.c_published || it.updated_at || '';
 		const t = Date.parse(String(raw));
 		return Number.isFinite(t) ? t : 0;
 	}
@@ -275,8 +278,7 @@ export class SorarawSource extends BaseSource {
 		const bySlug = new Map<string, RawListItem>();
 
 		for (let sitePage = 1; sitePage <= 5; sitePage++) {
-			const path =
-				sitePage <= 1 ? '/newest' : `/newest/page/${sitePage}`;
+			const path = sitePage <= 1 ? '/newest' : `/newest/page/${sitePage}`;
 			try {
 				const html = await this.fetchHtml(path);
 				const next = this.extractNextData(html);
@@ -435,7 +437,8 @@ export class SorarawSource extends BaseSource {
 				id,
 				title: this.cleanChapterTitle(ch, num),
 				number: num,
-				date: (ch.published_at || ch.updated_at || '').slice(0, 10) || undefined,
+				date:
+					(ch.published_at || ch.updated_at || '').slice(0, 10) || undefined,
 				lang: this.DEFAULT_LANG,
 				isLocked: locked || undefined
 			});
@@ -453,11 +456,11 @@ export class SorarawSource extends BaseSource {
 			authors,
 			genres,
 			chapters,
-			...(altTitles.length ? { altTitles } as object : {}),
+			...(altTitles.length ? ({ altTitles } as object) : {}),
 			...(m.published_at
 				? { release: String(m.published_at).slice(0, 10) }
 				: {}),
-			...(authors[1] ? { artists: [authors[1]] } as object : {})
+			...(authors[1] ? ({ artists: [authors[1]] } as object) : {})
 		} as MangaDetails;
 	}
 
@@ -497,7 +500,9 @@ export class SorarawSource extends BaseSource {
 			throw new Error(`Soraraw: missing/invalid chapter uuid for ${path}`);
 		}
 
-		const t = ch.updated_at ? Date.parse(ch.updated_at) || Date.now() : Date.now();
+		const t = ch.updated_at
+			? Date.parse(ch.updated_at) || Date.now()
+			: Date.now();
 		const apiUrl = `${API_IMAGE}/${mangaId}/${chapterNumericId}.json?t=${t}`;
 
 		let payload: { d?: string };
@@ -514,7 +519,13 @@ export class SorarawSource extends BaseSource {
 		}
 
 		const decrypted = this.xorDecryptBase64(payload.d, XOR_KEY);
-		let images: { id?: number; order?: number; b?: string; d?: string; t?: string }[];
+		let images: {
+			id?: number;
+			order?: number;
+			b?: string;
+			d?: string;
+			t?: string;
+		}[];
 		try {
 			images = JSON.parse(decrypted);
 		} catch {
@@ -546,8 +557,17 @@ export class SorarawSource extends BaseSource {
 				}
 			}
 		}
-		if (ch.mode === 'canva' || ch.mode === 'canva2') {
-			return pages.map((url) => tagCanva2Url(url, chapterNumericId));
+		const mode = ch.mode;
+		if (mode === 'canva' || mode === 'canva2') {
+			const token = String(ch.token || '').trim();
+			if (mode === 'canva' && !token) {
+				throw new Error(
+					`Soraraw: missing canva token for chapter ${chapterNumericId}`
+				);
+			}
+			return pages.map((url) =>
+				tagSoraScrambleUrl(url, mode, chapterNumericId, token)
+			);
 		}
 		return pages;
 	}
