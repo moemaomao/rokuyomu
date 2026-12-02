@@ -219,6 +219,7 @@ export const SOURCE_META: Record<string, SourceMeta> = {
 	secondlifetranslations: { flag: 'gb', lang: 'EN', isR18: true, color: 'bg-emerald-600' },
 	soraraw: { flag: 'jp', lang: 'JP', isR18: true, color: 'bg-blue-500' },
 	mangarsw: { flag: 'jp', lang: 'JP', isR18: true, color: 'bg-sky-600' },
+	jmanga: { flag: 'jp', lang: 'JP', isR18: false, color: 'bg-violet-600' },
 };
 
 export const DEFAULT_META: SourceMeta = {
