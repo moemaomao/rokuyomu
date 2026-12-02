@@ -770,9 +770,9 @@ export async function descrambleCanvaBlob(
 
 // ─── helpers untuk reader ──────────────────────────────────────────────────
 
-export const SORA_SOURCES = new Set(["soraraw"]);
+export const SORA_SOURCES = new Set(["soraraw", "mangarsw"]);
 export const CANVA2_QUERY = "sr_canva2";
-export const CANVA2_SOURCES = new Set(["soraraw"]);
+export const CANVA2_SOURCES = new Set(["soraraw", "mangarsw"]);
 
 export type SoraScrambleMeta = {
   mode: "canva" | "canva2";
