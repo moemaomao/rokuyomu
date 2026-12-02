@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { PageData } from './$types';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { toggleBookmark, isBookmarked } from '$lib/stores/bookmark.svelte';
 	import { toggleNotification, isNotified } from '$lib/stores/notification.svelte';
 	import { saveReading } from '$lib/stores/history';
@@ -11,8 +11,14 @@
 	} from '$lib/utils/readChapters';
 	import { downloadChapter, type DownloadProgress } from '$lib/utils/downloadManga';
 	import { downloadNovelChapterPdf, type NovelDownloadProgress } from '$lib/utils/downloadNovel';
-	import { getOfflineChapterIds, ensureLibraryLoaded, isLibraryReady } from '$lib/stores/download.svelte';
-	import { Bell, BellOff, Check } from 'lucide-svelte';
+	import {
+		getOfflineChapterIds,
+		getOfflineChapterRefs,
+		ensureLibraryLoaded,
+		isLibraryReady,
+		type LibraryChapterRef
+	} from '$lib/stores/download.svelte';
+	import { Bell, BellOff, Bookmark, Check, Share2 } from 'lucide-svelte';
 	import { chapterHref, isNovelSource } from '$lib/utils/novelSources';
 	import coverNotFound from '$lib/assets/cover not found.jpg';
 
@@ -31,6 +37,10 @@
 	let viewMode = $state<'grid-thumb' | 'grid-text' | 'list-thumb'>('grid-text');
 	let bookmarked = $state(false);
 	let notified = $state(false);
+	let activeSeriesTab = $state<'chapters' | 'synopsis' | 'offline'>('chapters');
+	let showAllGenres = $state(false);
+	let shareCopied = $state(false);
+	let shareError = $state('');
 	let readIds = $state<Set<string>>(new Set());
 	let readNums = $state<Set<number>>(new Set());
 	let loadMoreEl: HTMLElement | null = $state(null);
@@ -49,16 +59,21 @@
 	}
 
 	let offlineIds = $state<Set<string>>(new Set());
+	let offlineChapterRefs = $state<LibraryChapterRef[]>([]);
 	let offlineReady = $state(false);
 
 	async function refreshOfflineChapters() {
-		if (!manga?.id || !source) {
+		const mangaId = String(manga?.id || '');
+		const sourceId = String(source || '');
+		if (!mangaId || !sourceId) {
 			offlineIds = new Set();
+			offlineChapterRefs = [];
 			offlineReady = true;
 			return;
 		}
 		if (isLibraryReady()) {
-			offlineIds = getOfflineChapterIds(source, manga.id);
+			offlineIds = getOfflineChapterIds(sourceId, mangaId);
+			offlineChapterRefs = getOfflineChapterRefs(sourceId, mangaId);
 			offlineReady = true;
 		} else {
 			offlineReady = false;
@@ -67,7 +82,9 @@
 			await ensureLibraryLoaded();
 		} catch {
 		}
-		offlineIds = getOfflineChapterIds(source, manga.id);
+		if (String(manga?.id || '') !== mangaId || String(source || '') !== sourceId) return;
+		offlineIds = getOfflineChapterIds(sourceId, mangaId);
+		offlineChapterRefs = getOfflineChapterRefs(sourceId, mangaId);
 		offlineReady = true;
 	}
 
@@ -192,7 +209,15 @@
 		lastChapterFilterSeries = seriesKey;
 		chapterLangFilter = 'all';
 		languageFilterOpen = false;
+		activeSeriesTab = 'chapters';
+		showAllGenres = false;
+		shareCopied = false;
+		shareError = '';
 		chapterRequestId++;
+		offlineIds = new Set();
+		offlineChapterRefs = [];
+		offlineReady = false;
+		untrack(() => void refreshOfflineChapters());
 	});
 
 	let displayedChapters = $derived(
@@ -202,6 +227,69 @@
 					(chapter) => String(chapter.lang || '').trim().toLowerCase() === chapterLangFilter
 				)
 	);
+	let offlineChapters = $derived.by(() => {
+		const availableChapters = [...loadedChapters, ...(manga?.chapters || [])];
+		const chapters = offlineChapterRefs.map((ref) => {
+			const id = String(ref.chapterId || '');
+			const normalizedId = id.replace(/^\/+/, '');
+			const idParts = normalizedId.split('/').filter(Boolean);
+			const lastIdPart = idParts[idParts.length - 1];
+			const matchedChapter = availableChapters.find((chapter) => {
+				const chapterId = String(chapter?.id || '').replace(/^\/+/, '');
+				const chapterParts = chapterId.split('/').filter(Boolean);
+				return (
+					chapterId === normalizedId ||
+					(chapterParts.length > 0 && chapterParts[chapterParts.length - 1] === lastIdPart)
+				);
+			});
+			return {
+				...(matchedChapter || {}),
+				id,
+				title: ref.chapterTitle || matchedChapter?.title || `Chapter ${id}`,
+				savedAt: ref.savedAt
+			};
+		});
+		return chapters.sort((a, b) => {
+			const aNumber = Number(a.number);
+			const bNumber = Number(b.number);
+			if (Number.isFinite(aNumber) && Number.isFinite(bNumber) && aNumber !== bNumber) {
+				return sortNewest ? bNumber - aNumber : aNumber - bNumber;
+			}
+			return sortNewest ? b.savedAt - a.savedAt : a.savedAt - b.savedAt;
+		});
+	});
+	let chaptersForView = $derived(
+		activeSeriesTab === 'offline' ? offlineChapters : displayedChapters
+	);
+	let readingChapters = $derived.by(() => {
+		const chapters = [...(loadedChapters.length ? loadedChapters : manga?.chapters || [])]
+			.filter((chapter) => chapter?.id != null && chapter.id !== '')
+			.sort((a, b) => {
+				const aNumber = Number(a.number);
+				const bNumber = Number(b.number);
+				return (Number.isFinite(aNumber) ? aNumber : Infinity) -
+					(Number.isFinite(bNumber) ? bNumber : Infinity);
+			});
+		return chapters;
+	});
+	let startReadingHref = $derived(
+		readingChapters[0] ? chapterHref(String(source), String(readingChapters[0].id)) : ''
+	);
+	let latestReadingHref = $derived.by(() => {
+		const latestNumberedChapter = [...readingChapters]
+			.reverse()
+			.find(
+				(chapter) =>
+					chapter.number != null &&
+					chapter.number !== '' &&
+					Number.isFinite(Number(chapter.number))
+			);
+		const latestChapter =
+			latestNumberedChapter || readingChapters[readingChapters.length - 1];
+		return latestChapter
+			? chapterHref(String(source), String(latestChapter.id))
+			: '';
+	});
 	let remainingChapters = $derived(Math.max(0, chapterTotal - displayedChapters.length));
 
 	const CHAPTERS_CACHE_PREFIX = 'rokuyomu:ch-cache:';
@@ -592,6 +680,10 @@
 		}
 		return { normal, female, male };
 	});
+	let visibleGenreTags = $derived(
+		showAllGenres ? genreTags.normal : genreTags.normal.slice(0, 8)
+	);
+	let hiddenGenreCount = $derived(Math.max(0, genreTags.normal.length - visibleGenreTags.length));
 
 	function genreSearchHref(genre: string): string {
 		const g = String(genre || '').trim();
@@ -686,6 +778,37 @@
 		});
 	}
 
+	function handleStartReading(event: MouseEvent, chapterHref: string) {
+		if (chapterHref) return;
+		event.preventDefault();
+		activeSeriesTab = 'chapters';
+		window.requestAnimationFrame(() => {
+			document.getElementById('series-chapters')?.scrollIntoView({ behavior: 'smooth' });
+		});
+	}
+
+	async function shareSeries() {
+		shareCopied = false;
+		shareError = '';
+		try {
+			const url = window.location.href;
+			if (navigator.share) {
+				await navigator.share({ title: String(manga?.title || document.title), url });
+				return;
+			}
+			if (!navigator.clipboard?.writeText) {
+				throw new Error('Sharing is not supported in this browser.');
+			}
+			await navigator.clipboard.writeText(url);
+			shareCopied = true;
+			window.setTimeout(() => (shareCopied = false), 1800);
+		} catch (error) {
+			if (error instanceof DOMException && error.name === 'AbortError') return;
+			console.error('[share series]', error);
+			shareError = 'Unable to share right now.';
+		}
+	}
+
 	function setViewMode(mode: 'grid-thumb' | 'grid-text' | 'list-thumb') {
 		viewMode = mode;
 		try {
@@ -701,6 +824,7 @@
 		} catch {
 		}
 
+		if (activeSeriesTab === 'offline') return;
 		chapterOffset = 0;
 		hasMoreChapters = true;
 		fetchChapterPage(0, 20, sortNewest, true);
@@ -821,8 +945,6 @@
 			}
 		};
 		const onLibrary = () => void refreshOfflineChapters();
-		offlineReady = false;
-		void refreshOfflineChapters();
 		window.addEventListener('bookmarks-changed', onChange);
 		window.addEventListener('notifications-changed', onChange);
 		window.addEventListener('history-changed', onChange);
@@ -889,17 +1011,18 @@
 	<div class="py-20 text-center text-zinc-500">Manga not found</div>
 {:else}
 	<div
-          class="detail-page mx-auto w-full max-w-[480px] md:max-w-[720px] md:px-4 md:py-5 lg:max-w-none lg:px-3 lg:py-5 xl:px-4"
-         >
+		class="detail-page w-full min-w-0"
+	>
 		<div
-			class="detail-container relative min-h-screen overflow-hidden rounded-none md:min-h-0 md:rounded-2xl md:border md:shadow-2xl lg:rounded-3xl"
+			class="detail-container relative min-h-screen w-full overflow-hidden rounded-none"
 		>
 			{#if manga.cover}
 				<div
-					class="detail-bg pointer-events-none absolute inset-0 scale-[1.05] bg-cover bg-center"
+					class="detail-bg pointer-events-none absolute inset-0 scale-[1.15] bg-cover bg-center"
 					style="background-image: url('{proxyImage(manga.cover, 120, 180)}');"
 				></div>
 				<div class="detail-overlay absolute inset-0"></div>
+				<div class="detail-bg-bottom-gradient pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-[45%]"></div>
 			{/if}
 
 			<div class="relative z-10 p-[18px_14px_14px] md:p-[28px_24px_20px] lg:p-[28px_24px_22px] xl:p-[32px_28px_24px]">
@@ -916,10 +1039,11 @@
 					</div>
 				{/if}
 				<!-- Cover + Info -->
-				<div class="flex items-start gap-3.5 md:gap-7 lg:gap-10">
-					<div class="flex w-[100px] shrink-0 flex-col items-center gap-3 md:w-[200px] lg:w-[240px]">
+				<div class="series-hero-grid">
+					<div class="series-left-column">
+					<div class="series-cover-column flex w-full flex-col items-stretch gap-3">
 						<div
-							class="detail-cover relative h-[150px] w-[100px] overflow-hidden rounded-xl shadow-2xl ring-1 md:h-[280px] md:w-[200px] lg:h-[340px] lg:w-[240px]"
+							class="detail-cover relative aspect-[2/3] w-full overflow-hidden rounded-xl shadow-2xl ring-1"
 						>
 							{#if manga.cover}
 	                           <img
@@ -938,90 +1062,126 @@
                             {/if}
 							{#if volume}
 								<span
-									class="absolute right-2 bottom-2 flex h-7 w-7 items-center justify-center rounded-md bg-black/75 text-xs font-bold text-white ring-1 ring-white/20"
+									class="absolute right-2 bottom-2 z-20 flex h-7 w-7 items-center justify-center rounded-md bg-black/75 text-xs font-bold text-white ring-1 ring-white/20"
 								>
 									{volume}
 								</span>
 							{/if}
 						</div>
 
-						<div class="flex items-center gap-1">
-							<div class="flex gap-0.5 text-amber-400">
-								{#each Array(5) as _, i}
-									<svg
-										xmlns="http://www.w3.org/2000/svg"
-										width="12"
-										height="12"
-										viewBox="0 0 24 24"
-										fill={i < Math.round(parseFloat(rating) / 2) ? 'currentColor' : 'none'}
-										stroke="currentColor"
-										stroke-width="1.5"
-										class={i < Math.round(parseFloat(rating) / 2) ? '' : 'text-zinc-500'}
-									>
-										<path
-											d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"
-										/>
-									</svg>
-								{/each}
-							</div>
-							<span class="detail-muted text-[12px] font-medium">{rating}</span>
-						</div>
-
-						<div
-							class="bookmark-group flex w-full max-w-[120px] items-stretch overflow-hidden rounded-lg border md:max-w-[180px]"
-							role="group"
-							aria-label="Notify and bookmark"
-						>
-							<button
-								type="button"
-								onclick={handleNotify}
-								class="bookmark-btn bookmark-btn-left flex shrink-0 items-center justify-center px-2.5 py-1.5 transition md:px-3 md:py-2.5 {notified
-									? 'bookmarked'
-									: ''}"
-								title={notified ? 'Turn off chapter notifications' : 'Enable new chapter notifications'}
-								aria-label={notified ? 'Turn off notifications' : 'Enable notifications'}
-							>
-								{#if notified}
-									<Bell class="h-3.5 w-3.5 md:h-4 md:w-4" />
-								{:else}
-									<BellOff class="h-3.5 w-3.5 md:h-4 md:w-4" />
-								{/if}
-							</button>
-							<span class="bookmark-group-divider" aria-hidden="true"></span>
-							<button
-								type="button"
-								onclick={handleBookmark}
-								class="bookmark-btn bookmark-btn-right flex min-w-0 flex-1 items-center justify-center gap-1.5 px-1.5 py-1.5 text-[10px] font-semibold transition md:px-3 md:py-2.5 md:text-sm {bookmarked
-									? 'bookmarked'
-									: ''}"
-							>
-								{#if bookmarked}
-									Added
-									<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
-								{:else}
-									Add
-									<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" /></svg>
-								{/if}
-							</button>
-						</div>
 					</div>
 
-					<div class="min-w-0 flex-1">
-						<h1 class="detail-title text-[14px] leading-[1.25] font-bold md:text-lg lg:text-xl">
-							{manga.title}
-						</h1>
-						<div class="detail-divider my-1.5 h-px w-full rounded-sm"></div>
-						{#if altTitle}
-							<p class="detail-muted text-[11px] leading-relaxed opacity-90 md:text-sm">{altTitle}</p>
-						{/if}
+					</div>
+					<div class="series-right-column">
+					<div class="series-info-column min-w-0">
+						<div class="series-heading-actions">
+						<div class="series-heading">
+							<h1 class="detail-title text-[15px] leading-[1.25] font-bold md:text-2xl lg:text-3xl">
+								{manga.title}
+							</h1>
+							<div class="detail-divider my-1.5 h-px w-full rounded-sm"></div>
+							{#if altTitle}
+								<p class="detail-muted text-[11px] leading-relaxed opacity-90 md:text-sm">{altTitle}</p>
+							{/if}
+						</div>
+						<div class="series-actions">
+							<div class="series-reading-actions" role="group" aria-label="Start reading">
+								<a
+									href={startReadingHref || '#series-chapters'}
+									onclick={(event) => handleStartReading(event, startReadingHref)}
+									class="series-reading-link flex min-h-11 items-center justify-center px-2 py-2.5 text-sm font-bold transition hover:brightness-110"
+								>
+									Start Chapter 1
+								</a>
+								<span class="series-reading-divider" aria-hidden="true"></span>
+								<a
+									href={latestReadingHref || '#series-chapters'}
+									onclick={(event) => handleStartReading(event, latestReadingHref)}
+									class="series-reading-link flex min-h-11 items-center justify-center px-2 py-2.5 text-sm font-bold transition hover:brightness-110"
+								>
+									Start Latest
+								</a>
+							</div>
+							<div class="series-action-group" role="group" aria-label="Series actions">
+								<button
+									type="button"
+									onclick={handleBookmark}
+									aria-pressed={bookmarked}
+									aria-label={bookmarked ? 'Remove from library' : 'Add to library'}
+									class="series-action flex min-h-11 items-center justify-center gap-1 px-1 py-2.5 text-[10px] font-semibold transition md:text-[11px]"
+									class:series-action-library-active={bookmarked}
+								>
+									<Bookmark class="h-3.5 w-3.5 shrink-0 md:hidden" />
+									<span class="hidden md:inline">{bookmarked ? 'Added to Library' : 'Add to Library'}</span>
+									<span class="md:hidden">{bookmarked ? 'Added' : 'Library'}</span>
+									{#if bookmarked}
+										<Check class="hidden h-3.5 w-3.5 shrink-0 md:block" />
+									{/if}
+								</button>
+								<span class="series-action-divider" aria-hidden="true"></span>
+								<button
+									type="button"
+									onclick={handleNotify}
+									aria-pressed={notified}
+									aria-label={notified ? 'Unfollow series' : 'Follow series'}
+									class="series-action flex min-h-11 items-center justify-center gap-1 px-1 py-2.5 text-[10px] font-semibold transition md:text-[11px]"
+									class:series-action-follow-active={notified}
+								>
+									{#if notified}
+										<Bell class="h-3.5 w-3.5 shrink-0" />
+										<span>Following</span>
+									{:else}
+										<BellOff class="h-3.5 w-3.5 shrink-0" />
+										<span>Follow</span>
+									{/if}
+								</button>
+								<span class="series-action-divider" aria-hidden="true"></span>
+								<button
+									type="button"
+									onclick={shareSeries}
+									aria-label={shareError || (shareCopied ? 'Link copied' : 'Share series')}
+									title={shareError || (shareCopied ? 'Link copied' : 'Share')}
+									class="series-action flex min-h-11 items-center justify-center gap-1 px-1 py-2.5 text-[10px] font-semibold transition md:text-[11px]"
+								>
+									<Share2 class="h-3.5 w-3.5 shrink-0 md:hidden" />
+									<span class="truncate">{shareError || (shareCopied ? 'Link copied' : 'Share')}</span>
+								</button>
+							</div>
+						</div>
+						</div>
 
-						<div class="detail-meta mt-2.5 space-y-1.5 text-[11px] md:mt-3.5 md:space-y-2 md:text-[14px]">
-							<div class="mb-1.5 flex items-center gap-2">
-								<span
-									class="flex h-2.5 w-2.5 shrink-0 rounded-full bg-pink-500 shadow-[0_0_8px_rgba(236,72,153,0.6)]"
-								></span>
-								<span class="font-bold tracking-wider uppercase {statusClass(manga.status)}">
-									{manga.status || 'ONGOING'}
+						<div class="series-meta-card detail-card detail-meta rounded-[14px] border p-3 text-[11px] md:p-4 md:text-[13px]">
+							<div class="flex items-center gap-1.5">
+								<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></svg>
+								<span>
+									<strong class="detail-label">Status:</strong>
+									<span class="detail-value capitalize {statusClass(manga.status)}">{manga.status || 'Ongoing'}</span>
+								</span>
+							</div>
+
+							<div class="flex items-center gap-1.5">
+								<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" /></svg>
+								<span class="detail-label"><strong>Rating:</strong></span>
+								<span class="flex items-center gap-1" title="Rating {rating} / 10">
+									<span class="flex gap-0.5 text-amber-400">
+										{#each Array(5) as _, i}
+											<svg
+												xmlns="http://www.w3.org/2000/svg"
+												width="12"
+												height="12"
+												viewBox="0 0 24 24"
+												fill={i < Math.round(parseFloat(rating) / 2) ? 'currentColor' : 'none'}
+												stroke="currentColor"
+												stroke-width="1.5"
+												class={i < Math.round(parseFloat(rating) / 2) ? '' : 'text-zinc-500'}
+											>
+												<path
+													d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"
+												/>
+											</svg>
+										{/each}
+									</span>
+									<span class="detail-value text-[11px] font-medium">{rating}</span>
 								</span>
 							</div>
 
@@ -1181,25 +1341,35 @@
 							{/if}
 						</div>
 					</div>
-				</div>
-
 				<!-- Genres -->
 				{#if genreTags.normal.length}
-					<div
-						class="mt-5 grid grid-cols-4 gap-2 md:mt-6 md:grid-cols-[repeat(auto-fit,minmax(110px,1fr))] md:gap-2.5"
-					>
-						{#each genreTags.normal as genre}
+					<div class="series-genres flex flex-wrap items-center gap-2">
+						<span class="detail-muted mr-1 text-xs font-semibold uppercase tracking-wider">Genres</span>
+						{#each visibleGenreTags as genre}
 							<a
 								href={genreSearchHref(genre)}
-								class="detail-chip truncate rounded-lg border px-2 py-1.5 text-center text-[11px] font-medium capitalize transition hover:border-violet-500/50 hover:bg-violet-500/15 hover:text-violet-300"
+								class="series-genre-tag max-w-full truncate px-1 py-1 text-[11px] font-medium capitalize transition hover:text-violet-300"
 								title="Search genre: {genre}"
 							>{genre}</a>
 						{/each}
+						{#if hiddenGenreCount > 0}
+							<button
+								type="button"
+								onclick={() => (showAllGenres = true)}
+								class="detail-muted rounded-full px-3 py-1.5 text-[11px] font-semibold transition hover:text-white"
+							>+{hiddenGenreCount} more</button>
+						{:else if showAllGenres && genreTags.normal.length > 8}
+							<button
+								type="button"
+								onclick={() => (showAllGenres = false)}
+								class="detail-muted rounded-full px-3 py-1.5 text-[11px] font-semibold transition hover:text-white"
+							>Show less</button>
+						{/if}
 					</div>
 				{/if}
 
 				{#if genreTags.female.length || genreTags.male.length}
-					<section class="detail-card mt-4 rounded-[14px] border px-4 py-4 md:mt-5">
+					<section class="series-gender-tags detail-card rounded-[14px] border px-4 py-4">
 						{#if genreTags.female.length}
 							<div class="mb-4 last:mb-0">
 								<div class="detail-title mb-2 flex items-center gap-2 text-[14.5px] font-semibold">
@@ -1234,22 +1404,69 @@
 						{/if}
 					</section>
 				{/if}
+				<div
+					class="series-tabs flex items-center gap-1 border-b"
+					role="tablist"
+					aria-label="Series sections"
+				>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={activeSeriesTab === 'chapters'}
+						aria-controls="series-chapters"
+						onclick={() => (activeSeriesTab = 'chapters')}
+						class="series-tab whitespace-nowrap px-4 py-3 text-sm font-semibold transition"
+						class:series-tab-active={activeSeriesTab === 'chapters'}
+					>
+						Chapters <span class="ml-1 opacity-65">({chapterTotal || manga.chapters?.length || 0})</span>
+					</button>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={activeSeriesTab === 'synopsis'}
+						aria-controls="series-synopsis"
+						onclick={() => (activeSeriesTab = 'synopsis')}
+						class="series-tab whitespace-nowrap px-4 py-3 text-sm font-semibold transition"
+						class:series-tab-active={activeSeriesTab === 'synopsis'}
+					>
+						Synopsis
+					</button>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={activeSeriesTab === 'offline'}
+						aria-controls="series-offline"
+						onclick={() => (activeSeriesTab = 'offline')}
+						class="series-tab whitespace-nowrap px-4 py-3 text-sm font-semibold transition"
+						class:series-tab-active={activeSeriesTab === 'offline'}
+					>
+						Offline <span class="ml-1 opacity-65">({offlineChapterRefs.length})</span>
+					</button>
+				</div>
 
-				{#if synopsis}
+				{#if activeSeriesTab === 'synopsis'}
 					<section
-						class="detail-card mt-4 rounded-[14px] border p-4 md:mt-5 md:p-5"
-						style="background: color-mix(in srgb, var(--accent) 1%, transparent) !important; background-color: color-mix(in srgb, var(--accent) 14%, transparent) !important; background-image: none !important; box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important;"
+						id="series-synopsis"
+						role="tabpanel"
+						class="series-panel series-synopsis-panel min-h-40 rounded-[14px] border p-4 md:p-5"
 					>
 						<h2 class="detail-title mb-3.5 text-lg font-semibold">Synopsis</h2>
-						<p class="detail-value text-[13px] leading-relaxed whitespace-pre-line">{synopsis}</p>
+						{#if synopsis}
+							<p class="detail-value text-[13px] leading-relaxed whitespace-pre-line">{synopsis}</p>
+						{:else}
+							<p class="detail-muted text-sm">No synopsis available.</p>
+						{/if}
 					</section>
-				{/if}
-
-
+				{:else}
 				<!-- Controls -->
-				<div class="mt-6 flex flex-wrap items-center justify-between gap-2">
+				<div
+					id={activeSeriesTab === 'offline' ? 'series-offline' : 'series-chapters'}
+					role="tabpanel"
+					class="series-panel min-w-0"
+				>
+				<div class="flex flex-wrap items-center justify-between gap-2">
 					<div class="flex min-w-0 items-center gap-2">
-						{#if chapterLanguages.length > 1}
+						{#if activeSeriesTab === 'chapters' && chapterLanguages.length > 1}
 							<div class="relative" bind:this={languageFilterContainer}>
 								<button
 									type="button"
@@ -1411,19 +1628,15 @@
 					</div>
 				</div>
 
-				<!-- Chapters -->
-				<div class="mt-3 mb-3 flex items-center">
-					<div class="detail-divider h-px flex-1"></div>
-					<h2 class="detail-title mx-3 text-[15px] font-semibold md:text-xl">Chapters</h2>
-					<div class="detail-divider h-px flex-1"></div>
-				</div>
-
-								{#if displayedChapters.length || chapterTotal}
+				<div class="series-chapter-scroll">
+				{#if activeSeriesTab === 'offline' && !offlineReady}
+					<p class="detail-muted py-12 text-center text-sm">Checking offline chapters…</p>
+				{:else if chaptersForView.length || (activeSeriesTab === 'chapters' && chapterTotal)}
 					{#if viewMode === 'grid-thumb'}
 						<div
 							class="grid w-full grid-cols-4 gap-2.5 pb-8 sm:grid-cols-5 md:grid-cols-6 md:gap-3.5 lg:grid-cols-8 lg:gap-4"
 						>
-							{#each displayedChapters as chapter}
+							{#each chaptersForView as chapter}
 								<a
 									href={chapterHref(source, chapter.id)}
 									class="detail-chapter-thumb relative aspect-square w-full overflow-hidden rounded-[10px] transition hover:z-[2] hover:scale-105 {isChapterRead(chapter) ? 'chapter-read' : ''}"
@@ -1454,8 +1667,8 @@
 									<button
 										type="button"
 										class="absolute top-1 right-1 z-10 flex h-6 w-6 items-center justify-center rounded border transition disabled:opacity-50 {isOffline(chapter.id)
-											? 'border-violet-400/70 bg-violet-600/35 text-violet-100 shadow-[0_0_8px_rgba(139,92,246,0.4)]'
-											: 'border-emerald-400/55 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/40 hover:text-emerald-100'}"
+											? 'border-emerald-400/70 bg-emerald-600/35 text-emerald-100 shadow-[0_0_8px_rgba(16,185,129,0.4)]'
+											: 'border-blue-400/55 bg-blue-500/20 text-blue-300 hover:bg-blue-500/40 hover:text-blue-100'}"
 										title={!offlineReady ? "Checking offline…" : isOffline(chapter.id) ? "Read offline" : "Download chapter"}
 										aria-label={isOffline(chapter.id) ? `Read offline ${chapter.title}` : `Download ${chapter.title}`}
 										disabled={isDownloading(chapter.id) || !offlineReady}
@@ -1505,8 +1718,8 @@
 							{/each}
 						</div>
 					{:else if viewMode === 'grid-text'}
-						<div class="grid grid-cols-3 gap-2.5 pb-8 md:grid-cols-4 lg:grid-cols-6">
-							{#each displayedChapters as chapter}
+						<div class="grid grid-cols-2 gap-2.5 pb-8 sm:grid-cols-3 md:grid-cols-5">
+							{#each chaptersForView as chapter}
 								<div class="relative overflow-hidden rounded-[10px]">
 									{#if isDownloading(chapter.id)}
 										<div class="absolute inset-x-0 top-0 z-20 h-1 overflow-hidden bg-zinc-800/80">
@@ -1544,8 +1757,8 @@
 									<button
 										type="button"
 										class="absolute top-1.5 right-1.5 z-10 flex h-7 w-7 items-center justify-center rounded-md border transition disabled:opacity-50 {isOffline(chapter.id)
-											? 'border-violet-400/70 bg-violet-600/35 text-violet-100 shadow-[0_0_8px_rgba(139,92,246,0.4)]'
-											: 'border-emerald-400/55 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/40 hover:text-emerald-100'}"
+											? 'border-emerald-400/70 bg-emerald-600/35 text-emerald-100 shadow-[0_0_8px_rgba(16,185,129,0.4)]'
+											: 'border-blue-400/55 bg-blue-500/20 text-blue-300 hover:bg-blue-500/40 hover:text-blue-100'}"
 										title={!offlineReady ? "Checking offline…" : isOffline(chapter.id) ? "Read offline" : "Download chapter"}
 										aria-label={isOffline(chapter.id) ? `Read offline ${chapter.title}` : `Download ${chapter.title}`}
 										disabled={isDownloading(chapter.id) || !offlineReady}
@@ -1574,7 +1787,7 @@
 						</div>
 					{:else}
 						<div class="flex flex-col gap-2.5 pb-8">
-							{#each displayedChapters as chapter}
+							{#each chaptersForView as chapter}
 								<div class="relative overflow-hidden rounded-xl">
 									{#if isDownloading(chapter.id)}
 										<div class="absolute inset-x-0 top-0 z-20 h-1 overflow-hidden bg-zinc-800/80">
@@ -1622,8 +1835,8 @@
 									<button
 										type="button"
 										class="mr-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition disabled:opacity-50 {isOffline(chapter.id)
-											? 'border-violet-400/70 bg-violet-600/35 text-violet-100 shadow-[0_0_10px_rgba(139,92,246,0.45)]'
-											: 'border-emerald-400/55 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/40 hover:text-emerald-100'}"
+											? 'border-emerald-400/70 bg-emerald-600/35 text-emerald-100 shadow-[0_0_10px_rgba(16,185,129,0.45)]'
+											: 'border-blue-400/55 bg-blue-500/20 text-blue-300 hover:bg-blue-500/40 hover:text-blue-100'}"
 										title={!offlineReady ? "Checking offline…" : isOffline(chapter.id) ? "Read offline" : "Download chapter"}
 										aria-label={isOffline(chapter.id) ? `Read offline ${chapter.title}` : `Download ${chapter.title}`}
 										disabled={isDownloading(chapter.id) || !offlineReady}
@@ -1652,7 +1865,7 @@
 							{/each}
 						</div>
 					{/if}
-				{#if hasMoreChapters}
+				{#if activeSeriesTab === 'chapters' && hasMoreChapters}
 					<div
 						bind:this={loadMoreEl}
 						class="flex flex-col items-center gap-3 pb-12 pt-4"
@@ -1679,24 +1892,225 @@
 					</div>
 				{/if}
 				{:else}
-					<p class="detail-muted py-12 text-center text-sm">No chapter yet</p>
+					<p class="detail-muted py-12 text-center text-sm">
+						{activeSeriesTab === 'offline' ? 'No offline chapters saved' : 'No chapter yet'}
+					</p>
 				{/if}
+				</div>
+				</div>
+				{/if}
+				</div>
+				</div>
 			</div>
 		</div>
 	</div>
 {/if}
 
 <style>
+	.series-hero-grid {
+		position: relative;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-areas:
+			'cover'
+			'heading'
+			'actions'
+			'metadata'
+			'genres'
+			'gender'
+			'tabs'
+			'panel';
+		align-items: start;
+		column-gap: 0;
+		row-gap: 0.75rem;
+	}
+	.series-left-column,
+	.series-right-column {
+		display: contents;
+	}
+	.series-cover-column {
+		grid-area: cover;
+		width: min(100%, 160px);
+		justify-self: center;
+	}
+	.series-info-column {
+		display: contents;
+	}
+	.series-heading-actions {
+		display: contents;
+	}
+	.series-heading {
+		grid-area: heading;
+		text-align: center;
+	}
+	.series-meta-card {
+		grid-area: metadata;
+	}
+	.detail-meta {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+		gap: 0.6rem 1rem;
+	}
+	.detail-meta > div {
+		margin: 0;
+		min-width: 0;
+	}
+	.series-actions {
+		grid-area: actions;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0.5rem;
+	}
+	.series-reading-actions {
+		grid-column: 1;
+		display: flex;
+		min-width: 0;
+		overflow: hidden;
+		border: 1px solid color-mix(in srgb, var(--accent) 80%, white);
+		border-radius: 0.75rem;
+		background: var(--accent);
+		color: #fff;
+	}
+	.series-reading-link {
+		flex: 1;
+		min-width: 0;
+		white-space: nowrap;
+	}
+	.series-reading-link:hover {
+		filter: brightness(1.12);
+	}
+	.series-reading-divider {
+		width: 1px;
+		flex: 0 0 1px;
+		background: rgba(255, 255, 255, 0.4);
+	}
+	.series-action-group {
+		grid-column: 1;
+		display: flex;
+		min-width: 0;
+		overflow: hidden;
+		border: 1px solid rgba(255, 255, 255, 0.18);
+		border-radius: 0.75rem;
+		background: rgba(255, 255, 255, 0.06);
+	}
+	.series-action {
+		flex: 1;
+		min-width: 0;
+		border: 0;
+		border-radius: 0;
+		background: transparent;
+		color: #f4f4f5;
+	}
+	.series-action:hover {
+		background: color-mix(in srgb, var(--accent) 18%, transparent);
+	}
+	.series-action-divider {
+		width: 1px;
+		flex: 0 0 1px;
+		background: rgba(255, 255, 255, 0.18);
+	}
+	.series-genres {
+		grid-area: genres;
+	}
+	.series-genre-tag {
+		position: relative;
+		display: inline-flex;
+		padding-bottom: 0.4rem;
+		color: #e4e4e7;
+	}
+	.series-genre-tag::after {
+		position: absolute;
+		right: 0;
+		bottom: 0;
+		left: 0;
+		height: 1px;
+		border-radius: 9999px;
+		background: linear-gradient(
+			90deg,
+			transparent,
+			color-mix(in srgb, var(--accent) 78%, transparent) 22%,
+			color-mix(in srgb, var(--accent) 78%, transparent) 78%,
+			transparent
+		);
+		content: '';
+	}
+	.series-gender-tags {
+		grid-area: gender;
+	}
+	.series-tabs {
+		grid-area: tabs;
+	}
+	.series-panel {
+		grid-area: panel;
+	}
+	.series-chapter-scroll {
+		margin-top: 1rem;
+		max-height: min(62vh, 560px);
+		overflow-y: auto;
+		overscroll-behavior-y: auto;
+		scrollbar-gutter: stable;
+	}
+	@media (min-width: 768px) {
+		.series-hero-grid {
+			grid-template-columns: 260px minmax(0, 1fr);
+			grid-template-areas: 'cover content';
+			column-gap: 1.5rem;
+			row-gap: 0;
+		}
+		.series-cover-column {
+			width: auto;
+			justify-self: stretch;
+		}
+		.series-right-column {
+			grid-area: content;
+			display: flex;
+			min-width: 0;
+			flex-direction: column;
+			gap: 0.5rem;
+		}
+		.series-heading-actions {
+			grid-area: auto;
+		}
+		.series-heading {
+			text-align: left;
+		}
+		.series-meta-card {
+			position: absolute;
+			top: calc(390px + 0.75rem);
+			left: 0;
+			width: 260px;
+			grid-area: auto;
+			align-self: start;
+		}
+		.series-actions {
+			grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+		}
+		.series-reading-actions {
+			grid-column: 1;
+		}
+		.series-action-group {
+			grid-column: 2;
+		}
+	}
 	.detail-container {
 		background: #0f0f1e;
 		color: #fff;
 		border-color: rgba(255, 255, 255, 0.1);
 	}
 	.detail-bg {
-		opacity: 0.50;
+		opacity: 0.45;
+		filter: blur(18px);
+	}
+	.detail-bg-bottom-gradient {
+		background: linear-gradient(
+			to top,
+			rgba(0, 0, 0, 0.92),
+			rgba(0, 0, 0, 0.58) 38%,
+			transparent
+		);
 	}
 	.detail-overlay {
-		background: rgba(15, 15, 30, 0.514);
+		background: rgba(15, 15, 30, 0.42);
 	}
 	.detail-title {
 		color: #fff;
@@ -1715,6 +2129,21 @@
 	}
 	.detail-divider {
 		background: rgba(255, 255, 255, 0.35);
+	}
+	.series-tabs {
+		border-color: rgba(255, 255, 255, 0.16);
+	}
+	.series-tab {
+		border-bottom: 2px solid transparent;
+		color: #a1a1aa;
+		margin-bottom: -1px;
+	}
+	.series-tab:hover,
+	.series-tab-active {
+		color: #fff;
+	}
+	.series-tab-active {
+		border-bottom-color: var(--accent);
 	}
 	.detail-load-more {
 		background: rgba(255, 255, 255, 0.06);
@@ -1792,14 +2221,10 @@
 	}
 	.detail-chip {
 		background: rgba(0, 0, 0, 0.35);
-		border-color: rgba(255, 255, 255, 0.1);
 		color: #f4f4f5;
 		text-decoration: none;
 		display: block;
 		cursor: pointer;
-	}
-	a.detail-chip:hover {
-		border-color: rgba(139, 92, 246, 0.55);
 	}
 	.detail-card {
 		background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
@@ -1854,28 +2279,6 @@
 	.chapter-language-option-active {
 		background-color: color-mix(in srgb, var(--accent) 18%, #18181b);
 	}
-	.bookmark-group {
-		background: rgba(255, 255, 255, 0.06);
-		border-color: rgba(255, 255, 255, 0.18);
-	}
-	.bookmark-group-divider {
-		width: 1px;
-		align-self: stretch;
-		background: rgba(255, 255, 255, 0.14);
-		flex-shrink: 0;
-	}
-	.bookmark-btn {
-		background: transparent;
-		border: none;
-		color: #fff;
-	}
-	.bookmark-btn:hover {
-		background: rgba(0, 0, 0, 0.22);
-	}
-	.bookmark-btn.bookmarked {
-		background: #ffcc00 !important;
-		color: #000 !important;
-	}
 	.tracker-link {
 		background: rgba(255, 255, 255, 0.06);
 		border-color: rgba(255, 255, 255, 0.18);
@@ -1898,6 +2301,14 @@
 	:global(html.light) .detail-overlay {
 		background: rgba(126, 125, 125, 0.103) !important;
 	}
+	:global(html.light) .detail-bg-bottom-gradient {
+		background: linear-gradient(
+			to top,
+			rgba(255, 255, 255, 0.92),
+			rgba(255, 255, 255, 0.58) 38%,
+			transparent
+		);
+	}
 	:global(html.light) .detail-title {
 		color: #111 !important;
 	}
@@ -1916,13 +2327,35 @@
 	:global(html.light) .detail-divider {
 		background: rgba(0, 0, 0, 0.12);
 	}
+	:global(html.light) .series-action-group {
+		background: rgba(0, 0, 0, 0.04);
+		border-color: rgba(0, 0, 0, 0.15);
+	}
+	:global(html.light) .series-action {
+		color: #18181b;
+	}
+	:global(html.light) .series-action:hover {
+		background: color-mix(in srgb, var(--accent) 12%, white);
+	}
+	:global(html.light) .series-action-divider {
+		background: rgba(0, 0, 0, 0.15);
+	}
+	:global(html.light) .series-tabs {
+		border-color: rgba(0, 0, 0, 0.14);
+	}
+	:global(html.light) .series-tab {
+		color: #71717a;
+	}
+	:global(html.light) .series-tab:hover,
+	:global(html.light) .series-tab-active {
+		color: #18181b;
+	}
 	:global(html.light) .detail-cover {
 		background: #e4e4e7;
 		--tw-ring-color: rgba(0, 0, 0, 0.1);
 	}
 	:global(html.light) .detail-chip {
 		background: rgba(0, 0, 0, 0.06);
-		border-color: rgba(0, 0, 0, 0.1);
 		color: #18181b;
 	}
 	:global(html.light) .detail-card {
@@ -1981,20 +2414,6 @@
 	:global(html.light) .chapter-language-option:hover,
 	:global(html.light) .chapter-language-option-active {
 		background-color: color-mix(in srgb, var(--accent) 16%, white);
-	}
-	:global(html.light) .bookmark-group {
-		background: rgba(0, 0, 0, 0.04);
-		border-color: rgba(0, 0, 0, 0.15);
-	}
-	:global(html.light) .bookmark-group-divider {
-		background: rgba(0, 0, 0, 0.12);
-	}
-	:global(html.light) .bookmark-btn:not(.bookmarked) {
-		background: transparent;
-		color: #111;
-	}
-	:global(html.light) .bookmark-btn:not(.bookmarked):hover {
-		background: rgba(0, 0, 0, 0.06);
 	}
 	:global(html.light) .tracker-link {
 		background: rgba(0, 0, 0, 0.04);
@@ -2079,5 +2498,15 @@
 	:global(html.light) .detail-chapter-list.chapter-read img {
 		filter: grayscale(0.3) brightness(0.65);
 		opacity: 0.9;
+	}
+	.series-action.series-action-library-active,
+	.series-action.series-action-library-active:hover {
+		background: #facc15;
+		color: #18181b;
+	}
+	.series-action.series-action-follow-active,
+	.series-action.series-action-follow-active:hover {
+		background: #ef4444;
+		color: #fff;
 	}
 </style>

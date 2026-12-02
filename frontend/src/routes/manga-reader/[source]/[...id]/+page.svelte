@@ -3,24 +3,12 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { browser } from '$app/environment';
 	import { goto, invalidateAll } from '$app/navigation';
-	import {
-		ChevronsUp,
-		Download,
-		Settings,
-		BookOpen,
-		ChevronDown,
-		WifiOff
-	} from 'lucide-svelte';
+	import { ChevronsUp, Download, Settings, BookOpen, ChevronDown, WifiOff } from 'lucide-svelte';
 	import { saveReading } from '$lib/stores/history';
 	import { getReadSets, markChapterRead } from '$lib/utils/readChapters';
 	import { downloadChapter } from '$lib/utils/downloadManga';
 	import { autoDownloadMangaChapter } from '$lib/utils/autoDownloadOnRead';
-	import {
-		descrambleSoraBlob,
-		descrambleSoraUrl,
-		parseSoraScrambleTag,
-		SORA_SOURCES
-	} from '$lib/utils/soraDescramble';
+	import { descrambleSoraBlob, descrambleSoraUrl, parseSoraScrambleTag, SORA_SOURCES } from '$lib/utils/soraDescramble';
 	import {
 		getOfflineMangaChapter,
 		hasOfflineMangaChapter,
@@ -29,27 +17,24 @@
 		type OfflineMangaPage
 	} from '$lib/utils/offlineChapter';
 	import { getOfflineChapterIds, ensureLibraryLoaded } from '$lib/stores/download.svelte';
-	import {
-		getPreferences,
-		setPreferences,
-		subscribePreferences
-	} from '$lib/stores/preferences';
+	import { getPreferences, setPreferences, subscribePreferences } from '$lib/stores/preferences';
 	import DownloadFolderOnboarding from '$lib/components/DownloadFolderOnboarding.svelte';
 	import DiskPermissionOverlay from '$lib/components/DiskPermissionOverlay.svelte';
+	import ReaderSettingsPanel from '$lib/components/ReaderSettingsPanel.svelte';
 
 	const { data }: { data: PageData } = $props();
-let {
-	pages: rawPages,
-	source,
-	chapterId,
-	mangaInfo,
-	chapters,
-	currentChapter,
-	prevChapter,
-	nextChapter
-} = $derived(data);
+	let {
+		pages: rawPages,
+		source,
+		chapterId,
+		mangaInfo,
+		chapters,
+		currentChapter,
+		prevChapter,
+		nextChapter
+	} = $derived(data);
 
-let pages = $state<string[]>([]);
+	let pages = $state<string[]>([]);
 	let soraObjectUrls = $state<Record<string, string>>({});
 	let soraImageErrors = $state<Record<string, string>>({});
 	let offlineMode = $state(false);
@@ -58,359 +43,419 @@ let pages = $state<string[]>([]);
 	let readChapterIds = $state(new Set<string>());
 	let readChapterNumbers = $state(new Set<number>());
 
-function normChapterId(id: unknown): string {
-	return String(id ?? '').replace(/^\/+/, '').replace(/\/+$/, '');
-}
-
-function chapterIdMatches(a: string, b: string): boolean {
-	if (!a || !b) return false;
-	if (a === b) return true;
-	return a.endsWith(b) || b.endsWith(a);
-}
-
-function refreshReadChapters() {
-	const mangaId = String(mangaInfo?.id || '');
-	if (!source || !mangaId) {
-		readChapterIds = new Set();
-		readChapterNumbers = new Set();
-		return;
+	function normChapterId(id: unknown): string {
+		return String(id ?? '')
+			.replace(/^\/+/, '')
+			.replace(/\/+$/, '');
 	}
-	const sets = getReadSets(source, mangaId);
-	readChapterIds = sets.ids;
-	readChapterNumbers = sets.nums;
-}
 
-function isReadChapter(chapter: { id?: string | number; number?: number } | null): boolean {
-	if (!chapter) return false;
-	const chapterKey = normChapterId(chapter.id);
-	if (
-		chapterKey &&
-		[...readChapterIds].some((readId) =>
-			chapterIdMatches(normChapterId(readId), chapterKey)
-		)
-	) {
-		return true;
+	function chapterIdMatches(a: string, b: string): boolean {
+		if (!a || !b) return false;
+		if (a === b) return true;
+		return a.endsWith(b) || b.endsWith(a);
 	}
-	const number = Number(chapter.number);
-	return Number.isFinite(number) && number > 0 && readChapterNumbers.has(number);
-}
 
-function revokeOfflineUrls() {
-	const prev = untrack(() => offlineObjectUrls);
-	for (const u of prev) {
-		try {
-			URL.revokeObjectURL(u);
-		} catch {
-			/* ignore */
+	function refreshReadChapters() {
+		const mangaId = String(mangaInfo?.id || '');
+		if (!source || !mangaId) {
+			readChapterIds = new Set();
+			readChapterNumbers = new Set();
+			return;
 		}
-	}
-	offlineObjectUrls = [];
-}
-
-$effect(() => {
-	if (!browser) return;
-	const src = String(source || '');
-	const cid = String(chapterId ?? '');
-	const incoming = rawPages ?? [];
-	const norm = normChapterId(cid);
-
-	if (untrack(() => pendingChapterId) && !chapterIdMatches(norm, untrack(() => pendingChapterId) || '')) {
-		return;
+		const sets = getReadSets(source, mangaId);
+		readChapterIds = sets.ids;
+		readChapterNumbers = sets.nums;
 	}
 
-	offlinePageBlobs = [];
-	let cancelled = false;
-	const already = untrack(
-		() => offlineMode && pages.length > 0
-	);
-	if (!already) {
-		chapterLoading = true;
+	function isReadChapter(chapter: { id?: string | number; number?: number } | null): boolean {
+		if (!chapter) return false;
+		const chapterKey = normChapterId(chapter.id);
+		if (chapterKey && [...readChapterIds].some((readId) => chapterIdMatches(normChapterId(readId), chapterKey))) {
+			return true;
+		}
+		const number = Number(chapter.number);
+		return Number.isFinite(number) && number > 0 && readChapterNumbers.has(number);
 	}
 
-	(async () => {
-		try {
-			if (src && cid) {
-				const row = await getOfflineMangaChapter(src, cid, {
-					mangaTitle: String(mangaInfo?.title || ''),
-					mangaId: String(mangaInfo?.id || ''),
-					chapterTitle: String(currentChapter?.title || ''),
-					allowDisk: true
-				});
-				if (cancelled) return;
-				if (row?.pages?.length) {
-					const total = Math.min(row.pages.length, 40);
-					const hasSoraTags =
-						SORA_SOURCES.has(src) &&
-						incoming
-							.slice(0, total)
-							.some((url) => !!parseSoraScrambleTag(url));
-					if (hasSoraTags) {
-						untrack(() => revokeOfflineUrls());
-						offlinePageBlobs = row.pages.slice(0, total);
-						pages = incoming.slice(0, total);
-						offlineMode = true;
-						chapterLoading = false;
-						pendingChapterId = null;
-						currentPageIndex = 0;
-						imgEpoch += 1;
-						requestAnimationFrame(() => {
-							try {
-								window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
-							} catch {
-								window.scrollTo(0, 0);
-							}
-						});
-						return;
-					}
+	function revokeOfflineUrls() {
+		const prev = untrack(() => offlineObjectUrls);
+		for (const u of prev) {
+			try {
+				URL.revokeObjectURL(u);
+			} catch {
+				/* ignore */
+			}
+		}
+		offlineObjectUrls = [];
+	}
 
-					const BATCH = 3;
-					untrack(() => revokeOfflineUrls());
-					offlinePageBlobs = [];
-					const urls: string[] = [];
-					for (let i = 0; i < total; i++) {
-						if (cancelled) return;
-						let imageUrl: string;
-						try {
-							const meta =
-								SORA_SOURCES.has(src) ? parseSoraScrambleTag(incoming[i] || '') : null;
-							imageUrl = meta
-								? await descrambleSoraBlob(row.pages[i].blob, meta)
-								: URL.createObjectURL(row.pages[i].blob);
-						} catch (e) {
-							console.error('[reader] offline Sora descramble failed', i, e);
-							try {
-								imageUrl = URL.createObjectURL(row.pages[i].blob);
-							} catch (objectUrlError) {
-								console.warn('[reader] objectURL', i, objectUrlError);
-								break;
-							}
-						}
-						if (cancelled) {
-							URL.revokeObjectURL(imageUrl);
-							for (const url of urls) URL.revokeObjectURL(url);
-							return;
-						}
-						urls.push(imageUrl);
-						if (i === Math.min(BATCH, total) - 1 || i === total - 1) {
-							offlineObjectUrls = urls.slice();
-							pages = urls.slice();
+	$effect(() => {
+		if (!browser) return;
+		const src = String(source || '');
+		const cid = String(chapterId ?? '');
+		const incoming = rawPages ?? [];
+		const norm = normChapterId(cid);
+
+		if (untrack(() => pendingChapterId) && !chapterIdMatches(norm, untrack(() => pendingChapterId) || '')) {
+			return;
+		}
+
+		offlinePageBlobs = [];
+		let cancelled = false;
+		const already = untrack(() => offlineMode && pages.length > 0);
+		if (!already) {
+			chapterLoading = true;
+		}
+
+		(async () => {
+			try {
+				if (src && cid) {
+					const row = await getOfflineMangaChapter(src, cid, {
+						mangaTitle: String(mangaInfo?.title || ''),
+						mangaId: String(mangaInfo?.id || ''),
+						chapterTitle: String(currentChapter?.title || ''),
+						allowDisk: true
+					});
+					if (cancelled) return;
+					if (row?.pages?.length) {
+						const total = Math.min(row.pages.length, 40);
+						const hasSoraTags =
+							SORA_SOURCES.has(src) && incoming.slice(0, total).some((url) => !!parseSoraScrambleTag(url));
+						if (hasSoraTags) {
+							untrack(() => revokeOfflineUrls());
+							offlinePageBlobs = row.pages.slice(0, total);
+							pages = incoming.slice(0, total);
 							offlineMode = true;
 							chapterLoading = false;
 							pendingChapterId = null;
-							if (i === Math.min(BATCH, total) - 1) {
-								currentPageIndex = 0;
-								imgEpoch += 1;
-								requestAnimationFrame(() => {
-									try {
-										window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
-									} catch {
+							currentPageIndex = 0;
+							imgEpoch += 1;
+							requestAnimationFrame(() => {
+								try {
+									window.scrollTo({
+										top: 0,
+										left: 0,
+										behavior: 'instant' as ScrollBehavior
+									});
+								} catch {
+									window.scrollTo(0, 0);
+								}
+							});
+							return;
+						}
+
+						const BATCH = 3;
+						untrack(() => revokeOfflineUrls());
+						offlinePageBlobs = [];
+						const urls: string[] = [];
+						for (let i = 0; i < total; i++) {
+							if (cancelled) return;
+							let imageUrl: string;
+							try {
+								const meta = SORA_SOURCES.has(src) ? parseSoraScrambleTag(incoming[i] || '') : null;
+								imageUrl = meta
+									? await descrambleSoraBlob(row.pages[i].blob, meta)
+									: URL.createObjectURL(row.pages[i].blob);
+							} catch (e) {
+								console.error('[reader] offline Sora descramble failed', i, e);
+								try {
+									imageUrl = URL.createObjectURL(row.pages[i].blob);
+								} catch (objectUrlError) {
+									console.warn('[reader] objectURL', i, objectUrlError);
+									break;
+								}
+							}
+							if (cancelled) {
+								URL.revokeObjectURL(imageUrl);
+								for (const url of urls) URL.revokeObjectURL(url);
+								return;
+							}
+							urls.push(imageUrl);
+							if (i === Math.min(BATCH, total) - 1 || i === total - 1) {
+								offlineObjectUrls = urls.slice();
+								pages = urls.slice();
+								offlineMode = true;
+								chapterLoading = false;
+								pendingChapterId = null;
+								if (i === Math.min(BATCH, total) - 1) {
+									currentPageIndex = 0;
+									imgEpoch += 1;
+									requestAnimationFrame(() => {
 										try {
-											window.scrollTo(0, 0);
+											window.scrollTo({
+												top: 0,
+												left: 0,
+												behavior: 'instant' as ScrollBehavior
+											});
 										} catch {
-											/* ignore */
+											try {
+												window.scrollTo(0, 0);
+											} catch {
+												/* ignore */
+											}
 										}
-									}
-								});
+									});
+								}
+							}
+							if (i < total - 1 && (i + 1) % BATCH === 0) {
+								await new Promise((r) => setTimeout(r, 32));
 							}
 						}
-						if (i < total - 1 && (i + 1) % BATCH === 0) {
-							await new Promise((r) => setTimeout(r, 32));
-						}
+						imgEpoch += 1;
+						return;
 					}
-					imgEpoch += 1;
-					return;
 				}
+			} catch (e) {
+				console.warn('[reader] offline lookup', e);
 			}
-		} catch (e) {
-			console.warn('[reader] offline lookup', e);
-		}
-		if (cancelled) return;
-		if (untrack(() => offlineMode && pages.length > 0) && !(incoming?.length)) {
+			if (cancelled) return;
+			if (untrack(() => offlineMode && pages.length > 0) && !incoming?.length) {
+				chapterLoading = false;
+				return;
+			}
+			untrack(() => revokeOfflineUrls());
+			offlineMode = false;
+			pages = incoming;
 			chapterLoading = false;
-			return;
-		}
-		untrack(() => revokeOfflineUrls());
-		offlineMode = false;
-		pages = incoming;
-		chapterLoading = false;
-		pendingChapterId = null;
-		currentPageIndex = 0;
-		imgEpoch += 1;
-		// Scroll only after new chapter content is painted — not before navigation
-		requestAnimationFrame(() => {
-			try {
-				window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
-			} catch {
+			pendingChapterId = null;
+			currentPageIndex = 0;
+			imgEpoch += 1;
+			// Scroll only after new chapter content is painted — not before navigation
+			requestAnimationFrame(() => {
 				try {
-					window.scrollTo(0, 0);
+					window.scrollTo({
+						top: 0,
+						left: 0,
+						behavior: 'instant' as ScrollBehavior
+					});
 				} catch {
-					/* ignore */
+					try {
+						window.scrollTo(0, 0);
+					} catch {
+						/* ignore */
+					}
 				}
-			}
-		});
-	})();
+			});
+		})();
 
-	return () => {
-		cancelled = true;
-	};
-});
+		return () => {
+			cancelled = true;
+		};
+	});
 
-type SoraImageTarget = { url: string; index: number; source: string };
-
-function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
-	let target = { ...initialTarget };
-	let observer: IntersectionObserver | undefined;
-	let cleanupFallback: (() => void) | undefined;
-	let objectUrl: string | undefined;
-	let cancelled = false;
-	let generation = 0;
-	let started = false;
-
-	const stopObserving = () => {
-		observer?.disconnect();
-		observer = undefined;
-		cleanupFallback?.();
-		cleanupFallback = undefined;
+	type SoraImageTarget = {
+		url: string;
+		index: number;
+		source: string;
+		preloadDepth: number;
+		adaptiveLoading: boolean;
 	};
 
-	const removeObjectUrl = () => {
-		if (!objectUrl) return;
-		URL.revokeObjectURL(objectUrl);
-		const current = untrack(() => soraObjectUrls);
-		if (current[target.url] === objectUrl) {
-			const next = { ...current };
-			delete next[target.url];
-			soraObjectUrls = next;
-		}
-		objectUrl = undefined;
-	};
+	function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
+		let target = { ...initialTarget };
+		let observer: IntersectionObserver | undefined;
+		let cleanupFallback: (() => void) | undefined;
+		let objectUrl: string | undefined;
+		let cancelled = false;
+		let generation = 0;
+		let started = false;
 
-	const load = async () => {
-		if (started) return;
-		started = true;
-		stopObserving();
+		const stopObserving = () => {
+			observer?.disconnect();
+			observer = undefined;
+			cleanupFallback?.();
+			cleanupFallback = undefined;
+		};
 
-		const request = { ...target };
-		const requestGeneration = ++generation;
-		const meta = SORA_SOURCES.has(request.source)
-			? parseSoraScrambleTag(request.url)
-			: null;
-		const offlinePage = offlinePageBlobs[request.index];
-		if (!meta && !offlinePage) return;
-		const errors = { ...untrack(() => soraImageErrors) };
-		delete errors[request.url];
-		soraImageErrors = errors;
-
-		try {
-			let result: string;
-			if (meta && offlinePage && !offlinePage.descrambled) {
-				result = await descrambleSoraBlob(offlinePage.blob, meta);
-			} else if (offlinePage) {
-				result = URL.createObjectURL(offlinePage.blob);
-			} else if (meta) {
-				result = await descrambleSoraUrl(request.url, meta);
-			} else {
-				return;
+		const removeObjectUrl = () => {
+			if (!objectUrl) return;
+			URL.revokeObjectURL(objectUrl);
+			const current = untrack(() => soraObjectUrls);
+			if (current[target.url] === objectUrl) {
+				const next = { ...current };
+				delete next[target.url];
+				soraObjectUrls = next;
 			}
+			objectUrl = undefined;
+		};
 
-			if (
-				cancelled ||
-				requestGeneration !== generation ||
-				request.url !== target.url ||
-				request.index !== target.index
-			) {
-				URL.revokeObjectURL(result);
-				return;
+		const preloadMargin = () => {
+			let depth = target.preloadDepth;
+			if (target.adaptiveLoading && typeof navigator !== 'undefined') {
+				const connection = (
+					navigator as Navigator & {
+						connection?: { saveData?: boolean; effectiveType?: string };
+					}
+				).connection;
+				if (connection?.saveData || /(^|-)2g/i.test(connection?.effectiveType || '')) depth = 0;
 			}
+			return Math.round(depth * (window.innerHeight || 0));
+		};
 
-			objectUrl = result;
-			soraObjectUrls = {
-				...untrack(() => soraObjectUrls),
-				[request.url]: result
-			};
+		const load = async () => {
+			if (started) return;
+			started = true;
+			stopObserving();
+
+			const request = { ...target };
+			const requestGeneration = ++generation;
+			const meta = SORA_SOURCES.has(request.source) ? parseSoraScrambleTag(request.url) : null;
+			const offlinePage = offlinePageBlobs[request.index];
+			if (!meta && !offlinePage) return;
 			const errors = { ...untrack(() => soraImageErrors) };
 			delete errors[request.url];
 			soraImageErrors = errors;
-		} catch (error) {
-			if (!cancelled && requestGeneration === generation) {
-				console.error('[reader] Sora descramble failed', request.url, error);
-				soraImageErrors = {
-					...untrack(() => soraImageErrors),
-					[request.url]: 'Image could not be loaded'
+
+			try {
+				let result: string;
+				if (meta && offlinePage && !offlinePage.descrambled) {
+					result = await descrambleSoraBlob(offlinePage.blob, meta);
+				} else if (offlinePage) {
+					result = URL.createObjectURL(offlinePage.blob);
+				} else if (meta) {
+					result = await descrambleSoraUrl(request.url, meta);
+				} else {
+					return;
+				}
+
+				if (
+					cancelled ||
+					requestGeneration !== generation ||
+					request.url !== target.url ||
+					request.index !== target.index
+				) {
+					URL.revokeObjectURL(result);
+					return;
+				}
+
+				objectUrl = result;
+				soraObjectUrls = {
+					...untrack(() => soraObjectUrls),
+					[request.url]: result
 				};
+				const errors = { ...untrack(() => soraImageErrors) };
+				delete errors[request.url];
+				soraImageErrors = errors;
+			} catch (error) {
+				if (!cancelled && requestGeneration === generation) {
+					console.error('[reader] Sora descramble failed', request.url, error);
+					soraImageErrors = {
+						...untrack(() => soraImageErrors),
+						[request.url]: 'Image could not be loaded'
+					};
+				}
 			}
-		}
-	};
+		};
 
-	const observe = () => {
-		const meta = SORA_SOURCES.has(target.source)
-			? parseSoraScrambleTag(target.url)
-			: null;
-		if (!meta && !offlinePageBlobs[target.index]) return;
+		const observe = () => {
+			const meta = SORA_SOURCES.has(target.source) ? parseSoraScrambleTag(target.url) : null;
+			if (!meta && !offlinePageBlobs[target.index]) return;
 
-		if (typeof IntersectionObserver === 'undefined') {
-			const checkVisibility = () => {
-				const rect = node.getBoundingClientRect();
-				if (rect.bottom > 0 && rect.top < window.innerHeight) void load();
-			};
-			cleanupFallback = () => {
-				window.removeEventListener('scroll', checkVisibility);
-				window.removeEventListener('resize', checkVisibility);
-			};
-			window.addEventListener('scroll', checkVisibility, { passive: true });
-			window.addEventListener('resize', checkVisibility, { passive: true });
-			checkVisibility();
-			return;
-		}
-
-		observer = new IntersectionObserver(
-			(entries) => {
-				if (entries.some((entry) => entry.isIntersecting)) void load();
-			},
-			{ rootMargin: '0px' }
-		);
-		observer.observe(node);
-	};
-
-	observe();
-
-	return {
-		update(nextTarget: SoraImageTarget) {
-			if (
-				nextTarget.url === target.url &&
-				nextTarget.index === target.index &&
-				nextTarget.source === target.source
-			) {
+			if (typeof IntersectionObserver === 'undefined') {
+				const checkVisibility = () => {
+					const rect = node.getBoundingClientRect();
+					const margin = preloadMargin();
+					if (rect.bottom > -margin && rect.top < window.innerHeight + margin) void load();
+				};
+				cleanupFallback = () => {
+					window.removeEventListener('scroll', checkVisibility);
+					window.removeEventListener('resize', checkVisibility);
+				};
+				window.addEventListener('scroll', checkVisibility, { passive: true });
+				window.addEventListener('resize', checkVisibility, { passive: true });
+				checkVisibility();
 				return;
 			}
-			cancelled = true;
-			generation++;
-			stopObserving();
-			removeObjectUrl();
-			cancelled = false;
-			started = false;
-			target = { ...nextTarget };
-			observe();
-		},
-		destroy() {
-			cancelled = true;
-			generation++;
-			stopObserving();
-			removeObjectUrl();
-		}
-	};
-}
+
+			observer = new IntersectionObserver(
+				(entries) => {
+					if (entries.some((entry) => entry.isIntersecting)) void load();
+				},
+				{ rootMargin: `${preloadMargin()}px 0px` }
+			);
+			observer.observe(node);
+		};
+
+		observe();
+
+		return {
+			update(nextTarget: SoraImageTarget) {
+				const sameImage =
+					nextTarget.url === target.url && nextTarget.index === target.index && nextTarget.source === target.source;
+				if (
+					sameImage &&
+					nextTarget.preloadDepth === target.preloadDepth &&
+					nextTarget.adaptiveLoading === target.adaptiveLoading
+				) {
+					return;
+				}
+				if (sameImage) {
+					target = { ...nextTarget };
+					if (!started) {
+						stopObserving();
+						observe();
+					}
+					return;
+				}
+				cancelled = true;
+				generation++;
+				stopObserving();
+				removeObjectUrl();
+				cancelled = false;
+				started = false;
+				target = { ...nextTarget };
+				observe();
+			},
+			destroy() {
+				cancelled = true;
+				generation++;
+				stopObserving();
+				removeObjectUrl();
+			}
+		};
+	}
 
 	// ── Reader state ─────────────────────────────────────────────────────────
 	let currentPageIndex = $state(0);
 	let currentMode = $state<'webtoon' | 'page' | 'ltr'>('webtoon');
+	let readerSettings = $state({
+		chapterFlow: 'standard' as 'standard' | 'infinite',
+		pageDisplay: 'vertical' as 'vertical' | 'page',
+		imageFit: 'width' as 'width' | 'height' | 'original',
+		pageGap: 0,
+		autoScroll: false,
+		autoScrollSpeed: 1,
+		continueNext: false,
+		background: 'default' as 'default' | 'black' | 'charcoal' | 'paper',
+		brightness: 100,
+		preloadDepth: 0,
+		adaptiveLoading: true,
+		fontFamily: 'serif',
+		fontSize: 18,
+		lineHeight: 1.7,
+		maxWidth: 720
+	});
+	let showReaderSettings = $state(false);
+	let readerSettingsReady = $state(false);
+	let infiniteNextChapter = $state<{
+		id: string;
+		title?: string;
+		number?: number;
+	} | null>(null);
+	let infiniteExhausted = $state(false);
+	let infiniteBoundaries = $state<{ start: number; title: string }[]>([]);
+	let infiniteLoading = $state(false);
+	let infiniteLoadError = $state('');
+	let continueCountdown = $state(0);
+	let continueTimer: ReturnType<typeof setInterval> | null = null;
+	let infiniteObserver: IntersectionObserver | null = null;
+	let autoScrollTimer: ReturnType<typeof setInterval> | null = null;
 	let showControls = $state(true);
 	let scrollProgress = $state(0);
 	let scrollSaveTimer: ReturnType<typeof setTimeout> | null = null;
 	let scrollTrackingArmed = false;
 	let lastScrollY = $state(0);
 
-	let isMenuOpen = $state(false);
 	let showChapterList = $state(false);
 	let chapterListContainer = $state<HTMLDivElement | null>(null);
 	let chapterListElement = $state<HTMLDivElement | null>(null);
@@ -432,9 +477,9 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 		const activeChapterId = normChapterId(chapterId);
 		void tick().then(() => {
 			if (!showChapterList || !chapterListElement) return;
-			const activeChapter = [
-				...chapterListElement.querySelectorAll<HTMLElement>('[data-chapter-id]')
-			].find((element) => element.dataset.chapterId === activeChapterId);
+			const activeChapter = [...chapterListElement.querySelectorAll<HTMLElement>('[data-chapter-id]')].find(
+				(element) => element.dataset.chapterId === activeChapterId
+			);
 			activeChapter?.scrollIntoView({ block: 'nearest' });
 		});
 	});
@@ -520,6 +565,18 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 		return directUrl;
 	}
 
+	function getEffectivePreloadDepth(): number {
+		if (readerSettings.adaptiveLoading && typeof navigator !== 'undefined') {
+			const connection = (
+				navigator as Navigator & {
+					connection?: { saveData?: boolean; effectiveType?: string };
+				}
+			).connection;
+			if (connection?.saveData || /(^|-)2g/i.test(connection?.effectiveType || '')) return 0;
+		}
+		return readerSettings.preloadDepth;
+	}
+
 	function handleReaderImageError(event: Event, url: string, index: number) {
 		const image = event.currentTarget as HTMLImageElement;
 		if (
@@ -549,11 +606,7 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 
 		const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
 		const viewport = window.innerHeight || 1;
-		const docH = Math.max(
-			document.documentElement.scrollHeight || 0,
-			document.body?.scrollHeight || 0,
-			0
-		);
+		const docH = Math.max(document.documentElement.scrollHeight || 0, document.body?.scrollHeight || 0, 0);
 		const maxScroll = docH - viewport;
 		if (maxScroll < 80) return 0;
 		if (scrollTop >= maxScroll - 64) return 100;
@@ -610,13 +663,38 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 		const y = window.scrollY;
 		if (y > lastScrollY && y > 80) {
 			showControls = false;
-			isMenuOpen = false;
 			showChapterList = false;
 		} else {
 			showControls = true;
 		}
 		lastScrollY = y;
+		updateVisiblePage();
 		onReadingProgress();
+	}
+
+	function updateVisiblePage() {
+		if (currentMode !== 'webtoon') return;
+		const pageElements = document.querySelectorAll<HTMLElement>('#reader [data-reader-page-index]');
+		if (!pageElements.length) return;
+
+		const viewportCenter = window.innerHeight / 2;
+		let closestIndex = 0;
+		let closestDistance = Infinity;
+		for (const element of pageElements) {
+			const rect = element.getBoundingClientRect();
+			const distance =
+				viewportCenter < rect.top
+					? rect.top - viewportCenter
+					: viewportCenter > rect.bottom
+						? viewportCenter - rect.bottom
+						: 0;
+			if (distance < closestDistance) {
+				closestDistance = distance;
+				closestIndex = Number(element.dataset.readerPageIndex);
+			}
+			if (distance === 0) break;
+		}
+		if (Number.isFinite(closestIndex)) currentPageIndex = closestIndex;
 	}
 
 	function handleMouseMove() {
@@ -628,44 +706,39 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 	}
 
 	function nextPage() {
-		if (currentPageIndex < pages.length - 1) currentPageIndex++;
-	}
-
-	function goToPage(index: number) {
-		if (index < 0 || index >= pages.length) return;
-		currentPageIndex = index;
-		if (currentMode === 'webtoon') {
-			const imgs = document.querySelectorAll('#reader img');
-			imgs[index]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+		if (currentPageIndex < pages.length - 1) {
+			currentPageIndex++;
+			return;
+		}
+		if (readerSettings.chapterFlow === 'infinite') {
+			const previousLength = pages.length;
+			void loadNextInfiniteChapter().then(() => {
+				if (pages.length > previousLength) currentPageIndex = previousLength;
+			});
+		} else if (readerSettings.continueNext && nextChapter) {
+			scheduleNextChapter();
 		}
 	}
 
-	function onPageSelect(e: Event) {
-		const val = parseInt((e.target as HTMLSelectElement).value, 10);
-		goToPage(val);
+	function goToPage(index: number) {
+		if (!Number.isInteger(index) || index < 0 || index >= pages.length) return;
+		currentPageIndex = index;
+		if (currentMode === 'webtoon') {
+			document
+				.querySelector<HTMLElement>(`#reader [data-reader-page-index="${index}"]`)
+				?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+		}
 	}
 
 	function handleKeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape') {
-			isMenuOpen = false;
 			showChapterList = false;
+			showReaderSettings = false;
 		}
 		if (currentMode !== 'webtoon') {
 			if (e.key === 'ArrowLeft') currentMode === 'ltr' ? prevPage() : nextPage();
 			if (e.key === 'ArrowRight') currentMode === 'ltr' ? nextPage() : prevPage();
 		}
-	}
-
-	function closeMenu() {
-		isMenuOpen = false;
-		showChapterList = false;
-	}
-
-	function toggleMode() {
-		currentMode =
-			currentMode === 'webtoon' ? 'page' : currentMode === 'page' ? 'ltr' : 'webtoon';
-		setPreferences({ mangaReaderMode: currentMode });
-		currentPageIndex = 0;
 	}
 
 	function toggleDataSaver() {
@@ -676,14 +749,133 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 		if (currentMode === 'webtoon') window.scrollTo(0, 0);
 	}
 
-	function updateQuality(e: Event) {
-		imageQuality = parseInt((e.target as HTMLInputElement).value, 10);
+	function setImageQuality(value: number) {
+		imageQuality = value;
 		localStorage.setItem('imageQuality', String(imageQuality));
 		if (dataSaver) {
 			imgEpoch++;
 			currentPageIndex = 0;
 			if (currentMode === 'webtoon') window.scrollTo(0, 0);
 		}
+	}
+
+	function findFollowingChapter(chapter: { id?: string } | null | undefined) {
+		if (!chapter?.id) return null;
+		const index = chapters.findIndex((item) => chapterIdMatches(normChapterId(item.id), normChapterId(chapter.id)));
+		return index >= 0 ? (chapters[index + 1] ?? null) : null;
+	}
+
+	async function loadNextInfiniteChapter() {
+		if (infiniteLoading || !readerSettingsReady || readerSettings.chapterFlow !== 'infinite') return;
+		const target = infiniteExhausted ? null : (infiniteNextChapter ?? nextChapter);
+		const targetId = normChapterId(target?.id);
+		if (!targetId || !target) return;
+
+		infiniteLoading = true;
+		infiniteLoadError = '';
+		try {
+			const fetchedPages: string[] = [];
+			let start = 0;
+			let hasMore = true;
+			while (hasMore) {
+				const params = new URLSearchParams({
+					source: String(source),
+					chapterId: `/${targetId}`,
+					start: String(start),
+					count: '60'
+				});
+				const response = await fetch(`/api/pages?${params.toString()}`);
+				if (!response.ok) throw new Error(`Failed to load chapter (${response.status})`);
+				const result = (await response.json()) as {
+					pages?: string[];
+					hasMore?: boolean;
+				};
+				const batch = Array.isArray(result.pages) ? result.pages : [];
+				if (!batch.length) break;
+				fetchedPages.push(...batch);
+				start += batch.length;
+				hasMore = Boolean(result.hasMore);
+			}
+			if (!fetchedPages.length) throw new Error('No pages found for the next chapter');
+
+			infiniteBoundaries = [
+				...infiniteBoundaries,
+				{
+					start: pages.length,
+					title: String(target.title || `Chapter ${target.number ?? ''}`).trim()
+				}
+			];
+			pages = [...pages, ...fetchedPages];
+			infiniteNextChapter = findFollowingChapter(target);
+			infiniteExhausted = !infiniteNextChapter;
+		} catch (error) {
+			console.error('[reader] infinite chapter load failed', targetId, error);
+			infiniteLoadError = error instanceof Error ? error.message : 'Failed to load next chapter';
+		} finally {
+			infiniteLoading = false;
+		}
+	}
+
+	function scheduleNextChapter() {
+		if (!nextChapter || continueCountdown > 0) return;
+		continueCountdown = 5;
+		continueTimer = setInterval(() => {
+			continueCountdown -= 1;
+			if (continueCountdown <= 0) {
+				if (continueTimer) clearInterval(continueTimer);
+				continueTimer = null;
+				void goToChapter(nextChapter);
+			}
+		}, 1000);
+	}
+
+	function observeInfiniteEnd(node: HTMLElement) {
+		infiniteObserver?.disconnect();
+		if (typeof IntersectionObserver === 'undefined') {
+			const check = () => {
+				const visible = node.getBoundingClientRect().top <= window.innerHeight;
+				if (!visible) {
+					if (continueTimer) clearInterval(continueTimer);
+					continueTimer = null;
+					continueCountdown = 0;
+				} else if (readerSettings.chapterFlow === 'infinite') {
+					void loadNextInfiniteChapter();
+				} else if (readerSettings.continueNext) {
+					scheduleNextChapter();
+				}
+			};
+			window.addEventListener('scroll', check, { passive: true });
+			window.addEventListener('resize', check, { passive: true });
+			return {
+				destroy() {
+					window.removeEventListener('scroll', check);
+					window.removeEventListener('resize', check);
+				}
+			};
+		}
+		infiniteObserver = new IntersectionObserver((entries) => {
+			const visible = entries.some((entry) => entry.isIntersecting);
+			if (!visible) {
+				if (continueTimer) clearInterval(continueTimer);
+				continueTimer = null;
+				continueCountdown = 0;
+				return;
+			}
+			if (readerSettings.chapterFlow === 'infinite') {
+				void loadNextInfiniteChapter();
+			} else if (readerSettings.continueNext && nextChapter && continueCountdown === 0) {
+				scheduleNextChapter();
+			}
+		});
+		infiniteObserver.observe(node);
+		return {
+			destroy() {
+				infiniteObserver?.disconnect();
+				infiniteObserver = null;
+				if (continueTimer) clearInterval(continueTimer);
+				continueTimer = null;
+			}
+		};
 	}
 
 	function scrollToTop() {
@@ -693,7 +885,11 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 	function jumpToTopInstant() {
 		try {
 			// Instant jump only AFTER the new chapter is on screen — never before navigate.
-			window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+			window.scrollTo({
+				top: 0,
+				left: 0,
+				behavior: 'instant' as ScrollBehavior
+			});
 		} catch {
 			try {
 				window.scrollTo(0, 0);
@@ -706,12 +902,10 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 	async function goToChapter(target: unknown) {
 		flushMangaProgress();
 		showChapterList = false;
-		isMenuOpen = false;
 		if (!target) return;
 		let rawId =
 			typeof target === 'object' && target !== null
-				? (target as { id?: string; slug?: string }).id ||
-					(target as { slug?: string }).slug
+				? (target as { id?: string; slug?: string }).id || (target as { slug?: string }).slug
 				: target;
 		if (!rawId) return;
 		const cleanId = normChapterId(rawId);
@@ -724,9 +918,7 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 		chapterLoading = true;
 
 		try {
-			const targetChapter = chapters.find(
-				(ch) => chapterIdMatches(normChapterId(ch.id), cleanId)
-			);
+			const targetChapter = chapters.find((ch) => chapterIdMatches(normChapterId(ch.id), cleanId));
 			const row = await getOfflineMangaChapter(String(source), cleanId, {
 				mangaTitle: String(mangaInfo?.title || ''),
 				mangaId: String(mangaInfo?.id || ''),
@@ -803,10 +995,7 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 	function isChapterOffline(id: unknown): boolean {
 		const chapterId = normChapterId(id);
 		return Boolean(
-			chapterId &&
-				[...offlineChapterIds].some((offlineId) =>
-					chapterIdMatches(normChapterId(offlineId), chapterId)
-				)
+			chapterId && [...offlineChapterIds].some((offlineId) => chapterIdMatches(normChapterId(offlineId), chapterId))
 		);
 	}
 
@@ -822,15 +1011,13 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 				await ensureLibraryLoaded();
 				const ids = getOfflineChapterIds(source, String(mangaInfo.id));
 				const savedChapters = await listOfflineMangaChapters(source, String(mangaInfo.id));
-				offlineChapterIds = new Set([
-					...ids,
-					...savedChapters.map((chapter) => chapter.chapterId)
-				]);
+				offlineChapterIds = new Set([...ids, ...savedChapters.map((chapter) => chapter.chapterId)]);
 				const alt = cid.startsWith('/') ? cid.slice(1) : `/${cid}`;
-				isOfflineChapter = [...offlineChapterIds].some((id) =>
-					chapterIdMatches(normChapterId(id), normChapterId(cid))
-				) || ids.has(cid) || ids.has(alt);
-				if (!isOfflineChapter && await hasOfflineMangaChapter(String(source), cid)) {
+				isOfflineChapter =
+					[...offlineChapterIds].some((id) => chapterIdMatches(normChapterId(id), normChapterId(cid))) ||
+					ids.has(cid) ||
+					ids.has(alt);
+				if (!isOfflineChapter && (await hasOfflineMangaChapter(String(source), cid))) {
 					isOfflineChapter = true;
 					offlineChapterIds = new Set([...offlineChapterIds, cid]);
 				}
@@ -876,15 +1063,12 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 				source: String(source),
 				chapterId: targetChapterId,
 				pageUrls:
-					chapterIdMatches(normChapterId(targetChapterId), normChapterId(chapterId)) &&
-					pages?.length
+					chapterIdMatches(normChapterId(targetChapterId), normChapterId(chapterId)) && pages?.length
 						? [...pages]
 						: undefined,
 				useReaderDom:
-					chapterIdMatches(
-						normChapterId(targetChapterId),
-						normChapterId(chapterId)
-					) && !SORA_SOURCES.has(String(source)),
+					chapterIdMatches(normChapterId(targetChapterId), normChapterId(chapterId)) &&
+					!SORA_SOURCES.has(String(source)),
 				concurrency: 6,
 				chapterTitle:
 					chapter?.title ||
@@ -893,9 +1077,7 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 						: undefined) ||
 					targetChapterId,
 				mangaTitle: (mangaInfo as { title?: string } | null)?.title || 'Manga',
-				mangaId: (mangaInfo as { id?: string } | null)?.id
-					? String((mangaInfo as { id?: string }).id)
-					: undefined,
+				mangaId: (mangaInfo as { id?: string } | null)?.id ? String((mangaInfo as { id?: string }).id) : undefined,
 				synopsis: (mangaInfo as { description?: string } | null)?.description,
 				genres: (mangaInfo as { genres?: string[] } | null)?.genres,
 				author: (mangaInfo as { author?: string } | null)?.author,
@@ -908,8 +1090,7 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 						downloadPercent = 5;
 					} else if (p.phase === 'images') {
 						downloadText = p.message || `Downloading ${p.current}/${p.total}`;
-						downloadPercent =
-							p.total > 0 ? Math.round((p.current / p.total) * 90) : 10;
+						downloadPercent = p.total > 0 ? Math.round((p.current / p.total) * 90) : 10;
 					} else if (p.phase === 'zip' || p.phase === 'disk') {
 						downloadText = p.message || 'Saving…';
 						downloadPercent = 95;
@@ -957,10 +1138,107 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 
 		const preferences = getPreferences();
 		currentMode = preferences.mangaReaderMode;
+		readerSettings.pageDisplay = currentMode === 'webtoon' ? 'vertical' : 'page';
 		dataSaver = preferences.mangaDataSaver;
 		imageQuality = parseInt(localStorage.getItem('imageQuality') || '600', 10);
+		const savedSettings = localStorage.getItem('mangaReaderSettings');
+		try {
+			const saved = JSON.parse(savedSettings || '{}') as Partial<typeof readerSettings>;
+			if (saved.chapterFlow === 'standard' || saved.chapterFlow === 'infinite') {
+				readerSettings.chapterFlow = saved.chapterFlow;
+			}
+			if (saved.pageDisplay === 'vertical' || saved.pageDisplay === 'page') {
+				readerSettings.pageDisplay = saved.pageDisplay;
+			}
+			if (saved.imageFit === 'width' || saved.imageFit === 'height' || saved.imageFit === 'original') {
+				readerSettings.imageFit = saved.imageFit;
+			}
+			if (Number.isFinite(saved.pageGap)) readerSettings.pageGap = Math.max(0, Math.min(40, Number(saved.pageGap)));
+			if (typeof saved.autoScroll === 'boolean') readerSettings.autoScroll = saved.autoScroll;
+			if (Number.isFinite(saved.autoScrollSpeed)) {
+				readerSettings.autoScrollSpeed = Math.max(0.5, Math.min(3, Number(saved.autoScrollSpeed)));
+			}
+			if (typeof saved.continueNext === 'boolean') readerSettings.continueNext = saved.continueNext;
+			if (
+				saved.background === 'default' ||
+				saved.background === 'black' ||
+				saved.background === 'charcoal' ||
+				saved.background === 'paper'
+			) {
+				readerSettings.background = saved.background;
+			}
+			if (Number.isFinite(saved.brightness))
+				readerSettings.brightness = Math.max(50, Math.min(100, Number(saved.brightness)));
+			if (Number.isFinite(saved.preloadDepth))
+				readerSettings.preloadDepth = Math.max(0, Math.min(5, Number(saved.preloadDepth)));
+			if (typeof saved.adaptiveLoading === 'boolean') readerSettings.adaptiveLoading = saved.adaptiveLoading;
+		} catch (error) {
+			console.warn('[reader] failed to load reader settings', error);
+		}
+		readerSettingsReady = true;
 
 		return () => obs.disconnect();
+	});
+
+	$effect(() => {
+		if (!browser || !readerSettingsReady) return;
+		localStorage.setItem('mangaReaderSettings', JSON.stringify(readerSettings));
+	});
+
+	$effect(() => {
+		const mode = currentMode;
+		if (!browser || !readerSettingsReady) return;
+		readerSettings.pageDisplay = mode === 'webtoon' ? 'vertical' : 'page';
+		if (getPreferences().mangaReaderMode !== mode) {
+			setPreferences({ mangaReaderMode: mode });
+		}
+	});
+
+	$effect(() => {
+		const enabled = readerSettings.autoScroll;
+		const speed = readerSettings.autoScrollSpeed;
+		const mode = currentMode;
+		if (!enabled) {
+			if (autoScrollTimer) clearInterval(autoScrollTimer);
+			autoScrollTimer = null;
+			return;
+		}
+		const interval = mode === 'webtoon' ? 50 : Math.max(400, 3000 / speed);
+		autoScrollTimer = setInterval(() => {
+			if (mode === 'webtoon') {
+				window.scrollBy(0, 10 * speed);
+			} else if (currentPageIndex < pages.length - 1) {
+				nextPage();
+			} else {
+				nextPage();
+			}
+		}, interval);
+		return () => {
+			if (autoScrollTimer) clearInterval(autoScrollTimer);
+			autoScrollTimer = null;
+		};
+	});
+
+	$effect(() => {
+		const shouldContinue = readerSettings.continueNext;
+		if (!shouldContinue && continueTimer) {
+			clearInterval(continueTimer);
+			continueTimer = null;
+			continueCountdown = 0;
+		}
+	});
+
+	$effect(() => {
+		const currentId = chapterId;
+		const following = nextChapter;
+		if (!currentId) return;
+		infiniteNextChapter = following ?? null;
+		infiniteExhausted = false;
+		infiniteBoundaries = [];
+		infiniteLoadError = '';
+		continueCountdown = 0;
+		if (continueTimer) clearInterval(continueTimer);
+		continueTimer = null;
 	});
 
 	$effect(() => {
@@ -1009,11 +1287,9 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 			document.removeEventListener('visibilitychange', onVis);
 		};
 	});
-	
+
 	let pageTitle = $derived(
-		mangaInfo?.title
-			? `${mangaInfo.title} - ${currentChapter?.title || 'Chapter'} | RokuYomu`
-			: 'Reader | RokuYomu'
+		mangaInfo?.title ? `${mangaInfo.title} - ${currentChapter?.title || 'Chapter'} | RokuYomu` : 'Reader | RokuYomu'
 	);
 	let pageDesc = $derived(
 		mangaInfo?.title
@@ -1021,13 +1297,12 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 			: 'Baca chapter manga di RokuYomu'
 	);
 	let pageImage = $derived(
-		mangaInfo?.cover && /^https?:\/\//i.test(String(mangaInfo.cover).trim())
-			? String(mangaInfo.cover).trim()
-			: ''
+		mangaInfo?.cover && /^https?:\/\//i.test(String(mangaInfo.cover).trim()) ? String(mangaInfo.cover).trim() : ''
 	);
 
 	$effect(() => {
 		if (!browser || offlineMode) return;
+		if (infiniteBoundaries.length > 0) return;
 		if (!autoDownloadOnRead) return;
 		const src = String(source || '');
 		const cid = String(chapterId ?? '');
@@ -1054,7 +1329,6 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 			pageUrls: list.filter(Boolean)
 		}).then(() => refreshOfflineStatus());
 	});
-
 </script>
 
 <svelte:window onkeydown={handleKeydown} onpointerdown={handlePointerDown} onscroll={handleScroll} />
@@ -1082,13 +1356,27 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	class="relative flex min-h-screen flex-col font-['Kodchasan',sans-serif]
-		{isDarkMode ? 'bg-black text-zinc-100' : 'bg-zinc-100 text-zinc-900'}"
+		{readerSettings.background === 'paper' ||
+		(readerSettings.background === 'default' && !isDarkMode)
+			? 'text-zinc-900'
+			: 'text-zinc-100'}"
+	style:background-color={readerSettings.background === 'default'
+		? isDarkMode
+			? '#000000'
+			: '#f1f5f9'
+		: readerSettings.background === 'paper'
+			? '#f3e8d0'
+			: readerSettings.background === 'charcoal'
+				? '#292929'
+				: '#000000'}
 	onmousemove={handleMouseMove}
 >
 	<DownloadFolderOnboarding />
 	<DiskPermissionOverlay chapterKey={String(chapterId ?? '')} />
 	<!-- Title bar -->
-	<div class="relative z-10 px-4 py-3 text-center">
+	<div
+		class="relative z-10 px-4 py-3 text-center"
+	>
 		<p
 			class="m-0 text-[1.02em] font-medium opacity-85
 				{isDarkMode ? 'text-zinc-200' : 'text-zinc-700'}"
@@ -1103,15 +1391,16 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 	</div>
 
 	<!-- Reader -->
-	<main id="reader" class="relative mx-auto w-full max-w-[900px] flex-1 pb-20">
+	<main
+		id="reader"
+		class="relative mx-auto w-full max-w-[900px] flex-1 pb-20"
+	>
 		{#if chapterLoading}
 			<div
 				class="flex min-h-[50vh] flex-col items-center justify-center gap-3 py-16 text-center
 					{isDarkMode ? 'text-zinc-500' : 'text-zinc-400'}"
 			>
-				<div
-					class="reader-spinner h-9 w-9 animate-spin rounded-full border-2 border-t-transparent"
-				></div>
+				<div class="reader-spinner h-9 w-9 animate-spin rounded-full border-2 border-t-transparent"></div>
 				<p class="text-sm">Loading chapter…</p>
 			</div>
 		{:else if !pages?.length}
@@ -1123,9 +1412,22 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 			</div>
 		{:else if currentMode === 'webtoon'}
 			{#each pages as pageUrl, i (imgEpoch + '-' + i)}
+				{#if infiniteBoundaries.some((boundary) => boundary.start === i)}
+					<div class="border-y border-current/10 px-4 py-4 text-center text-sm font-medium opacity-75">
+						{infiniteBoundaries.find((boundary) => boundary.start === i)?.title}
+					</div>
+				{/if}
 				<div
 					class="w-full leading-none"
-					use:observeSoraImage={{ url: pageUrl, index: i, source: String(source || '') }}
+					data-reader-page-index={i}
+					use:observeSoraImage={{
+						url: pageUrl,
+						index: i,
+						source: String(source || ''),
+						preloadDepth: readerSettings.preloadDepth,
+						adaptiveLoading: readerSettings.adaptiveLoading
+					}}
+					style:margin-bottom="{readerSettings.pageGap}px"
 				>
 					{#if (needsSoraDescramble(pageUrl) || offlinePageBlobs[i]) && !soraObjectUrls[pageUrl]}
 						<div
@@ -1143,15 +1445,30 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 						<img
 							src={readerImageSrc(pageUrl, i)}
 							alt="Page {i + 1}"
-							class="block w-full"
-							loading={i === 0 ? 'eager' : 'lazy'}
+							class="block {readerSettings.imageFit === 'width'
+								? 'w-full'
+								: readerSettings.imageFit === 'height'
+									? 'mx-auto h-[90vh] w-auto max-w-full object-contain'
+									: 'mx-auto h-auto w-auto max-w-full'}"
+							loading={i <= getEffectivePreloadDepth() ? 'eager' : 'lazy'}
 							decoding="async"
+							style:filter="brightness({readerSettings.brightness}%)"
 							referrerpolicy="no-referrer"
 							onerror={(event) => handleReaderImageError(event, pageUrl, i)}
 						/>
 					{/if}
 				</div>
 			{/each}
+			<div use:observeInfiniteEnd class="px-4 py-4 text-center text-sm opacity-65">
+				{#if infiniteLoading}
+					Loading next chapter…
+				{:else if infiniteLoadError}
+					<span>{infiniteLoadError}</span>
+					<button class="ml-2 underline" onclick={() => void loadNextInfiniteChapter()}>Retry</button>
+				{:else if continueCountdown > 0}
+					Opening next chapter in {continueCountdown}…
+				{/if}
+			</div>
 		{:else}
 			<div class="flex h-[calc(100vh-140px)] w-full items-center justify-center">
 				{#key imgEpoch + '-' + currentPageIndex}
@@ -1161,7 +1478,9 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 						use:observeSoraImage={{
 							url: pageUrl,
 							index: currentPageIndex,
-							source: String(source || '')
+							source: String(source || ''),
+							preloadDepth: readerSettings.preloadDepth,
+							adaptiveLoading: readerSettings.adaptiveLoading
 						}}
 					>
 						{#if (needsSoraDescramble(pageUrl) || offlinePageBlobs[currentPageIndex]) && !soraObjectUrls[pageUrl]}
@@ -1180,13 +1499,17 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 							<img
 								src={readerImageSrc(pageUrl, currentPageIndex)}
 								alt="Page {currentPageIndex + 1}"
-								class="max-h-full max-w-full object-contain"
+								class={readerSettings.imageFit === 'width'
+									? 'max-h-full w-full object-contain'
+									: readerSettings.imageFit === 'height'
+										? 'h-full max-w-full object-contain'
+										: 'h-auto w-auto max-h-full max-w-full object-contain'}
 								loading="eager"
 								decoding="async"
 								fetchpriority="high"
+								style:filter="brightness({readerSettings.brightness}%)"
 								referrerpolicy="no-referrer"
-								onerror={(event) =>
-									handleReaderImageError(event, pageUrl, currentPageIndex)}
+								onerror={(event) => handleReaderImageError(event, pageUrl, currentPageIndex)}
 							/>
 						{/if}
 					</div>
@@ -1194,9 +1517,7 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 			</div>
 			<button
 				onclick={() => (currentMode === 'ltr' ? prevPage() : nextPage())}
-				disabled={currentMode === 'ltr'
-					? currentPageIndex === 0
-					: currentPageIndex >= pages.length - 1}
+				disabled={currentMode === 'ltr' ? currentPageIndex === 0 : currentPageIndex >= pages.length - 1}
 				class="absolute top-1/2 left-2 z-[200] -translate-y-1/2 border-0 bg-transparent text-[34px] disabled:opacity-20
 					{isDarkMode ? 'text-white/80' : 'text-zinc-800/80'}"
 			>
@@ -1204,24 +1525,28 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 			</button>
 			<button
 				onclick={() => (currentMode === 'ltr' ? nextPage() : prevPage())}
-				disabled={currentMode === 'ltr'
-					? currentPageIndex >= pages.length - 1
-					: currentPageIndex === 0}
+				disabled={currentMode === 'ltr' ? currentPageIndex >= pages.length - 1 : currentPageIndex === 0}
 				class="absolute top-1/2 right-2 z-[200] -translate-y-1/2 border-0 bg-transparent text-[34px] disabled:opacity-20
 					{isDarkMode ? 'text-white/80' : 'text-zinc-800/80'}"
 			>
 				›
 			</button>
 		{/if}
+		{#if currentMode !== 'webtoon' && (continueCountdown > 0 || infiniteLoading || infiniteLoadError)}
+			<div
+				class="fixed bottom-20 left-1/2 z-[400] -translate-x-1/2 rounded-xl bg-black/80 px-4 py-2 text-center text-sm text-white shadow-xl"
+			>
+				{#if infiniteLoading}
+					Loading next chapter…
+				{:else if infiniteLoadError}
+					<span>{infiniteLoadError}</span>
+					<button class="ml-2 underline" onclick={() => void loadNextInfiniteChapter()}>Retry</button>
+				{:else}
+					Opening next chapter in {continueCountdown}…
+				{/if}
+			</div>
+		{/if}
 	</main>
-
-	{#if isMenuOpen}
-		<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-		<div
-			class="fixed inset-0 z-[305]"
-			onclick={closeMenu}
-		></div>
-	{/if}
 
 	<div
 		class="fixed right-0 bottom-0 left-0 z-[100] flex justify-center gap-2 border-t px-2 py-3 sm:gap-[18px] sm:px-5
@@ -1232,10 +1557,8 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 			disabled={!prevChapter || chapterLoading}
 			aria-label="Previous chapter"
 			title="Previous chapter"
-			class="flex min-w-[64px] items-center justify-center gap-1 rounded-[15px] border px-2 py-[5px] text-[0.92em] backdrop-blur-md transition disabled:cursor-not-allowed disabled:opacity-30 sm:min-w-[90px] sm:px-[15px]
-				{isDarkMode
-					? 'reader-nav-btn reader-nav-btn-dark'
-					: 'reader-nav-btn reader-nav-btn-light'}"
+			class="flex h-10 min-w-[64px] shrink-0 items-center justify-center gap-1 rounded-[15px] border px-2 text-[0.92em] backdrop-blur-md transition disabled:cursor-not-allowed disabled:opacity-30 sm:min-w-[90px] sm:px-[15px]
+				{isDarkMode ? 'reader-nav-btn reader-nav-btn-dark' : 'reader-nav-btn reader-nav-btn-light'}"
 		>
 			<svg
 				viewBox="0 0 24 24"
@@ -1254,16 +1577,13 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 		<div class="relative pointer-events-auto" bind:this={chapterListContainer}>
 			<button
 				type="button"
-				class="flex min-w-[72px] max-w-[min(42vw,13rem)] items-center justify-center gap-1 rounded-[15px] border px-2 py-[7px] text-[0.82em] transition
-					{isDarkMode
-						? 'reader-nav-btn reader-nav-btn-dark'
-						: 'reader-nav-btn reader-nav-btn-light'}"
+				class="flex h-10 min-w-[72px] max-w-[min(42vw,13rem)] items-center justify-center gap-1 rounded-[15px] border px-2 text-[0.82em] transition
+					{isDarkMode ? 'reader-nav-btn reader-nav-btn-dark' : 'reader-nav-btn reader-nav-btn-light'}"
 				aria-label="Open chapter list"
 				aria-expanded={showChapterList}
 				aria-controls="manga-chapter-list"
 				onclick={() => {
 					showChapterList = !showChapterList;
-					isMenuOpen = false;
 				}}
 			>
 				<BookOpen class="h-4 w-4 shrink-0" />
@@ -1277,9 +1597,7 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 					id="manga-chapter-list"
 					bind:this={chapterListElement}
 					class="absolute bottom-[calc(100%+0.75rem)] left-1/2 z-[120] max-h-[50vh] w-[min(17rem,calc(100vw-7rem))] -translate-x-1/2 overflow-y-auto rounded-xl border shadow-xl sm:max-h-[60vh] sm:w-[min(22rem,calc(100vw-1rem))]
-						{isDarkMode
-							? 'border-white/10 bg-zinc-900/95 text-zinc-100'
-							: 'border-zinc-200 bg-white/95 text-zinc-800'}"
+						{isDarkMode ? 'border-white/10 bg-zinc-900/95 text-zinc-100' : 'border-zinc-200 bg-white/95 text-zinc-800'}"
 				>
 					<div
 						class="sticky top-0 border-b px-2 py-1.5 text-xs font-semibold backdrop-blur sm:px-3 sm:py-2
@@ -1291,12 +1609,12 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 						<div
 							class="relative flex items-center overflow-hidden border-b px-2 last:border-b-0 transition
 								{isDarkMode
-									? isReadChapter(chapter)
-										? 'border-white/5 bg-white/[0.035] text-zinc-500'
-										: 'border-white/5'
-									: isReadChapter(chapter)
-										? 'border-zinc-100 bg-zinc-50 text-zinc-400'
-										: 'border-zinc-100'}"
+								? isReadChapter(chapter)
+									? 'border-white/5 bg-white/[0.035] text-zinc-500'
+									: 'border-white/5'
+								: isReadChapter(chapter)
+									? 'border-zinc-100 bg-zinc-50 text-zinc-400'
+									: 'border-zinc-100'}"
 						>
 							{#if isDownloading && downloadingChapterId === String(chapter.id ?? '')}
 								<div class="absolute inset-x-0 top-0 z-10 h-1 overflow-hidden bg-zinc-800/80">
@@ -1309,15 +1627,11 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 							<button
 								type="button"
 								class="min-w-0 flex-1 truncate py-2 pr-2 text-left text-sm transition sm:py-2.5
-									{isReadChapter(chapter)
-										? 'opacity-60'
-										: isDarkMode
-											? 'hover:bg-white/10'
-											: 'hover:bg-zinc-100'}
+									{isReadChapter(chapter) ? 'opacity-60' : isDarkMode ? 'hover:bg-white/10' : 'hover:bg-zinc-100'}
 									{chapterIdMatches(normChapterId(chapter.id), normChapterId(chapterId)) ||
-									chapterIdMatches(normChapterId(chapter.id), normChapterId(currentChapter?.id))
-										? 'reader-chapter-active font-medium'
-										: ''}"
+								chapterIdMatches(normChapterId(chapter.id), normChapterId(currentChapter?.id))
+									? 'reader-chapter-active font-medium'
+									: ''}"
 								data-chapter-id={normChapterId(chapter.id)}
 								aria-current={chapterIdMatches(normChapterId(chapter.id), normChapterId(chapterId))
 									? 'page'
@@ -1340,11 +1654,13 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 								type="button"
 								class="ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition sm:h-8 sm:w-8
 									{isChapterOffline(chapter.id)
-										? 'text-violet-500'
-										: isDarkMode
-											? 'text-zinc-400 hover:bg-white/10 hover:text-emerald-400'
-											: 'text-zinc-500 hover:bg-zinc-100 hover:text-emerald-600'}"
-								aria-label="{isChapterOffline(chapter.id) ? 'Chapter sudah diunduh offline' : 'Unduh chapter'}: {chapter.title || 'Chapter'}"
+									? 'text-violet-500'
+									: isDarkMode
+										? 'text-zinc-400 hover:bg-white/10 hover:text-emerald-400'
+										: 'text-zinc-500 hover:bg-zinc-100 hover:text-emerald-600'}"
+								aria-label="{isChapterOffline(chapter.id)
+									? 'Chapter sudah diunduh offline'
+									: 'Unduh chapter'}: {chapter.title || 'Chapter'}"
 								title={downloadingChapterId === String(chapter.id ?? '')
 									? downloadText
 									: isChapterOffline(chapter.id)
@@ -1381,15 +1697,28 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 			{/if}
 		</div>
 
+		{#if pages.length > 0}
+			<select
+				class="reader-page-select h-10 w-[82px] shrink-0 cursor-pointer rounded-[15px] border px-2 text-center text-[0.72em] tabular-nums outline-none sm:w-[88px] sm:text-xs
+					{isDarkMode ? 'reader-nav-btn reader-nav-btn-dark' : 'reader-nav-btn reader-nav-btn-light'}"
+				value={Math.min(currentPageIndex, pages.length - 1)}
+				aria-label="Jump to page"
+				title="Jump to page"
+				onchange={(event) => goToPage(Number(event.currentTarget.value))}
+			>
+				{#each pages as _, index}
+					<option value={index}>{index + 1}/{pages.length}</option>
+				{/each}
+			</select>
+		{/if}
+
 		<button
 			onclick={() => nextChapter && !chapterLoading && goToChapter(nextChapter)}
 			disabled={!nextChapter || chapterLoading}
 			aria-label="Next chapter"
 			title="Next chapter"
-			class="flex min-w-[64px] items-center justify-center gap-1 rounded-[15px] border px-2 py-[5px] text-[0.92em] backdrop-blur-md transition disabled:cursor-not-allowed disabled:opacity-30 sm:min-w-[90px] sm:px-[15px]
-				{isDarkMode
-					? 'reader-nav-btn reader-nav-btn-dark'
-					: 'reader-nav-btn reader-nav-btn-light'}"
+			class="flex h-10 min-w-[64px] shrink-0 items-center justify-center gap-1 rounded-[15px] border px-2 text-[0.92em] backdrop-blur-md transition disabled:cursor-not-allowed disabled:opacity-30 sm:min-w-[90px] sm:px-[15px]
+				{isDarkMode ? 'reader-nav-btn reader-nav-btn-dark' : 'reader-nav-btn reader-nav-btn-light'}"
 		>
 			<svg
 				viewBox="0 0 24 24"
@@ -1407,94 +1736,41 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 	</div>
 
 	<div class="fixed right-[15px] bottom-[78px] z-[320] flex flex-col items-center gap-2.5">
-	<button
-		onclick={scrollToTop}
-		class="flex h-10 w-10 items-center justify-center rounded-full border-0 bg-[rgba(0,150,255,0.15)] text-[18px] text-[#4da6ff] backdrop-blur-md transition hover:scale-108 hover:bg-[rgba(0,150,255,0.25)]"
-		title="Scroll to top"
-	>
-		<ChevronsUp class="h-5 w-5" />
-	</button>
-
-	<div class="relative z-[330]">
 		<button
-			onclick={() => {
-				isMenuOpen = !isMenuOpen;
-				if (!isMenuOpen) showChapterList = false;
-			}}
-			class="reader-gear flex h-[42px] w-[42px] items-center justify-center rounded-full border-0 bg-transparent text-[21px] transition hover:rotate-90"
-			title="Settings"
+			onclick={scrollToTop}
+			class="flex h-10 w-10 items-center justify-center rounded-full border-0 bg-[rgba(0,150,255,0.15)] text-[18px] text-[#4da6ff] backdrop-blur-md transition hover:scale-108 hover:bg-[rgba(0,150,255,0.25)]"
+			title="Scroll to top"
 		>
-			<Settings class="h-6 w-6" strokeWidth={2} />
+			<ChevronsUp class="h-5 w-5" />
 		</button>
 
-		{#if isMenuOpen}
-			<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-			<div
-				class="absolute right-0 bottom-[52px] z-[340] flex max-h-[65vh] w-[210px] flex-col gap-2 overflow-y-auto rounded-xl px-3.5 py-3 shadow-[0_6px_25px_rgba(0,0,0,0.35)]
-					{isDarkMode ? 'bg-black/85' : 'border border-zinc-200 bg-white/95'}"
-				onclick={(e) => e.stopPropagation()}
+		<div class="relative z-[330]">
+			<button
+				onclick={() => {
+					showReaderSettings = true;
+					showChapterList = false;
+				}}
+				class="reader-gear flex h-[42px] w-[42px] items-center justify-center rounded-full border-0 bg-transparent text-[21px] transition hover:rotate-90"
+				title="Settings"
 			>
-				<button
-					onclick={toggleMode}
-					class="reader-menu-btn w-full rounded-lg border-0 px-3 py-2.5 text-left text-[0.87em] font-medium text-white transition"
-				>
-					Mode: {currentMode === 'webtoon'
-						? 'Webtoon'
-						: currentMode === 'ltr'
-							? 'LTR'
-							: 'Page (RTL)'}
-				</button>
+				<Settings class="h-6 w-6" strokeWidth={2} />
+			</button>
 
-				<select
-					class="reader-menu-btn w-full cursor-pointer rounded-lg border-0 px-3 py-2.5 text-[0.87em] text-white outline-none"
-					value={currentPageIndex}
-					onchange={onPageSelect}
-				>
-					{#each pages as _, i}
-						<option value={i} class="bg-zinc-900 text-white">
-							Page {i + 1} / {pages.length}
-						</option>
-					{/each}
-				</select>
+		</div>
 
-				<div
-					class="flex items-center justify-between px-0.5 py-1 text-[0.87em]
-						{isDarkMode ? 'text-white' : 'text-zinc-800'}"
-				>
-					<span>Data Saver</span>
-					<input
-						type="checkbox"
-						checked={dataSaver}
-						onchange={toggleDataSaver}
-						class="reader-accent-input h-4 w-4 cursor-pointer"
-					/>
-				</div>
-
-				{#if dataSaver}
-					<div
-						class="flex flex-col gap-1.5
-							{isDarkMode ? 'text-white' : 'text-zinc-800'}"
-					>
-						<label for="image-quality" class="text-[0.8em]">
-							Quality:
-							<span class="font-semibold text-emerald-500">{imageQuality}</span>px
-						</label>
-						<input
-							id="image-quality"
-							type="range"
-							min="600"
-							max="1200"
-							step="100"
-							value={imageQuality}
-							oninput={updateQuality}
-							class="reader-accent-input w-full cursor-pointer"
-						/>
-					</div>
-				{/if}
-			</div>
-		{/if}
+		<ReaderSettingsPanel
+			bind:open={showReaderSettings}
+			bind:settings={readerSettings}
+			bind:mangaMode={currentMode}
+			{dataSaver}
+			{imageQuality}
+			kind="manga"
+			isDark={isDarkMode}
+			onToggleDataSaver={toggleDataSaver}
+			onImageQualityChange={setImageQuality}
+			onClose={() => (showReaderSettings = false)}
+		/>
 	</div>
-  </div>
 </div>
 
 <style>
@@ -1515,21 +1791,19 @@ function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
 	.reader-nav-btn-dark:hover:not(:disabled) {
 		background-color: color-mix(in srgb, var(--accent, #9333ea) 70%, transparent) !important;
 	}
-	.reader-menu-btn {
-		background-color: var(--accent, #6b21a8) !important;
-		color: #fff !important;
-	}
-	.reader-menu-btn:hover {
-		filter: brightness(1.1);
-	}
 	.reader-gear {
 		color: var(--accent, #a855f7) !important;
 	}
+	.reader-page-select {
+		background-color: color-mix(in srgb, var(--accent, #9333ea) 85%, transparent) !important;
+		color: #fff !important;
+	}
+	.reader-page-select option {
+		background: #18181b;
+		color: #fff;
+	}
 	.reader-chapter-active {
 		background-color: color-mix(in srgb, var(--accent, #a855f7) 25%, transparent) !important;
-	}
-	.reader-accent-input {
-		accent-color: var(--accent, #9333ea);
 	}
 	.reader-spinner {
 		border-color: var(--accent, #8b5cf6);

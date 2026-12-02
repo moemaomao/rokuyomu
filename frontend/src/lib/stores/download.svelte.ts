@@ -176,7 +176,7 @@ export function getLibrary(): LibraryEntry[] {
 	return entries;
 }
 
-export function getOfflineChapterIds(sourceId: string, mangaId: string): Set<string> {
+function findLibraryEntry(sourceId: string, mangaId: string): LibraryEntry | undefined {
 	const key = libKey(mangaId, sourceId);
 	let entry = entries.find((e) => e.key === key);
 	if (!entry) {
@@ -198,6 +198,15 @@ export function getOfflineChapterIds(sourceId: string, mangaId: string): Set<str
 			return false;
 		});
 	}
+	return entry;
+}
+
+export function getOfflineChapterRefs(sourceId: string, mangaId: string): LibraryChapterRef[] {
+	return findLibraryEntry(sourceId, mangaId)?.chapters || [];
+}
+
+export function getOfflineChapterIds(sourceId: string, mangaId: string): Set<string> {
+	const entry = findLibraryEntry(sourceId, mangaId);
 	if (!entry?.chapters?.length) return new Set();
 	const set = new Set<string>();
 	for (const c of entry.chapters) {

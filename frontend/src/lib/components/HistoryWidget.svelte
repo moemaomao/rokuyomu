@@ -139,7 +139,7 @@
 	</div>
 
 	<div
-		class="history-list min-h-0 flex-1 overflow-y-auto overscroll-contain p-2"
+		class="history-list min-h-0 flex-1 overflow-y-auto overscroll-auto p-2"
 		style="touch-action: pan-y; -webkit-overflow-scrolling: touch;"
 	>
 		{#if history.length === 0}

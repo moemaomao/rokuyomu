@@ -610,10 +610,31 @@ html[data-theme="system"] .detail-card {
 	box-shadow: none !important;
 }
 
+html[data-theme]:not([data-theme="dark"]):not([data-theme="light"]):not([data-theme="system"]) main section.series-synopsis-panel,
+html[data-theme="dark"] main section.series-synopsis-panel,
+html[data-theme="light"] main section.series-synopsis-panel,
+html[data-theme="system"] main section.series-synopsis-panel,
+html main section.series-synopsis-panel,
+section.series-synopsis-panel {
+	background: color-mix(in srgb, var(--accent, #a57eff) 10%, transparent) !important;
+	background-color: color-mix(in srgb, var(--accent, #a57eff) 10%, transparent) !important;
+	background-image: none !important;
+	border-color: color-mix(in srgb, var(--accent, #a57eff) 28%, transparent) !important;
+	backdrop-filter: none !important;
+	-webkit-backdrop-filter: none !important;
+}
+
 html[data-theme] aside.theme-sidebar,
 html[data-theme] aside[class*="fixed"][class*="border-r"],
 html[data-theme] .history-widget {
     border-color: var(--border-color) !important;
+}
+html[data-theme] main .series-meta-card .detail-label,
+html main .series-meta-card .detail-label {
+	color: #a1a1aa !important;
+}
+html.light main .series-meta-card .detail-label {
+	color: #71717a !important;
 }
 html[data-theme] aside[class*="fixed"] [class*="border-b"],
 html[data-theme] aside[class*="fixed"] [class*="border-t"],

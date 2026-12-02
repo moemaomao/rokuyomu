@@ -183,7 +183,6 @@
 	}
 
 	function closeOverlays() {
-		if (!isDesktop) isSidebarOpen = false;
 		isBookmarkOpen = false;
 		isAuthOpen = false;
 	}
@@ -559,12 +558,13 @@
 		: 'bg-[#f5f5f7] text-zinc-900'}"
 >
 	<!-- ========== LEFT SIDEBAR ========== -->
-	{#if isSidebarOpen && !isDesktop}
-		<button
-			onclick={closeOverlays}
-			class="fixed inset-0 z-40 border-none bg-black/50 backdrop-blur-sm"
-			aria-label="Close sidebar"
-		></button>
+	{#if isSidebarOpen && (!isDesktop || isReaderPage)}
+		<div
+			class="fixed inset-0 z-40 {isDesktop
+				? 'bg-transparent'
+				: 'bg-black/50 backdrop-blur-sm'}"
+			aria-hidden="true"
+		></div>
 	{/if}
 
 	<aside
@@ -576,7 +576,7 @@
 			: 'bg-white'}"
 	>
 		<div
-			class="relative z-10 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-color)] px-4"
+			class="relative z-10 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-color)] px-4 sm:h-14"
 		>
 			<a href="/" onclick={goHome} class="flex min-w-0 items-center">
 				<img src={logo} alt="Rokuyomu" class="h-12 w-auto" />
@@ -704,7 +704,7 @@
 	<div
 		class="flex min-h-screen
 			{hasHydrated ? 'transition-[margin] duration-300' : ''}
-			{isSidebarOpen ? 'lg:ml-[260px]' : 'ml-0'}
+			{isSidebarOpen && !isReaderPage ? 'lg:ml-[260px]' : 'ml-0'}
 			{!isReaderPage ? 'xl:flex-row' : 'flex-col'}"
 	>
 		<div class="flex min-h-screen min-w-0 flex-1 flex-col">
@@ -736,7 +736,7 @@
 						{/if}
 					</div>
 
-					<div class="relative flex shrink-0 items-center gap-0.5">
+					<div class="reader-header-actions relative flex shrink-0 items-center gap-0.5">
 						{#if !isReaderPage && (data.announcements?.length || data.announcement)}
 							<AnnouncementBanner
 								items={data.announcements ?? []}

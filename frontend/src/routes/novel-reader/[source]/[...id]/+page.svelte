@@ -33,6 +33,7 @@
 import { autoDownloadNovelChapter } from '$lib/utils/autoDownloadOnRead';
 	import DownloadFolderOnboarding from '$lib/components/DownloadFolderOnboarding.svelte';
 	import DiskPermissionOverlay from '$lib/components/DiskPermissionOverlay.svelte';
+	import ReaderSettingsPanel from '$lib/components/ReaderSettingsPanel.svelte';
 	import {
 		getOfflineChapterIds,
 		ensureLibraryLoaded
@@ -67,7 +68,14 @@ import { autoDownloadNovelChapter } from '$lib/utils/autoDownloadOnRead';
 	function formatNovelHtml(raw: string | null | undefined): string {
 		const s = String(raw || '').trim();
 		if (!s) return '<p>No content</p>';
-		if (/<[a-z][\s\S]*>/i.test(s)) return s;
+		if (/<[a-z][\s\S]*>/i.test(s)) {
+			return s.replace(/<img\b[^>]*>/gi, (tag) => {
+				let updated = tag;
+				if (!/\bloading\s*=/i.test(updated)) updated = updated.replace(/>$/, ' loading="lazy">');
+				if (!/\bdecoding\s*=/i.test(updated)) updated = updated.replace(/>$/, ' decoding="async">');
+				return updated;
+			});
+		}
 		const esc = (t: string) =>
 			t
 				.replace(/&/g, '&amp;')
@@ -83,6 +91,42 @@ import { autoDownloadNovelChapter } from '$lib/utils/autoDownloadOnRead';
 			.join('\n');
 	}
 
+	function configureNovelImages(
+		node: HTMLElement,
+		options: { depth: number; adaptiveLoading: boolean }
+	) {
+		let current = options;
+		const apply = () => {
+			let depth = current.depth;
+			if (current.adaptiveLoading && typeof navigator !== 'undefined') {
+				const connection = (
+					navigator as Navigator & {
+						connection?: { saveData?: boolean; effectiveType?: string };
+					}
+				).connection;
+				if (connection?.saveData || /(^|-)2g/i.test(connection?.effectiveType || '')) {
+					depth = 0;
+				}
+			}
+			node.querySelectorAll('img').forEach((image, index) => {
+				image.loading = index <= depth ? 'eager' : 'lazy';
+				image.decoding = 'async';
+			});
+		};
+		const observer = new MutationObserver(apply);
+		observer.observe(node, { childList: true, subtree: true });
+		apply();
+		return {
+			update(next: typeof options) {
+				current = next;
+				apply();
+			},
+			destroy() {
+				observer.disconnect();
+			}
+		};
+	}
+
 
 	let {
 		content = '',
@@ -96,18 +140,31 @@ import { autoDownloadNovelChapter } from '$lib/utils/autoDownloadOnRead';
 		nextChapter = null
 	} = $derived(data ?? {});
 
-	let fontFamily = $state('serif');
-	let fontSize = $state(18);
-	let lineHeight = $state(1.7);
-	let maxWidth = $state(720);
+	let readerSettings = $state({
+		chapterFlow: 'standard' as 'standard' | 'infinite',
+		pageDisplay: 'vertical' as 'vertical' | 'page',
+		imageFit: 'width' as 'width' | 'height' | 'original',
+		pageGap: 0,
+		autoScroll: false,
+		autoScrollSpeed: 1,
+		continueNext: false,
+		background: 'default' as 'default' | 'black' | 'charcoal' | 'paper',
+		brightness: 100,
+		preloadDepth: 0,
+		adaptiveLoading: true,
+		fontFamily: 'serif',
+		fontSize: 18,
+		lineHeight: 1.7,
+		maxWidth: 720
+	});
 	let isDark = $state(true);
 
 	let autoScroll = $state(false);
-	let scrollSpeed = $state(40);
 	let ttsRate = $state(1);
 	let ttsVoiceURI = $state('');
 
 	let showSettings = $state(false);
+	let showReaderSettings = $state(false);
 	let showVoiceDropdown = $state(false);
 	let showTools = $state(false);
 	let showChapterList = $state(false);
@@ -116,6 +173,14 @@ import { autoDownloadNovelChapter } from '$lib/utils/autoDownloadOnRead';
 	let isSpeaking = $state(false);
 	let isPaused = $state(false);
 	let settingsReady = $state(false);
+	let appendedSegments = $state<{ id: string; title: string; content: string }[]>([]);
+	let infiniteNextChapter = $state<Chapter | null>(null);
+	let infiniteExhausted = $state(false);
+	let infiniteLoading = $state(false);
+	let infiniteLoadError = $state('');
+	let continueCountdown = $state(0);
+	let continueTimer: ReturnType<typeof setInterval> | null = null;
+	let infiniteObserver: IntersectionObserver | null = null;
 
 	let isTranslating = $state(false);
 	let showTranslated = $state(false);
@@ -368,11 +433,33 @@ Nội dung:
 		if (!browser) return;
 		try {
 			const s = JSON.parse(localStorage.getItem('novelReaderSettings') || '{}');
-			if (s.fontFamily) fontFamily = s.fontFamily;
-			if (s.fontSize) fontSize = s.fontSize;
-			if (s.lineHeight) lineHeight = s.lineHeight;
-			if (s.maxWidth) maxWidth = s.maxWidth;
-			if (s.scrollSpeed) scrollSpeed = s.scrollSpeed;
+			if (s.fontFamily) readerSettings.fontFamily = s.fontFamily;
+			if (s.fontSize) readerSettings.fontSize = s.fontSize;
+			if (s.lineHeight) readerSettings.lineHeight = s.lineHeight;
+			if (s.maxWidth) readerSettings.maxWidth = s.maxWidth;
+			if (typeof s.autoScroll === 'boolean') readerSettings.autoScroll = s.autoScroll;
+			if (s.chapterFlow === 'standard' || s.chapterFlow === 'infinite') {
+				readerSettings.chapterFlow = s.chapterFlow;
+			}
+			if (
+				s.background === 'default' ||
+				s.background === 'black' ||
+				s.background === 'charcoal' ||
+				s.background === 'paper'
+			) {
+				readerSettings.background = s.background;
+			} else {
+				readerSettings.background = 'default';
+			}
+			if (Number.isFinite(s.autoScrollSpeed)) {
+				readerSettings.autoScrollSpeed = Math.max(0.5, Math.min(3, Number(s.autoScrollSpeed)));
+			} else if (Number.isFinite(s.scrollSpeed)) {
+				readerSettings.autoScrollSpeed = Math.max(0.5, Math.min(3, Number(s.scrollSpeed) / 40));
+			}
+			if (typeof s.continueNext === 'boolean') readerSettings.continueNext = s.continueNext;
+			if (Number.isFinite(s.brightness)) readerSettings.brightness = Math.max(50, Math.min(100, Number(s.brightness)));
+			if (Number.isFinite(s.preloadDepth)) readerSettings.preloadDepth = Math.max(0, Math.min(5, Number(s.preloadDepth)));
+			if (typeof s.adaptiveLoading === 'boolean') readerSettings.adaptiveLoading = s.adaptiveLoading;
 			if (s.ttsRate) ttsRate = s.ttsRate;
 			if (s.ttsVoiceURI) ttsVoiceURI = s.ttsVoiceURI;
 			if (s.targetLang) targetLang = s.targetLang;
@@ -394,11 +481,18 @@ Nội dung:
 		localStorage.setItem(
 			'novelReaderSettings',
 			JSON.stringify({
-				fontFamily,
-				fontSize,
-				lineHeight,
-				maxWidth,
-				scrollSpeed,
+				fontFamily: readerSettings.fontFamily,
+				fontSize: readerSettings.fontSize,
+				lineHeight: readerSettings.lineHeight,
+				maxWidth: readerSettings.maxWidth,
+				scrollSpeed: 40 * readerSettings.autoScrollSpeed,
+				autoScroll: readerSettings.autoScroll,
+				chapterFlow: readerSettings.chapterFlow,
+				continueNext: readerSettings.continueNext,
+				background: readerSettings.background,
+				brightness: readerSettings.brightness,
+				preloadDepth: readerSettings.preloadDepth,
+				adaptiveLoading: readerSettings.adaptiveLoading,
 				ttsRate,
 				ttsVoiceURI,
 				targetLang,
@@ -408,11 +502,18 @@ Nội dung:
 	}
 
 	$effect(() => {
-		fontFamily;
-		fontSize;
-		lineHeight;
-		maxWidth;
-		scrollSpeed;
+		readerSettings.fontFamily;
+		readerSettings.fontSize;
+		readerSettings.lineHeight;
+		readerSettings.maxWidth;
+		readerSettings.autoScroll;
+		readerSettings.autoScrollSpeed;
+		readerSettings.chapterFlow;
+		readerSettings.continueNext;
+		readerSettings.background;
+		readerSettings.brightness;
+		readerSettings.preloadDepth;
+		readerSettings.adaptiveLoading;
 		ttsRate;
 		ttsVoiceURI;
 		targetLang;
@@ -430,19 +531,54 @@ Nội dung:
 		showTools = false;
 	});
 
+	$effect(() => {
+		const id = String(chapterId || '');
+		const html = String(offlineContent ?? content ?? '');
+		if (!id || !html) {
+			appendedSegments = [];
+			return;
+		}
+		appendedSegments = [];
+		infiniteNextChapter = nextChapter ?? null;
+		infiniteExhausted = false;
+		infiniteLoadError = '';
+		continueCountdown = 0;
+		if (continueTimer) clearInterval(continueTimer);
+		continueTimer = null;
+	});
+
+	$effect(() => {
+		const shouldScroll = readerSettings.autoScroll;
+		if (shouldScroll !== autoScroll) {
+			if (shouldScroll) startAutoScroll();
+			else stopAutoScroll();
+		}
+	});
+
+	$effect(() => {
+		const shouldContinue = readerSettings.continueNext;
+		if (!shouldContinue && continueTimer) {
+			clearInterval(continueTimer);
+			continueTimer = null;
+			continueCountdown = 0;
+		}
+	});
+
 	function startAutoScroll() {
 		stopAutoScroll();
 		autoScroll = true;
+		readerSettings.autoScroll = true;
 		scrollInterval = setInterval(() => {
-			window.scrollBy(0, scrollSpeed / 10);
+			window.scrollBy(0, (40 * readerSettings.autoScrollSpeed) / 10);
 			if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 20) {
-				stopAutoScroll();
+				if (readerSettings.chapterFlow === 'standard') stopAutoScroll();
 			}
 		}, 100);
 	}
 
 	function stopAutoScroll() {
 		autoScroll = false;
+		readerSettings.autoScroll = false;
 		if (scrollInterval) {
 			clearInterval(scrollInterval);
 			scrollInterval = null;
@@ -452,7 +588,93 @@ Nội dung:
 	function toggleAutoScroll() {
 		if (autoScroll) stopAutoScroll();
 		else startAutoScroll();
+		readerSettings.autoScroll = autoScroll;
 		showTools = false;
+	}
+
+	async function loadNextInfiniteChapter() {
+		if (infiniteLoading || readerSettings.chapterFlow !== 'infinite') return;
+		const target = infiniteExhausted ? null : infiniteNextChapter ?? nextChapter;
+		const targetId = String(target?.id || '').replace(/^\/+/, '');
+		if (
+			!targetId ||
+			targetId === String(chapterId).replace(/^\/+/, '') ||
+			appendedSegments.some((segment) => segment.id.replace(/^\/+/, '') === targetId)
+		) {
+			infiniteExhausted = true;
+			return;
+		}
+
+		infiniteLoading = true;
+		infiniteLoadError = '';
+		try {
+			const params = new URLSearchParams({
+				source: String(source),
+				chapter: `/${targetId}`
+			});
+			const response = await fetch(`/api/novel-chapter?${params.toString()}`);
+			if (!response.ok) throw new Error(`Failed to load chapter (${response.status})`);
+			const result = (await response.json()) as {
+				title?: string;
+				content?: string;
+				nextChapterId?: string | null;
+				nextChapter?: { id?: string; title?: string } | null;
+			};
+			if (!result.content?.trim()) throw new Error('The next chapter has no content');
+
+			appendedSegments = [
+				...appendedSegments,
+				{
+					id: targetId,
+					title: result.title || target?.title || 'Chapter',
+					content: result.content
+				}
+			];
+			const nextId = result.nextChapterId || result.nextChapter?.id;
+			infiniteNextChapter = nextId
+				? { id: nextId, title: result.nextChapter?.title }
+				: null;
+			infiniteExhausted = !infiniteNextChapter;
+		} catch (error) {
+			console.error('[novel-reader] infinite chapter load failed', targetId, error);
+			infiniteLoadError =
+				error instanceof Error ? error.message : 'Failed to load next chapter';
+		} finally {
+			infiniteLoading = false;
+		}
+	}
+
+	function observeNovelEnd(node: HTMLElement) {
+		const observer = new IntersectionObserver((entries) => {
+			const isVisible = entries.some((entry) => entry.isIntersecting);
+			if (!isVisible) {
+				if (continueTimer) clearInterval(continueTimer);
+				continueTimer = null;
+				continueCountdown = 0;
+				return;
+			}
+			if (readerSettings.chapterFlow === 'infinite') {
+				void loadNextInfiniteChapter();
+			} else if (readerSettings.continueNext && nextChapter && continueCountdown === 0) {
+				continueCountdown = 5;
+				continueTimer = setInterval(() => {
+					continueCountdown -= 1;
+					if (continueCountdown <= 0) {
+						if (continueTimer) clearInterval(continueTimer);
+						continueTimer = null;
+						void goChapter(nextChapter);
+					}
+				}, 1000);
+			}
+		});
+		observer.observe(node);
+		return {
+			destroy() {
+				observer.disconnect();
+				if (continueTimer) clearInterval(continueTimer);
+				continueTimer = null;
+			}
+		};
 	}
 
 	function getPlainText(): string {
@@ -961,10 +1183,10 @@ onMount(() =>
 );
 
 onMount(() => {
+		if (browser) isDark = document.documentElement.classList.contains('dark');
 		loadSettings();
 		settingsReady = true;
 		if (browser) {
-			isDark = document.documentElement.classList.contains('dark');
 			const observer = new MutationObserver(() => {
 				isDark = document.documentElement.classList.contains('dark');
 			});
@@ -981,7 +1203,10 @@ onMount(() => {
 			const onKey = (e: KeyboardEvent) => {
 				if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
 					return;
-				if (e.key === 'Escape') showChapterList = false;
+				if (e.key === 'Escape') {
+					showChapterList = false;
+					showReaderSettings = false;
+				}
 				if (e.key === 'ArrowLeft') goChapter(prevChapter);
 				if (e.key === 'ArrowRight') goChapter(nextChapter);
 			};
@@ -1051,9 +1276,19 @@ onMount(() => {
 
 <div
 	role="presentation"
-	class="min-h-screen transition-colors duration-200 {isDark
-		? 'bg-zinc-950 text-zinc-100'
-		: 'bg-slate-100 text-zinc-900'}"
+	class="min-h-screen transition-colors duration-200 {readerSettings.background === 'paper' ||
+	(readerSettings.background === 'default' && !isDark)
+		? 'text-zinc-900'
+		: 'text-zinc-100'}"
+	style:background-color={readerSettings.background === 'default'
+		? isDark
+			? '#000000'
+			: '#f1f5f9'
+		: readerSettings.background === 'paper'
+			? '#f3e8d0'
+			: readerSettings.background === 'charcoal'
+				? '#292929'
+				: '#000000'}
 >
 	<DownloadFolderOnboarding />
 	<DiskPermissionOverlay
@@ -1078,12 +1313,23 @@ onMount(() => {
 	<!-- CONTENT -->
 	<article
 		id="novel-content"
-		class="mx-auto px-4 pt-16 pb-24 prose max-w-none {isDark ? 'prose-invert' : ''}"
-		style:font-family={FONTS[fontFamily] || FONTS.serif}
-		style:font-size="{fontSize}px"
-		style:line-height={lineHeight}
-		style:max-width="{maxWidth}px"
-		style:color={isDark ? '#e5e5e5' : '#171717'}
+		use:configureNovelImages={{
+			depth: readerSettings.preloadDepth,
+			adaptiveLoading: readerSettings.adaptiveLoading
+		}}
+		class="mx-auto px-4 pt-16 pb-24 prose max-w-none {readerSettings.background !== 'paper' &&
+		!(readerSettings.background === 'default' && !isDark)
+			? 'prose-invert'
+			: ''}"
+		style:font-family={FONTS[readerSettings.fontFamily] || FONTS.serif}
+		style:font-size="{readerSettings.fontSize}px"
+		style:line-height={readerSettings.lineHeight}
+		style:max-width="{readerSettings.maxWidth}px"
+		style:color={readerSettings.background === 'paper' ||
+		(readerSettings.background === 'default' && !isDark)
+			? '#171717'
+			: '#e5e5e5'}
+		style:filter="brightness({readerSettings.brightness}%)"
 	>
 		<div class="mb-6 text-center opacity-75">
 			<h1 class="text-xl font-semibold m-0">
@@ -1110,6 +1356,22 @@ onMount(() => {
 		{:else}
 			{@html formatNovelHtml(offlineContent ?? content)}
 		{/if}
+		{#each appendedSegments as segment (segment.id)}
+			<div class="my-10 border-y border-current/10 py-5 text-center">
+				<h2 class="m-0 text-lg font-semibold">{segment.title}</h2>
+			</div>
+			{@html formatNovelHtml(segment.content)}
+		{/each}
+		<div use:observeNovelEnd class="py-5 text-center text-sm opacity-65">
+			{#if infiniteLoading}
+				Loading next chapter…
+			{:else if infiniteLoadError}
+				<span>{infiniteLoadError}</span>
+				<button class="ml-2 underline" onclick={() => void loadNextInfiniteChapter()}>Retry</button>
+			{:else if continueCountdown > 0}
+				Opening next chapter in {continueCountdown}…
+			{/if}
+		</div>
 	</article>
 
 	<div
@@ -1383,13 +1645,25 @@ onMount(() => {
 					type="button"
 					class="touch-manipulation flex h-11 w-11 items-center justify-center rounded-full active:scale-95 select-none
 						{isDark ? 'text-zinc-300 active:bg-white/10' : 'text-zinc-600 active:bg-zinc-100'}"
-					title="Settings"
+					title="Reader Settings"
+					onclick={() => {
+						showTools = false;
+						showReaderSettings = true;
+					}}
+				>
+					<Settings class="h-5 w-5 pointer-events-none" />
+				</button>
+				<button
+					type="button"
+					class="touch-manipulation flex h-11 w-11 items-center justify-center rounded-full active:scale-95 select-none
+						{isDark ? 'text-zinc-300 active:bg-white/10' : 'text-zinc-600 active:bg-zinc-100'}"
+					title="Text, speech & translation settings"
 					onclick={() => {
 						showTools = false;
 						showSettings = true;
 					}}
 				>
-					<Settings class="h-5 w-5 pointer-events-none" />
+					<Type class="h-5 w-5 pointer-events-none" />
 				</button>
 			</div>
 		{/if}
@@ -1591,7 +1865,7 @@ onMount(() => {
 				tabindex="-1"
 			>
 				<h3 class="text-lg font-semibold mb-4 flex items-center gap-2">
-					<Type size={20} /> Reader Settings
+					<Type size={20} /> Text & Speech
 				</h3>
 
 				<label class="block text-sm mb-1 opacity-70" for="font-family">Font</label>
@@ -1599,32 +1873,32 @@ onMount(() => {
 					{#each Object.keys(FONTS) as f (f)}
 						<button
 							type="button"
-							class="touch-manipulation py-2 px-3 rounded-lg border text-sm capitalize transition {fontFamily ===
+							class="touch-manipulation py-2 px-3 rounded-lg border text-sm capitalize transition {readerSettings.fontFamily ===
 							f
 								? 'reader-chapter-active font-medium'
 								: isDark
 									? 'border-white/15 active:bg-white/5'
 									: 'border-zinc-300 active:bg-zinc-50'}"
 							style:font-family={FONTS[f]}
-							onclick={() => (fontFamily = f)}
+							onclick={() => (readerSettings.fontFamily = f)}
 						>
 							{f}
 						</button>
 					{/each}
 				</div>
 
-				<label class="block text-sm mb-1 opacity-70" for="font-size">Font size: {fontSize}px</label>
+				<label class="block text-sm mb-1 opacity-70" for="font-size">Font size: {readerSettings.fontSize}px</label>
 				<input
 					id="font-size"
 					type="range"
 					min="14"
 					max="32"
-					bind:value={fontSize}
+					bind:value={readerSettings.fontSize}
 					class="reader-accent-input w-full mb-4"
 				/>
 
 				<label class="block text-sm mb-1 opacity-70" for="line-height">
-					Line height: {lineHeight.toFixed(1)}
+					Line height: {readerSettings.lineHeight.toFixed(1)}
 				</label>
 				<input
 					id="line-height"
@@ -1632,30 +1906,31 @@ onMount(() => {
 					min="1.2"
 					max="2.4"
 					step="0.1"
-					bind:value={lineHeight}
+					bind:value={readerSettings.lineHeight}
 					class="reader-accent-input w-full mb-4"
 				/>
 
-				<label class="block text-sm mb-1 opacity-70" for="max-width">Max width: {maxWidth}px</label>
+				<label class="block text-sm mb-1 opacity-70" for="max-width">Max width: {readerSettings.maxWidth}px</label>
 				<input
 					id="max-width"
 					type="range"
 					min="480"
 					max="960"
 					step="20"
-					bind:value={maxWidth}
+					bind:value={readerSettings.maxWidth}
 					class="reader-accent-input w-full mb-4"
 				/>
 
 				<label class="block text-sm mb-1 opacity-70" for="scroll-speed">
-					Auto-scroll: {scrollSpeed} px/s
+					Auto-scroll: {Math.round(40 * readerSettings.autoScrollSpeed)} px/s
 				</label>
 				<input
 					id="scroll-speed"
 					type="range"
-					min="10"
-					max="120"
-					bind:value={scrollSpeed}
+					min="0.5"
+					max="3"
+					step="0.1"
+					bind:value={readerSettings.autoScrollSpeed}
 					class="reader-accent-input w-full mb-4"
 				/>
 
@@ -1730,6 +2005,14 @@ onMount(() => {
 							{/if}
 						</div>
 					{/if}
+
+					<ReaderSettingsPanel
+						bind:open={showReaderSettings}
+						bind:settings={readerSettings}
+						kind="novel"
+						isDark={isDark}
+						onClose={() => (showReaderSettings = false)}
+					/>
 				</div>
 
 
