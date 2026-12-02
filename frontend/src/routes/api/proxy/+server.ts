@@ -15,7 +15,6 @@ async function descrambleGigaImage(buffer: ArrayBuffer): Promise<Uint8Array> {
 
 	for (let y = 0; y < ROWS; y++) {
 		for (let x = 0; x < COLS; x++) {
-			// Coba mapping kebalikan
 			const srcX = y * tileW;
 			const srcY = x * tileH;
 			const dstX = x * tileW;
@@ -29,7 +28,6 @@ async function descrambleGigaImage(buffer: ArrayBuffer): Promise<Uint8Array> {
 		}
 	}
 
-	// sisa pixel
 	const remainW = img.width - tileW * COLS;
 	const remainH = img.height - tileH * ROWS;
 	if (remainW > 0) {
@@ -48,7 +46,6 @@ const USER_AGENT =
 
 const FETCH_TIMEOUT_MS = 12000;
 
-/** chapterKey -> { cookie, expires } */
 const ryukomikSessionCache = new Map<string, { cookie: string; expires: number }>();
 
 function getFilename(url: string, contentType: string): string {
@@ -89,7 +86,6 @@ function getFilename(url: string, contentType: string): string {
 }
 
 function ryukomikChapterKeyFromUrl(url: string): string | null {
-	// https://storage.ryukomik.my.id/chapters/{slug}/{n}/file.webp
 	const m = url.match(/\/chapters\/([^/]+)\/(\d+)\//i);
 	if (!m) return null;
 	return `${m[1]}/chapter-${m[2]}`;
@@ -125,13 +121,12 @@ async function unlockRyukomik(chapterKey: string): Promise<string | null> {
 		/* ignore */
 	}
 
-	// Collect all Set-Cookie values (Node / undici / CF Workers)
 	const lines: string[] = [];
 	const anyHeaders = res.headers as Headers & { getSetCookie?: () => string[] };
 	if (typeof anyHeaders.getSetCookie === 'function') {
 		lines.push(...anyHeaders.getSetCookie());
 	}
-	// Fallback: iterate (Workers may expose multiple)
+
 	res.headers.forEach((value, key) => {
 		if (key.toLowerCase() === 'set-cookie') lines.push(value);
 	});
@@ -147,7 +142,6 @@ async function unlockRyukomik(chapterKey: string): Promise<string | null> {
 		}
 	}
 
-	// Last resort: some runtimes hide Set-Cookie from JS — session still needed per request
 	if (!cookieVal) {
 		console.warn(
 			'[proxy/ryukomik] no ryu_image_access in headers; lines=',
@@ -462,7 +456,6 @@ export const GET: RequestHandler = async ({ url }) => {
 			const guard = imageResponse.headers.get('x-ryukomik-image-guard') || '';
 			if (isRyukomik && guard === 'promo') {
 				console.warn('[proxy/ryukomik] still promo after unlock', decodedUrl.slice(0, 120));
-				// drop cache so next try re-sessions
 				const k = ryukomikChapterKeyFromUrl(decodedUrl);
 				if (k) ryukomikSessionCache.delete(k);
 				return new Response('Ryukomik image still locked (promo)', { status: 502 });

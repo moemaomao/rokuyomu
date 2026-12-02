@@ -35,8 +35,20 @@ export class JmangaSource extends BaseSource {
 				/* ignore */
 			}
 		}
+		try {
+			id = decodeURIComponent(id);
+		} catch {
+			/* ignore */
+		}
 		if (!id.startsWith('/')) id = `/${id}`;
 		return id.replace(/\/+$/, '') || '/';
+	}
+
+	private seriesSlugFromPath(path: string): string {
+		const id = this.cleanId(path);
+		const m = id.match(/^\/read\/([^/]+?)(?:-raw)?(?:\/|$)/i);
+		if (!m) return '';
+		return m[1].replace(/-raw$/i, '');
 	}
 
 	private normalizeTitle(raw: string): string {
@@ -60,17 +72,24 @@ export class JmangaSource extends BaseSource {
 	}
 
 	private parseChapterNumber(text: string, dataNumber?: string): number {
-		if (dataNumber && !isNaN(parseFloat(dataNumber))) {
-			return parseFloat(dataNumber);
+		if (dataNumber != null && String(dataNumber).trim() !== '') {
+			const n = parseFloat(String(dataNumber));
+			if (Number.isFinite(n)) return n;
 		}
 		const m =
-			String(text).match(/(?:第|chap(?:ter)?|ch\.?|episode|ep\.?)\s*(\d+(?:\.\d+)?)/i) ||
-			String(text).match(/(\d+(?:\.\d+)?)/);
+			String(text).match(
+				/(?:第|chap(?:ter)?|ch\.?|episode|ep\.?|話)\s*(\d+(?:\.\d+)?)/i
+			) || String(text).match(/(\d+(?:\.\d+)?)/);
 		return m ? parseFloat(m[1]) : 0;
 	}
 
 	private cleanChapterTitle(number: number): string {
 		return `Chapter ${number}`;
+	}
+
+	private buildChapterId(seriesSlug: string, number: number | string): string {
+		const n = String(number).replace(/^chapter-/i, '');
+		return `/read/${seriesSlug}/ja/chapter-${n}-raw`;
 	}
 
 	private parseCards($: cheerio.CheerioAPI): Manga[] {
@@ -167,8 +186,7 @@ export class JmangaSource extends BaseSource {
 	): Promise<Manga[]> {
 		try {
 			const p = Math.max(1, Number(page) || 1);
-			const path =
-				p <= 1 ? '/latest-updated/' : `/latest-updated/?p=${p}`;
+			const path = p <= 1 ? '/latest-updated/' : `/latest-updated/?p=${p}`;
 
 			const html = await this.fetchHtml(path);
 			const $ = cheerio.load(html);
@@ -211,31 +229,39 @@ export class JmangaSource extends BaseSource {
 		}
 	}
 
-	// ── Details ──────────────────────────────────────────────────────────────
-
 	async getMangaDetails(
 		mangaId: string,
 		_opts?: { lang?: string }
 	): Promise<MangaDetails> {
 		let path = this.cleanId(mangaId);
+
+		if (/\/chapter-/i.test(path)) {
+			const slug = this.seriesSlugFromPath(path);
+			path = slug ? `/read/${slug}-raw` : path;
+		}
+
 		if (!path.startsWith('/read/')) {
 			const slug = path.replace(/^\/+/, '').replace(/-raw\/?$/, '');
 			path = `/read/${slug}-raw`;
 		}
+		if (!/-raw$/i.test(path.replace(/\/+$/, ''))) {
+			path = path.replace(/\/+$/, '') + '-raw';
+		}
 		if (!path.endsWith('/')) path += '/';
+
+		const seriesSlug = this.seriesSlugFromPath(path);
+		const seriesId = `/read/${seriesSlug}-raw`;
 
 		const html = await this.fetchHtml(path);
 		const $ = cheerio.load(html);
 
-		// Title
 		let title =
 			$('.anisc-detail h2.manga-name, h2.manga-name, .manga-name').first().text().trim() ||
 			$('meta[property="og:title"]').attr('content') ||
 			$('h1').first().text().trim() ||
-			path;
+			seriesSlug;
 		title = this.normalizeTitle(title);
 
-		// Cover
 		let cover =
 			$('.ani_detail-stage img[data-src], .manga-poster img[data-src], img.manga-poster-img')
 				.first()
@@ -245,7 +271,6 @@ export class JmangaSource extends BaseSource {
 			'';
 		cover = this.absUrl((cover || '').split('?')[0]);
 
-		// Description
 		let description =
 			$('.description, .description-more, .anisc-detail .description, .sort-desc .description')
 				.first()
@@ -264,7 +289,10 @@ export class JmangaSource extends BaseSource {
 
 		$('.anisc-info .item, .anisc-info-wrap .item').each((_, el) => {
 			const $item = $(el);
-			const head = ($item.find('.item-head').text() || '').replace(/:/g, '').trim().toLowerCase();
+			const head = ($item.find('.item-head').text() || '')
+				.replace(/:/g, '')
+				.trim()
+				.toLowerCase();
 			const nameText = $item.find('.name').text().trim();
 			const linkTexts = $item
 				.find('a')
@@ -314,47 +342,58 @@ export class JmangaSource extends BaseSource {
 			description = `${metaLines.join('\n')}\n\n${description}`.trim();
 		}
 
+		// Chapters: ONLY from #ja-chaps (never related-manga blocks)
 		const chapters: Chapter[] = [];
 		const seen = new Set<string>();
 
-		$('li.chapter-item, .reading-item.chapter-item, .chapters-list-ul li, ul.ulclear li').each(
-			(_, el) => {
-				const $li = $(el);
-				const $a = $li.find('a.item-link, a[href*="/chapter-"]').first();
-				const href = $a.attr('href') || '';
-				if (!href || !/\/chapter-/i.test(href)) return;
+		const $list =
+			$('#ja-chaps li.chapter-item, #ja-chaps li.reading-item').length > 0
+				? $('#ja-chaps li.chapter-item, #ja-chaps li.reading-item')
+				: $('#chapters-list ul.lang-chapters#ja-chaps li, #chapters-list #ja-chaps li');
 
-				const id = this.cleanId(href);
-				if (seen.has(id)) return;
-				seen.add(id);
+		$list.each((_, el) => {
+			const $li = $(el);
+			const $a = $li.find('a.item-link, a[href*="/chapter-"]').first();
+			const href = $a.attr('href') || '';
+			if (!href || !/\/chapter-/i.test(href)) return;
 
-				const dataNumber =
-					$li.attr('data-number') || $a.attr('data-number') || '';
-				const rawLabel =
-					$a.find('.name strong').text().trim() ||
-					$a.find('.name').text().trim() ||
-					$a.attr('title') ||
-					$a.text().replace(/\s+/g, ' ').trim();
+			const hrefId = this.cleanId(href);
+			const hrefSlug = this.seriesSlugFromPath(hrefId);
 
-				const number = this.parseChapterNumber(rawLabel, dataNumber) || chapters.length + 1;
-				const date =
-					$li.find('time').attr('datetime')?.slice(0, 10) ||
-					$li.find('.chapter-date, .date, .time').text().trim() ||
-					'';
+			if (seriesSlug && hrefSlug && hrefSlug !== seriesSlug) return;
 
-				chapters.push({
-					id,
-					title: this.cleanChapterTitle(number),
-					number,
-					date,
-					lang: this.LIST_LANG
-				});
-			}
-		);
+			const dataNumber = $li.attr('data-number') || $a.attr('data-number') || '';
+			const rawLabel =
+				$a.find('.name strong').text().trim() ||
+				$a.find('.name').text().trim() ||
+				$a.attr('title') ||
+				$a.text().replace(/\s+/g, ' ').trim();
+
+			const number =
+				this.parseChapterNumber(rawLabel, dataNumber) || chapters.length + 1;
+
+			const id = this.buildChapterId(seriesSlug || hrefSlug, number);
+			if (seen.has(id)) return;
+			seen.add(id);
+
+			const date =
+				$li.find('time').attr('datetime')?.slice(0, 10) ||
+				$li.find('.chapter-date, .date, .time').text().trim() ||
+				undefined;
+
+			chapters.push({
+				id,
+				title: this.cleanChapterTitle(number),
+				number,
+				date: date || undefined,
+				lang: this.LIST_LANG
+			});
+		});
 
 		chapters.sort((a, b) => (b.number || 0) - (a.number || 0));
+
 		return {
-			id: path.replace(/\/+$/, ''),
+			id: seriesId,
 			sourceId: this.id,
 			title,
 			cover,
@@ -391,7 +430,7 @@ export class JmangaSource extends BaseSource {
 			) {
 				return;
 			}
-	
+
 			if (
 				!/freeimgmg|view47|\/files\/|\.(jpe?g|png|webp|gif)(\?|$)/i.test(url) &&
 				!/sv\d+\./i.test(url)
@@ -443,18 +482,25 @@ export class JmangaSource extends BaseSource {
 						.match(/name:\s*'([\d.]+)'/)?.[1] ||
 					'';
 
+				const seriesSlug = this.seriesSlugFromPath(path);
 				let chapterDataId = '';
-				$('li.chapter-item, li.reading-item').each((_, el) => {
-					const $li = $(el);
-					const num = $li.attr('data-number') || '';
-					const href = $li.find('a').attr('href') || '';
-					if (
-						(chapterNum && num === chapterNum) ||
-						(chapterNum && href.includes(`chapter-${chapterNum}`))
-					) {
-						chapterDataId = $li.attr('data-id') || '';
+
+				$('#ja-chaps li.chapter-item, #ja-chaps li.reading-item, li.chapter-item').each(
+					(_, el) => {
+						if (chapterDataId) return;
+						const $li = $(el);
+						const num = $li.attr('data-number') || '';
+						const href = $li.find('a').attr('href') || '';
+						const hrefSlug = this.seriesSlugFromPath(href);
+						if (seriesSlug && hrefSlug && hrefSlug !== seriesSlug) return;
+						if (
+							(chapterNum && num === chapterNum) ||
+							(chapterNum && href.includes(`chapter-${chapterNum}`))
+						) {
+							chapterDataId = $li.attr('data-id') || '';
+						}
 					}
-				});
+				);
 
 				if (chapterDataId) {
 					try {
@@ -485,3 +531,4 @@ export class JmangaSource extends BaseSource {
 	}
 }
 
+export default JmangaSource;

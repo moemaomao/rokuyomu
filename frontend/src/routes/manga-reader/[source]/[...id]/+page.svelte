@@ -25,7 +25,8 @@
 		getOfflineMangaChapter,
 		hasOfflineMangaChapter,
 		listOfflineMangaChapters,
-		mangaPagesToObjectUrls
+		mangaPagesToObjectUrls,
+		type OfflineMangaPage
 	} from '$lib/utils/offlineChapter';
 	import { getOfflineChapterIds, ensureLibraryLoaded } from '$lib/stores/download.svelte';
 	import {
@@ -50,9 +51,10 @@ let {
 
 let pages = $state<string[]>([]);
 	let soraObjectUrls = $state<Record<string, string>>({});
-	let soraLoading = $state(false);
+	let soraImageErrors = $state<Record<string, string>>({});
 	let offlineMode = $state(false);
 	let offlineObjectUrls = $state<string[]>([]);
+	let offlinePageBlobs = $state<OfflineMangaPage[]>([]);
 	let readChapterIds = $state(new Set<string>());
 	let readChapterNumbers = $state(new Set<number>());
 
@@ -116,6 +118,7 @@ $effect(() => {
 		return;
 	}
 
+	offlinePageBlobs = [];
 	let cancelled = false;
 	const already = untrack(
 		() => offlineMode && pages.length > 0
@@ -136,8 +139,33 @@ $effect(() => {
 				if (cancelled) return;
 				if (row?.pages?.length) {
 					const total = Math.min(row.pages.length, 40);
+					const hasSoraTags =
+						SORA_SOURCES.has(src) &&
+						incoming
+							.slice(0, total)
+							.some((url) => !!parseSoraScrambleTag(url));
+					if (hasSoraTags) {
+						untrack(() => revokeOfflineUrls());
+						offlinePageBlobs = row.pages.slice(0, total);
+						pages = incoming.slice(0, total);
+						offlineMode = true;
+						chapterLoading = false;
+						pendingChapterId = null;
+						currentPageIndex = 0;
+						imgEpoch += 1;
+						requestAnimationFrame(() => {
+							try {
+								window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+							} catch {
+								window.scrollTo(0, 0);
+							}
+						});
+						return;
+					}
+
 					const BATCH = 3;
 					untrack(() => revokeOfflineUrls());
+					offlinePageBlobs = [];
 					const urls: string[] = [];
 					for (let i = 0; i < total; i++) {
 						if (cancelled) return;
@@ -227,62 +255,151 @@ $effect(() => {
 	};
 });
 
-$effect(() => {
-	if (!browser) return;
-	const sourceId = String(source || '');
-	const taggedPages =
-		SORA_SOURCES.has(sourceId)
-			? pages.flatMap((url) => {
-					const meta = parseSoraScrambleTag(url);
-					return meta ? [{ url, meta }] : [];
-				})
-			: [];
+type SoraImageTarget = { url: string; index: number; source: string };
 
-	soraObjectUrls = {};
-	if (taggedPages.length === 0) {
-		soraLoading = false;
-		return;
-	}
-
+function observeSoraImage(node: HTMLElement, initialTarget: SoraImageTarget) {
+	let target = { ...initialTarget };
+	let observer: IntersectionObserver | undefined;
+	let cleanupFallback: (() => void) | undefined;
+	let objectUrl: string | undefined;
 	let cancelled = false;
-	const createdObjectUrls: string[] = [];
-	soraLoading = true;
-	void (async () => {
-		const results: Array<[string, string]> = [];
-		for (let i = 0; i < taggedPages.length; i += 3) {
-			const batch = taggedPages.slice(i, i + 3);
-			const batchResults = await Promise.all(
-				batch.map(async ({ url, meta }): Promise<[string, string] | null> => {
-					try {
-						return [url, await descrambleSoraUrl(url, meta)];
-					} catch (error) {
-						console.error('[reader] Sora descramble failed', url, error);
-						return null;
-					}
-				})
-			);
-			if (cancelled) {
-				for (const result of batchResults) {
-					if (result) URL.revokeObjectURL(result[1]);
-				}
+	let generation = 0;
+	let started = false;
+
+	const stopObserving = () => {
+		observer?.disconnect();
+		observer = undefined;
+		cleanupFallback?.();
+		cleanupFallback = undefined;
+	};
+
+	const removeObjectUrl = () => {
+		if (!objectUrl) return;
+		URL.revokeObjectURL(objectUrl);
+		const current = untrack(() => soraObjectUrls);
+		if (current[target.url] === objectUrl) {
+			const next = { ...current };
+			delete next[target.url];
+			soraObjectUrls = next;
+		}
+		objectUrl = undefined;
+	};
+
+	const load = async () => {
+		if (started) return;
+		started = true;
+		stopObserving();
+
+		const request = { ...target };
+		const requestGeneration = ++generation;
+		const meta = SORA_SOURCES.has(request.source)
+			? parseSoraScrambleTag(request.url)
+			: null;
+		const offlinePage = offlinePageBlobs[request.index];
+		if (!meta && !offlinePage) return;
+		const errors = { ...untrack(() => soraImageErrors) };
+		delete errors[request.url];
+		soraImageErrors = errors;
+
+		try {
+			let result: string;
+			if (meta && offlinePage && !offlinePage.descrambled) {
+				result = await descrambleSoraBlob(offlinePage.blob, meta);
+			} else if (offlinePage) {
+				result = URL.createObjectURL(offlinePage.blob);
+			} else if (meta) {
+				result = await descrambleSoraUrl(request.url, meta);
+			} else {
 				return;
 			}
-			for (const result of batchResults) {
-				if (result) {
-					results.push(result);
-					createdObjectUrls.push(result[1]);
-				}
-			}
-			soraObjectUrls = Object.fromEntries(results);
-		}
-		if (!cancelled) soraLoading = false;
-	})();
 
-	return () => {
-		cancelled = true;
-		for (const url of createdObjectUrls) URL.revokeObjectURL(url);
+			if (
+				cancelled ||
+				requestGeneration !== generation ||
+				request.url !== target.url ||
+				request.index !== target.index
+			) {
+				URL.revokeObjectURL(result);
+				return;
+			}
+
+			objectUrl = result;
+			soraObjectUrls = {
+				...untrack(() => soraObjectUrls),
+				[request.url]: result
+			};
+			const errors = { ...untrack(() => soraImageErrors) };
+			delete errors[request.url];
+			soraImageErrors = errors;
+		} catch (error) {
+			if (!cancelled && requestGeneration === generation) {
+				console.error('[reader] Sora descramble failed', request.url, error);
+				soraImageErrors = {
+					...untrack(() => soraImageErrors),
+					[request.url]: 'Image could not be loaded'
+				};
+			}
+		}
 	};
-});
+
+	const observe = () => {
+		const meta = SORA_SOURCES.has(target.source)
+			? parseSoraScrambleTag(target.url)
+			: null;
+		if (!meta && !offlinePageBlobs[target.index]) return;
+
+		if (typeof IntersectionObserver === 'undefined') {
+			const checkVisibility = () => {
+				const rect = node.getBoundingClientRect();
+				if (rect.bottom > 0 && rect.top < window.innerHeight) void load();
+			};
+			cleanupFallback = () => {
+				window.removeEventListener('scroll', checkVisibility);
+				window.removeEventListener('resize', checkVisibility);
+			};
+			window.addEventListener('scroll', checkVisibility, { passive: true });
+			window.addEventListener('resize', checkVisibility, { passive: true });
+			checkVisibility();
+			return;
+		}
+
+		observer = new IntersectionObserver(
+			(entries) => {
+				if (entries.some((entry) => entry.isIntersecting)) void load();
+			},
+			{ rootMargin: '0px' }
+		);
+		observer.observe(node);
+	};
+
+	observe();
+
+	return {
+		update(nextTarget: SoraImageTarget) {
+			if (
+				nextTarget.url === target.url &&
+				nextTarget.index === target.index &&
+				nextTarget.source === target.source
+			) {
+				return;
+			}
+			cancelled = true;
+			generation++;
+			stopObserving();
+			removeObjectUrl();
+			cancelled = false;
+			started = false;
+			target = { ...nextTarget };
+			observe();
+		},
+		destroy() {
+			cancelled = true;
+			generation++;
+			stopObserving();
+			removeObjectUrl();
+		}
+	};
+}
 
 	// ── Reader state ─────────────────────────────────────────────────────────
 	let currentPageIndex = $state(0);
@@ -355,12 +472,18 @@ $effect(() => {
 	let offlineChapterIds = $state(new Set<string>());
 
 	// ── Helpers ──────────────────────────────────────────────────────────────
-	function proxyImage(url: string, forDownload = false): string {
+	function normalizeReaderImageUrl(url: string): string {
 		if (!url) return '';
 		let u = url.trim();
 		if (u.startsWith('blob:') || u.startsWith('data:')) return u;
 		if (u.startsWith('//')) u = `https:${u}`;
 		else if (u.startsWith('/')) u = `https://weloma.net${u}`;
+		return u;
+	}
+
+	function proxyImage(url: string, forDownload = false): string {
+		const u = normalizeReaderImageUrl(url);
+		if (!u || u.startsWith('blob:') || u.startsWith('data:')) return u;
 
 		let filename = 'image.jpg';
 		try {
@@ -380,6 +503,37 @@ $effect(() => {
 			proxy += `&w=${imageQuality}`;
 		}
 		return proxy;
+	}
+
+	function needsSoraDescramble(url: string, sourceId = String(source || '')): boolean {
+		return SORA_SOURCES.has(sourceId) && !!parseSoraScrambleTag(url);
+	}
+
+	function readerImageSrc(url: string, index: number): string {
+		if (soraObjectUrls[url]) return soraObjectUrls[url];
+		if (needsSoraDescramble(url) || offlinePageBlobs[index]) return '';
+
+		const directUrl = normalizeReaderImageUrl(url);
+		if (dataSaver && !/ihlv1\.xyz/i.test(directUrl)) {
+			return proxyImage(directUrl);
+		}
+		return directUrl;
+	}
+
+	function handleReaderImageError(event: Event, url: string, index: number) {
+		const image = event.currentTarget as HTMLImageElement;
+		if (
+			needsSoraDescramble(url) ||
+			offlinePageBlobs[index] ||
+			image.dataset.proxyFallback === 'true' ||
+			image.currentSrc.includes('/api/proxy?') ||
+			!/^https?:\/\//i.test(normalizeReaderImageUrl(url))
+		) {
+			return;
+		}
+
+		image.dataset.proxyFallback = 'true';
+		image.src = proxyImage(url);
 	}
 
 	function measureMangaProgress(): number {
@@ -950,7 +1104,7 @@ $effect(() => {
 
 	<!-- Reader -->
 	<main id="reader" class="relative mx-auto w-full max-w-[900px] flex-1 pb-20">
-		{#if chapterLoading || soraLoading}
+		{#if chapterLoading}
 			<div
 				class="flex min-h-[50vh] flex-col items-center justify-center gap-3 py-16 text-center
 					{isDarkMode ? 'text-zinc-500' : 'text-zinc-400'}"
@@ -969,28 +1123,73 @@ $effect(() => {
 			</div>
 		{:else if currentMode === 'webtoon'}
 			{#each pages as pageUrl, i (imgEpoch + '-' + i)}
-				<div class="w-full leading-none">
-					<img
-						src={proxyImage(soraObjectUrls[pageUrl] || pageUrl)}
-						alt="Page {i + 1}"
-						class="block w-full"
-						loading={i < 4 ? 'eager' : 'lazy'}
-						decoding="async"
-						referrerpolicy="no-referrer"
-					/>
+				<div
+					class="w-full leading-none"
+					use:observeSoraImage={{ url: pageUrl, index: i, source: String(source || '') }}
+				>
+					{#if (needsSoraDescramble(pageUrl) || offlinePageBlobs[i]) && !soraObjectUrls[pageUrl]}
+						<div
+							class="flex aspect-[2/3] w-full flex-col items-center justify-center gap-2
+								{isDarkMode ? 'bg-zinc-900 text-zinc-500' : 'bg-zinc-100 text-zinc-400'}"
+						>
+							{#if soraImageErrors[pageUrl]}
+								<p class="text-sm">{soraImageErrors[pageUrl]}</p>
+							{:else}
+								<div class="reader-spinner h-7 w-7 animate-spin rounded-full border-2 border-t-transparent"></div>
+								<p class="text-sm">Loading image…</p>
+							{/if}
+						</div>
+					{:else}
+						<img
+							src={readerImageSrc(pageUrl, i)}
+							alt="Page {i + 1}"
+							class="block w-full"
+							loading={i === 0 ? 'eager' : 'lazy'}
+							decoding="async"
+							referrerpolicy="no-referrer"
+							onerror={(event) => handleReaderImageError(event, pageUrl, i)}
+						/>
+					{/if}
 				</div>
 			{/each}
 		{:else}
 			<div class="flex h-[calc(100vh-140px)] w-full items-center justify-center">
 				{#key imgEpoch + '-' + currentPageIndex}
-					<img
-						src={proxyImage(
-							soraObjectUrls[pages[currentPageIndex]] || pages[currentPageIndex]
-						)}
-						alt="Page {currentPageIndex + 1}"
-						class="max-h-full max-w-full object-contain"
-						referrerpolicy="no-referrer"
-					/>
+					{@const pageUrl = pages[currentPageIndex]}
+					<div
+						class="flex h-full w-full items-center justify-center"
+						use:observeSoraImage={{
+							url: pageUrl,
+							index: currentPageIndex,
+							source: String(source || '')
+						}}
+					>
+						{#if (needsSoraDescramble(pageUrl) || offlinePageBlobs[currentPageIndex]) && !soraObjectUrls[pageUrl]}
+							<div
+								class="flex h-full w-full flex-col items-center justify-center gap-2
+									{isDarkMode ? 'bg-zinc-900 text-zinc-500' : 'bg-zinc-100 text-zinc-400'}"
+							>
+								{#if soraImageErrors[pageUrl]}
+									<p class="text-sm">{soraImageErrors[pageUrl]}</p>
+								{:else}
+									<div class="reader-spinner h-7 w-7 animate-spin rounded-full border-2 border-t-transparent"></div>
+									<p class="text-sm">Loading image…</p>
+								{/if}
+							</div>
+						{:else}
+							<img
+								src={readerImageSrc(pageUrl, currentPageIndex)}
+								alt="Page {currentPageIndex + 1}"
+								class="max-h-full max-w-full object-contain"
+								loading="eager"
+								decoding="async"
+								fetchpriority="high"
+								referrerpolicy="no-referrer"
+								onerror={(event) =>
+									handleReaderImageError(event, pageUrl, currentPageIndex)}
+							/>
+						{/if}
+					</div>
 				{/key}
 			</div>
 			<button

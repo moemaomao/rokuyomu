@@ -5,7 +5,7 @@ import { chapterHref } from '$lib/utils/novelSources';
 const DB_NAME = 'rokuyomu-offline-chapters';
 const DB_VERSION = 1;
 
-export type OfflineMangaPage = { blob: Blob; ext: string };
+export type OfflineMangaPage = { blob: Blob; ext: string; descrambled?: boolean };
 
 export type OfflineMangaChapter = {
 	key: string;
@@ -116,7 +116,11 @@ export async function saveOfflineMangaChapter(opts: {
 	const key = chapterKey(opts.sourceId, opts.chapterId);
 	const pages = opts.pages
 		.filter((p) => p?.blob && p.blob.size > 0)
-		.map((p) => ({ blob: p.blob, ext: p.ext || 'jpg' }));
+		.map((p) => ({
+			blob: p.blob,
+			ext: p.ext || 'jpg',
+			descrambled: p.descrambled
+		}));
 	if (!pages.length) throw new Error('No pages to save offline');
 
 	const db = await getDB();

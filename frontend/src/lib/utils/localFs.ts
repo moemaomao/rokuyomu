@@ -469,7 +469,7 @@ export async function saveMangaChapterToDisk(opts: {
 	root: FileSystemDirectoryHandle;
 	mangaTitle: string;
 	chapterTitle: string;
-	pages: { blob: Blob; ext: string }[];
+	pages: { blob: Blob; ext: string; descrambled?: boolean }[];
 	meta?: Record<string, unknown>;
 }): Promise<string> {
 	try {
@@ -501,6 +501,7 @@ export async function saveMangaChapterToDisk(opts: {
 		};
 		delete (titleMeta as any).chapterId;
 		delete (titleMeta as any).chapterTitle;
+		delete (titleMeta as any).descrambledPages;
 		await writeTextFile(titleDir, 'meta.json', JSON.stringify(titleMeta, null, 2));
 	}
 	const chDir = await getOrCreateDir(titleDir, opts.chapterTitle);
@@ -671,7 +672,7 @@ export async function readMangaChapterFromDisk(opts: {
 	maxPages?: number;
 	librarySubdirName?: string;
 }): Promise<{
-	pages: { blob: Blob; ext: string }[];
+	pages: { blob: Blob; ext: string; descrambled?: boolean }[];
 	mangaTitle: string;
 	chapterTitle: string;
 	mangaId: string;
@@ -744,8 +745,9 @@ export async function readMangaChapterFromDisk(opts: {
 	}
 
 	async function loadPages(
-		chDir: FileSystemDirectoryHandle
-	): Promise<{ blob: Blob; ext: string }[]> {
+		chDir: FileSystemDirectoryHandle,
+		descrambledPages: unknown
+	): Promise<{ blob: Blob; ext: string; descrambled?: boolean }[]> {
 		const files: { name: string; handle: FileSystemFileHandle }[] = [];
 		for await (const [pn, ph] of chDir.entries()) {
 			if (ph.kind !== 'file') continue;
@@ -757,7 +759,7 @@ export async function readMangaChapterFromDisk(opts: {
 		files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 		if (files.length > maxPages) files.length = maxPages;
 
-		const pages: { blob: Blob; ext: string }[] = [];
+		const pages: { blob: Blob; ext: string; descrambled?: boolean }[] = [];
 		for (let i = 0; i < files.length; i++) {
 			const f = files[i];
 			try {
@@ -767,7 +769,13 @@ export async function readMangaChapterFromDisk(opts: {
 					(f.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') ||
 					'jpg';
 				if (ext === 'jpeg') ext = 'jpg';
-				pages.push({ blob: file, ext });
+				pages.push({
+					blob: file,
+					ext,
+					descrambled: Array.isArray(descrambledPages)
+						? descrambledPages[i] === true
+						: undefined
+				});
 			} catch {
 				/* skip */
 			}
@@ -838,7 +846,7 @@ export async function readMangaChapterFromDisk(opts: {
 			try {
 				const chDir = await td.handle.getDirectoryHandle(cn);
 				const chMeta = await readMeta(chDir);
-				const pages = await loadPages(chDir);
+				const pages = await loadPages(chDir, chMeta?.descrambledPages);
 				if (!pages.length) continue;
 				return {
 					pages,
@@ -871,7 +879,7 @@ export async function readMangaChapterFromDisk(opts: {
 				if (scanned % 8 === 0) await yieldMain();
 				continue;
 			}
-			const pages = await loadPages(chDir);
+			const pages = await loadPages(chDir, chMeta?.descrambledPages);
 			if (!pages.length) continue;
 			return {
 				pages,

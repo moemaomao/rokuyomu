@@ -29,7 +29,7 @@ export type DownloadProgress = {
 
 type ProgressCb = (p: DownloadProgress) => void;
 
-export type PageBlob = { blob: Blob; ext: string };
+export type PageBlob = { blob: Blob; ext: string; descrambled?: boolean };
 
 function mangaSynopsis(description: string | undefined): string {
 	const metadataLine =
@@ -158,7 +158,7 @@ async function maybeDescramblePageBlob(
 			const fixedRes = await fetch(objUrl);
 			const fixedBlob = await fixedRes.blob();
 			if (fixedBlob.size > 0) {
-				return { blob: fixedBlob, ext: 'jpg' };
+				return { blob: fixedBlob, ext: 'jpg', descrambled: true };
 			}
 		} finally {
 			URL.revokeObjectURL(objUrl);
@@ -562,6 +562,7 @@ export async function downloadChapter(opts: {
 						type: type?.trim() || undefined,
 						chapterId,
 						chapterTitle,
+						descrambledPages: pages.map((page) => page.descrambled === true),
 						savedAt: Date.now(),
 						pageCount: pages.length
 					}
