@@ -14,6 +14,11 @@ import {
 	saveOfflineMangaChapter,
 	getOfflineMangaChapter
 } from '$lib/utils/offlineChapter';
+import {
+	parseSoraScrambleTag,
+	descrambleSoraBlob,
+	CANVA2_SOURCES
+} from '$lib/utils/soraDescramble';
 
 export type DownloadProgress = {
 	phase: 'pages' | 'images' | 'zip' | 'disk' | 'fetch' | 'pdf' | 'done' | 'error';
@@ -57,6 +62,7 @@ function proxyFilename(url: string): string {
 		const last = path.split('/').pop() || '';
 		if (last) filename = decodeURIComponent(last);
 	} catch {
+		/* ignore */
 	}
 	filename = filename.replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').trim() || 'image.jpg';
 	if (!/\.[a-zA-Z0-9]{2,5}$/.test(filename)) filename += '.jpg';
@@ -82,8 +88,9 @@ function proxyUrl(url: string, source: string, withFilename = true): string {
 async function fetchAllPageUrls(source: string, chapterId: string): Promise<string[]> {
 	const all: string[] = [];
 	let start = 0;
-	const count = 40;
+	const count = 60;
 	let total = Infinity;
+	const seen = new Set<string>();
 
 	while (start < total) {
 		const params = new URLSearchParams({
@@ -102,9 +109,18 @@ async function fetchAllPageUrls(source: string, chapterId: string): Promise<stri
 		};
 		const batch = Array.isArray(json.pages) ? json.pages : [];
 		if (typeof json.total === 'number') total = json.total;
-		all.push(...batch);
-		if (!json.hasMore || batch.length === 0) break;
+
+		let added = 0;
+		for (const u of batch) {
+			if (!u || seen.has(u)) continue;
+			seen.add(u);
+			all.push(u);
+			added++;
+		}
+
+		if (!json.hasMore || batch.length === 0 || added === 0) break;
 		start += batch.length;
+		if (all.length > 5000) break;
 	}
 
 	return all;
@@ -120,6 +136,38 @@ function extFromBlob(blob: Blob, url: string): string {
 	const m = url.match(/\.(jpe?g|png|webp|gif|avif)(?:\?|$)/i);
 	if (m) return m[1].toLowerCase().replace('jpeg', 'jpg');
 	return 'jpg';
+}
+
+async function maybeDescramblePageBlob(
+	blob: Blob,
+	pageUrl: string,
+	source: string
+): Promise<PageBlob> {
+	const meta = parseSoraScrambleTag(pageUrl);
+	const needsSora =
+		!!meta &&
+		(CANVA2_SOURCES.has(source) || source === 'soraraw' || source === 'mangarsw');
+
+	if (!needsSora || !meta) {
+		return { blob, ext: extFromBlob(blob, pageUrl) };
+	}
+
+	try {
+		const objUrl = await descrambleSoraBlob(blob, meta);
+		try {
+			const fixedRes = await fetch(objUrl);
+			const fixedBlob = await fixedRes.blob();
+			if (fixedBlob.size > 0) {
+				return { blob: fixedBlob, ext: 'jpg' };
+			}
+		} finally {
+			URL.revokeObjectURL(objUrl);
+		}
+	} catch (e) {
+		console.warn('[download] sora descramble failed, keeping raw', e);
+	}
+
+	return { blob, ext: extFromBlob(blob, pageUrl) };
 }
 
 async function fetchImageBlob(url: string, source: string): Promise<PageBlob> {
@@ -151,7 +199,7 @@ async function fetchImageBlob(url: string, source: string): Promise<PageBlob> {
 				lastErr = new Error('empty image');
 				continue;
 			}
-			return { blob, ext: extFromBlob(blob, url) };
+			return await maybeDescramblePageBlob(blob, url, source);
 		} catch (e) {
 			lastErr = e;
 		}
@@ -343,7 +391,7 @@ export async function downloadChapter(opts: {
 					chapterId: String(chapterId),
 					mangaTitle: mangaTitle || undefined,
 					chapterTitle: chapterTitle || undefined,
-					maxPages: 200
+					maxPages: 500
 				});
 				if (fromDisk?.pages?.length) {
 					report({
@@ -557,9 +605,6 @@ export async function downloadChapter(opts: {
 				return;
 			} catch (e) {
 				console.warn('[download] disk save failed, falling back to offline/zip', e);
-				if (offlineOnly) {
-				} else {
-				}
 			}
 		}
 	}

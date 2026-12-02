@@ -726,10 +726,11 @@ $effect(() => {
 					pages?.length
 						? [...pages]
 						: undefined,
-				useReaderDom: chapterIdMatches(
-					normChapterId(targetChapterId),
-					normChapterId(chapterId)
-				),
+				useReaderDom:
+					chapterIdMatches(
+						normChapterId(targetChapterId),
+						normChapterId(chapterId)
+					) && !SORA_SOURCES.has(String(source)),
 				concurrency: 6,
 				chapterTitle:
 					chapter?.title ||
