@@ -85,7 +85,7 @@ export const WORKER_SOURCE_IDS = new Set([
 	'zkytl'
 ]);
 
-export const WORKER_ANIME_SOURCE_IDS = new Set(['anisail', 'samehadaku']);
+export const WORKER_ANIME_SOURCE_IDS = new Set(['anisail', 'nekopoi', 'samehadaku']);
 
 const instanceCache = new Map<string, IMangaSource>();
 
@@ -162,6 +162,7 @@ const animeInstanceCache = new Map<string, IAnimeSource>();
 
 const animeLoaders: Record<string, () => Promise<IAnimeSource>> = {
 	anisail: async () => new (await import('./impl/anime/Anisail')).AnisailSource(),
+	nekopoi: async () => new (await import('./impl/anime/NekoPoi')).NekoPoiSource(),
 	samehadaku: async () =>
 		new (await import('./impl/anime/Samehadaku')).SamehadakuSource()
 };

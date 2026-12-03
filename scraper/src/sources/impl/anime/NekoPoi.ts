@@ -61,7 +61,6 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 		const path = this.cleanId(href);
 		const m = path.match(/\/hentai\/([^/]+)/i);
 		if (m?.[1]) return `/hentai/${decodeURIComponent(m[1])}`;
-		// fallback: strip episode suffix dari path episode
 		const slug = path
 			.replace(/^\//, '')
 			.replace(/-subtitle-indonesia-episode-\d+(?:\.\d+)?$/i, '')
@@ -141,7 +140,6 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 		);
 	}
 
-	/** Parse daftar judul series dari halaman yang berisi .nk-post-card (latest episodes). */
 	private parseLatestCards($: cheerio.CheerioAPI): Anime[] {
 		const out: Anime[] = [];
 		const seen = new Set<string>();
@@ -177,7 +175,6 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		});
 
-		// fallback: grid series di homepage
 		if (out.length === 0) {
 			$('.nk-hentai-grid a.nk-series-link, a.nk-series-link').each((_, el) => {
 				const $a = $(el);
@@ -205,13 +202,11 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 		return out;
 	}
 
-	// ── Latest (target 24 judul unik dari Episode Terbaru) ───────────────────
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
 		const collected: Anime[] = [];
 		const seen = new Set<string>();
 
-		// Ambil sampai 2 halaman internal agar mendekati 24 judul unik
 		const startPage = (p - 1) * 2 + 1;
 		for (let i = 0; i < 2 && collected.length < PER_PAGE_TARGET; i++) {
 			const pageNum = startPage + i;
@@ -344,8 +339,6 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 			const rawTitle = $a.find('.nk-episode-card-title').text().trim();
 			const date = $a.find('.nk-episode-card-date').text().replace(/\s+/g, ' ').trim();
 			const number = this.parseEpisodeNumber(badge || rawTitle, href);
-
-			// List episode bersih: jangan sertakan judul episode panjang
 			const titleClean = badge || (number ? `Ep ${number}` : 'Episode');
 
 			const ep: AnimeEpisode = {
@@ -355,7 +348,6 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 				date: date || undefined
 			};
 
-			// paywall → frontend bisa tampilkan icon gembok jika field locked didukung
 			if (this.isLockedCard($a)) {
 				(ep as AnimeEpisode & { locked?: boolean }).locked = true;
 			}
@@ -363,7 +355,6 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 			episodes.push(ep);
 		});
 
-		// urutan episode naik
 		episodes.sort((a, b) => a.number - b.number);
 
 		const latestEp =
@@ -413,14 +404,12 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		};
 
-		// iframe player utama
 		$('iframe').each((i, el) => {
 			const src = ($(el).attr('src') || $(el).attr('data-src') || '').trim();
 			if (!src) return;
 			push(`Server ${i + 1}`, src);
 		});
 
-		// mirror / openstream buttons
 		$('a[data-url], a[data-src], .mirror a, .server a, .openstream a, [class*="player"] a').each(
 			(_, el) => {
 				const $a = $(el);
@@ -435,7 +424,6 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 			}
 		);
 
-		// direct mp4/m3u8 di area download
 		$('a[href]').each((_, el) => {
 			const href = ($(el).attr('href') || '').trim();
 			if (!/\.(mp4|mkv|webm|m3u8)(\?|$)/i.test(href)) return;
