@@ -1,22 +1,22 @@
 /**
  * NekoPoi (nekopoi.care) — AV / Hentai subtitle Indonesia
  *
- * Latest  : /  &  /page/{n}/   → section Episode Terbaru (.nk-post-card)
+ * Latest  : /  &  /page/{n}/   → .nk-post-card (Episode Terbaru), dedupe series
  * Search  : /?s={q}  &  /page/{n}/?s={q}
  * Detail  : /hentai/{slug}/
- * Episode : /{slug}-subtitle-indonesia-episode-{n}/  (pathname)
- * Streams : iframe embeds (playmogo dll.) + mirror links bila ada
+ * Episode : pathname (contoh: /otonari-no-nie-subtitle-indonesia-episode-1)
+ * Streams : #nk-player .nk-player-frame iframe (playmogo embed) + tab labels
  *
  * ID format:
- *   anime   : /hentai/{slug}
- *   episode : full pathname (contoh: /otonari-no-nie-subtitle-indonesia-episode-1)
+ *   series  : /hentai/{slug}     (judul dengan halaman seri)
+ *   single  : /{post-slug}       (JAV / one-shot tanpa /hentai/)
+ *   episode : full pathname
  *
- * Catatan:
- * - Homepage menampilkan episode; adapter mendeduplikasi ke judul series (target ~24).
- * - Episode badge diambil dari .nk-episode-badge (Ep N).
- * - Judul episode dibersihkan (tidak ikut title panjang) di list episode.
- * - Icon gembok: set locked jika ada indikator paywall/premium di kartu episode.
- * - Pakai fetchWithCf lewat BaseAnimeSource.fetchHtml.
+ * Fix notes:
+ * - Cover dari style background-image di .nk-thumb-crop / .nk-series-poster
+ * - Nomor episode HANYA dari "Episode N" / "Ep N" / path -episode-N (bukan kode JAV 289, 770, …)
+ * - Skip post info/berita (anniversary, selamat tahun baru, dll.)
+ * - Stream labels dari #nk-player-tabs; header Referer untuk embed
  */
 
 import * as cheerio from 'cheerio';
@@ -31,6 +31,9 @@ import type {
 } from '../../types-anime';
 
 const PER_PAGE_TARGET = 24;
+
+const NEWS_TITLE_RE =
+	/selamat\s+tahun|anniversary|mengucapkan|info\s+terkini|maintenance|domain\s+baru|pengumuman/i;
 
 export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 	id = 'nekopoi';
@@ -57,52 +60,77 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 		return id.replace(/\/+$/, '').split('?')[0] || '/';
 	}
 
-	private seriesIdFromHref(href: string): string {
+	private seriesIdFromHref(href: string, allowSingle = true): string {
 		const path = this.cleanId(href);
 		const m = path.match(/\/hentai\/([^/]+)/i);
 		if (m?.[1]) return `/hentai/${decodeURIComponent(m[1])}`;
-		const slug = path
-			.replace(/^\//, '')
-			.replace(/-subtitle-indonesia-episode-\d+(?:\.\d+)?$/i, '')
-			.replace(/-episode-\d+(?:\.\d+)?(?:-subtitle-indonesia)?$/i, '')
-			.replace(/\/+$/, '');
-		return slug ? `/hentai/${slug}` : '';
+		if (!allowSingle) return '';
+		if (path && path !== '/') return path;
+		return '';
 	}
 
 	private slugFromAnimeId(animeId: string): string {
 		const id = this.cleanId(animeId);
 		const m = id.match(/\/hentai\/([^/]+)/i);
 		if (m?.[1]) return decodeURIComponent(m[1]);
-		return id.replace(/^\//, '').replace(/\/hentai\//i, '');
+		return id.replace(/^\//, '');
 	}
 
-	private bgImageUrl(style: string | undefined): string {
+	private isHentaiSeriesId(id: string): boolean {
+		return /\/hentai\//i.test(id);
+	}
+
+	private bgImageUrl(style: string | undefined | null): string {
 		if (!style) return '';
-		const m = style.match(/url\(['"]?([^'")]+)['"]?\)/i);
-		return m?.[1]?.trim() || '';
+		const m = String(style).match(/url\((['"]?)([^'")]+)\1\)/i);
+		return (m?.[2] || '').trim();
 	}
 
-	private imgFromEl($: cheerio.CheerioAPI, $el: cheerio.Cheerio<any>): string {
+	private extractCover($el: cheerio.Cheerio<any>): string {
 		const $img = $el.find('img').first();
-		const direct =
+		const imgSrc = (
 			$img.attr('data-src') ||
 			$img.attr('data-lazy-src') ||
+			$img.attr('data-lazy') ||
 			$img.attr('src') ||
-			'';
-		if (direct) return this.absUrl(direct.trim());
-		const style =
-			$el.find('.nk-thumb-crop, .nk-post-thumb, .nk-series-poster, [style*="background"]').first().attr('style') ||
-			$el.attr('style') ||
-			'';
-		return this.absUrl(this.bgImageUrl(style));
+			''
+		).trim();
+		if (imgSrc && !imgSrc.startsWith('data:')) return this.absUrl(imgSrc);
+
+		const styleSelectors = [
+			'.nk-thumb-crop',
+			'.nk-post-thumb',
+			'.nk-series-poster',
+			'.nk-episode-card-thumb',
+			'.nk-player-series-thumb',
+			'[style*="background"]'
+		];
+		for (const sel of styleSelectors) {
+			const st = $el.find(sel).first().attr('style') || '';
+			const u = this.bgImageUrl(st);
+			if (u) return this.absUrl(u);
+		}
+
+		const rootStyle = $el.attr('style') || '';
+		const u2 = this.bgImageUrl(rootStyle);
+		if (u2) return this.absUrl(u2);
+
+		const html = $el.html() || '';
+		const m = html.match(
+			/background-image\s*:\s*url\((['"]?)(https?:\/\/[^'")]+|\/[^'")]+)\1\)/i
+		);
+		if (m?.[2]) return this.absUrl(m[2]);
+
+		return '';
 	}
 
 	private cleanTitle(t: string): string {
 		return String(t || '')
 			.replace(/\[NEW\s*Release\]/gi, '')
+			.replace(/\[UNCENSORED\]/gi, '')
 			.replace(/Subtitle Indonesia/gi, '')
 			.replace(/Indonesian Subbed\/Dubbed Online/gi, '')
-			.replace(/Unduh\s*["']?/gi, '')
+			.replace(/^Unduh\s*["']?/i, '')
 			.replace(/["']/g, '')
 			.replace(/\s+/g, ' ')
 			.trim();
@@ -112,17 +140,22 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 		return this.cleanTitle(t)
 			.replace(/\s*Episode\s*\d+(?:\.\d+)?\s*$/i, '')
 			.replace(/\s*Ep\.?\s*\d+(?:\.\d+)?\s*$/i, '')
-			.replace(/\s*-\s*[A-Z]{2,}-\d+.*$/i, '') // kode JAV di ujung
 			.trim();
 	}
 
 	private parseEpisodeNumber(text: string, path = ''): number {
-		const fromPath = String(path).match(/episode[_-]?(\d+(?:\.\d+)?)/i);
+		const p = String(path || '');
+		const fromPath = p.match(/(?:^|[-_/])episode[-_]?(\d+(?:\.\d+)?)(?:\/|$)/i);
 		if (fromPath) return parseFloat(fromPath[1]);
-		const fromBadge = String(text).match(/\bEp(?:isode)?\s*[#:]?\s*(\d+(?:\.\d+)?)/i);
-		if (fromBadge) return parseFloat(fromBadge[1]);
-		const bare = String(text).match(/\b(\d+(?:\.\d+)?)\b/);
-		return bare ? parseFloat(bare[1]) : 0;
+
+		const t = String(text || '');
+		const fromText = t.match(/(?:episode|ep)\s*[#.:]?\s*(\d+(?:\.\d+)?)/i);
+		if (fromText) return parseFloat(fromText[1]);
+
+		const badge = t.match(/^ep\s*(\d+(?:\.\d+)?)$/i);
+		if (badge) return parseFloat(badge[1]);
+
+		return 0;
 	}
 
 	private detectStreamType(url: string): AnimeStreamType {
@@ -133,11 +166,16 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 	}
 
 	private isLockedCard($el: cheerio.Cheerio<any>): boolean {
-		const html = ($el.html() || '') + ' ' + ($el.attr('class') || '');
-		const text = $el.text();
-		return /paywall|premium|locked|gembok|subscription|members?\s*only|vip|gold/i.test(
-			html + ' ' + text
-		);
+		const blob = `${$el.attr('class') || ''} ${$el.html() || ''} ${$el.text()}`;
+		return /paywall|premium|locked|gembok|members?\s*only|\bvip\b|subscription/i.test(blob);
+	}
+
+	private isNewsOrNonContent(title: string, href: string): boolean {
+		if (NEWS_TITLE_RE.test(title)) return true;
+		const path = this.cleanId(href).toLowerCase();
+		if (/\/(info|news|announcement|blog)\b/.test(path)) return true;
+		if (/selamat|anniversary|mengucapkan|tahun-baru|domain/.test(path)) return true;
+		return false;
 	}
 
 	private parseLatestCards($: cheerio.CheerioAPI): Anime[] {
@@ -149,21 +187,33 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 			const $seriesA = $el.find('.nk-post-meta a[href*="/hentai/"]').first();
 			const $epA = $el.find('h2 a, .nk-post-meta h2 a').first();
 
-			let seriesHref = $seriesA.attr('href') || '';
+			const seriesHref = $seriesA.attr('href') || '';
 			const epHref = $epA.attr('href') || '';
-			if (!seriesHref && epHref) seriesHref = this.seriesIdFromHref(epHref);
-			const id = this.seriesIdFromHref(seriesHref || epHref);
+			const epText = ($epA.text() || $epA.attr('title') || '').trim();
+
+			if (this.isNewsOrNonContent(epText, epHref || seriesHref)) return;
+
+			let id = '';
+			let title = '';
+			let latestEpisode: number | undefined;
+
+			if (seriesHref) {
+				id = this.seriesIdFromHref(seriesHref, false);
+				title = this.cleanTitle($seriesA.text()) || this.seriesTitleFromEpisodeTitle(epText);
+				const n = this.parseEpisodeNumber(epText, epHref);
+				if (n > 0) latestEpisode = n;
+			} else if (epHref) {
+				id = this.seriesIdFromHref(epHref, true);
+				title = this.cleanTitle(epText);
+				const n = this.parseEpisodeNumber(epText, epHref);
+				latestEpisode = n > 0 ? n : 1;
+			}
+
 			if (!id || seen.has(id)) return;
+			if (!title || title.length < 2) return;
 			seen.add(id);
 
-			const title =
-				this.cleanTitle($seriesA.text()) ||
-				this.seriesTitleFromEpisodeTitle($epA.text() || $epA.attr('title') || '');
-			if (!title || title.length < 2) return;
-
-			const cover = this.imgFromEl($, $el);
-			const epText = $epA.text() || '';
-			const latestEpisode = this.parseEpisodeNumber(epText, epHref) || undefined;
+			const cover = this.extractCover($el);
 
 			out.push({
 				id,
@@ -176,23 +226,20 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 		});
 
 		if (out.length === 0) {
-			$('.nk-hentai-grid a.nk-series-link, a.nk-series-link').each((_, el) => {
+			$('a.nk-series-link[href*="/hentai/"]').each((_, el) => {
 				const $a = $(el);
 				const href = $a.attr('href') || '';
-				const id = this.seriesIdFromHref(href);
+				const id = this.seriesIdFromHref(href, false);
 				if (!id || seen.has(id)) return;
-				seen.add(id);
 				const title = this.cleanTitle(
-					$a.attr('original-title')?.replace(/<[^>]+>/g, ' ') ||
-						$a.find('.title').text() ||
-						$a.attr('title') ||
-						$a.text()
+					$a.find('.title').text() || $a.attr('title') || $a.text()
 				);
-				if (!title) return;
+				if (!title || this.isNewsOrNonContent(title, href)) return;
+				seen.add(id);
 				out.push({
 					id,
 					title,
-					cover: this.imgFromEl($, $a),
+					cover: this.extractCover($a),
 					sourceId: this.id,
 					type: 'Hentai'
 				});
@@ -202,6 +249,7 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 		return out;
 	}
 
+	// ── Latest ───────────────────────────────────────────────────────────────
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
 		const collected: Anime[] = [];
@@ -247,15 +295,15 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 		$('a[href*="/hentai/"]').each((_, el) => {
 			const $a = $(el);
 			const href = $a.attr('href') || '';
-			const id = this.seriesIdFromHref(href);
+			const id = this.seriesIdFromHref(href, false);
 			if (!id || seen.has(id)) return;
-			seen.add(id);
 			const title = this.cleanTitle($a.text() || $a.attr('title') || '');
-			if (!title || title.length < 2) return;
+			if (!title || title.length < 2 || this.isNewsOrNonContent(title, href)) return;
+			seen.add(id);
 			out.push({
 				id,
 				title,
-				cover: this.imgFromEl($, $a.parent()),
+				cover: this.extractCover($a.parent()),
 				sourceId: this.id,
 				type: 'Hentai'
 			});
@@ -265,33 +313,38 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 
 	// ── Details ──────────────────────────────────────────────────────────────
 	async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
-		const slug = this.slugFromAnimeId(animeId);
-		if (!slug) throw new Error(`Invalid nekopoi id: ${animeId}`);
-		const path = `/hentai/${slug}/`;
+		const id = this.cleanId(animeId);
+		const isSeries = this.isHentaiSeriesId(id);
+		const path = isSeries
+			? `/hentai/${this.slugFromAnimeId(id)}/`
+			: id.endsWith('/')
+				? id
+				: `${id}/`;
+
 		const html = await this.fetchHtml(path);
 		const $ = cheerio.load(html);
 
+		if (!isSeries) {
+			return this.detailsFromSinglePost($, id);
+		}
+
 		const title =
 			this.cleanTitle(
-				$('.nk-series-synopsis b').first().text() ||
-					$('h1').first().text() ||
-					$('.nk-series-info h2').first().text()
-			) || slug.replace(/-/g, ' ');
+				$('.nk-series-synopsis > b').first().text() ||
+					$('.nk-series-info h1, .nk-section-header h1').first().text() ||
+					$('h1').first().text()
+			) || this.slugFromAnimeId(id).replace(/-/g, ' ');
 
 		const cover =
-			this.absUrl(
-				this.bgImageUrl($('.nk-series-poster').attr('style')) ||
-					$('.nk-series-poster img, .nk-series-detail img').first().attr('src') ||
-					''
-			) || '';
+			this.extractCover($('.nk-series-detail, .nk-series-info, body').first()) ||
+			this.absUrl(this.bgImageUrl($('.nk-series-poster').attr('style')));
 
 		const synopsis = $('.nk-series-synopsis')
 			.clone()
-			.find('.nk-latest-episode, .latestheader, .latestepisode, .latestnow')
+			.find('.nk-latest-episode, .latestheader, .latestepisode, .latestnow, b')
 			.remove()
 			.end()
 			.text()
-			.replace(title, '')
 			.replace(/\s+/g, ' ')
 			.trim();
 
@@ -316,16 +369,16 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 			.get()
 			.filter(Boolean);
 
-		const japaneseTitle = meta['judul jepang'] || meta['japanese'] || undefined;
+		const japaneseTitle = meta['judul jepang'] || undefined;
 		const status = meta['status'] || undefined;
-		const type = meta['jenis'] || meta['type'] || 'Hentai';
-		const released = meta['tayang'] || meta['release'] || meta['aired'] || undefined;
-		const producers = (meta['produser'] || meta['producer'] || '')
+		const type = meta['jenis'] || 'Hentai';
+		const released = meta['tayang'] || undefined;
+		const producers = (meta['produser'] || '')
 			.split(',')
 			.map((s) => s.trim())
 			.filter(Boolean);
-		const duration = meta['durasi'] || meta['duration'] || undefined;
-		const score = meta['skor'] || meta['score'] || undefined;
+		const duration = meta['durasi'] || undefined;
+		const score = meta['skor'] || undefined;
 		const totalEpisodes = meta['episode'] || undefined;
 
 		const episodes: AnimeEpisode[] = [];
@@ -336,22 +389,22 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 			if (!epId || epId === '/') return;
 
 			const badge = $a.find('.nk-episode-badge').text().trim();
-			const rawTitle = $a.find('.nk-episode-card-title').text().trim();
-			const date = $a.find('.nk-episode-card-date').text().replace(/\s+/g, ' ').trim();
-			const number = this.parseEpisodeNumber(badge || rawTitle, href);
-			const titleClean = badge || (number ? `Ep ${number}` : 'Episode');
+			const date = $a
+				.find('.nk-episode-card-date')
+				.text()
+				.replace(/\s+/g, ' ')
+				.trim();
+			const number = this.parseEpisodeNumber(badge, href) || episodes.length + 1;
 
 			const ep: AnimeEpisode = {
 				id: epId,
-				title: titleClean,
-				number: number || episodes.length + 1,
+				title: number ? `Episode ${number}` : badge || 'Episode',
+				number,
 				date: date || undefined
 			};
-
 			if (this.isLockedCard($a)) {
 				(ep as AnimeEpisode & { locked?: boolean }).locked = true;
 			}
-
 			episodes.push(ep);
 		});
 
@@ -363,7 +416,7 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 				: this.parseEpisodeNumber($('.latestepisode').text());
 
 		return {
-			id: `/hentai/${slug}`,
+			id,
 			title,
 			cover,
 			sourceId: this.id,
@@ -383,46 +436,111 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 		};
 	}
 
+	/** Detail untuk post tunggal (tanpa halaman /hentai/). */
+	private detailsFromSinglePost($: cheerio.CheerioAPI, id: string): AnimeDetails {
+		const title = this.cleanTitle(
+			$('h1').first().text() ||
+				$('.entry-title').first().text() ||
+				$('.nk-player-series-title').text() ||
+				id.replace(/^\//, '').replace(/-/g, ' ')
+		);
+
+		const cover =
+			this.extractCover($('.nk-player-series, .nk-post-thumb, article, body').first()) ||
+			this.absUrl(
+				this.bgImageUrl($('.nk-player-series-thumb, .nk-thumb-crop').attr('style'))
+			);
+
+		const description = $('.entry-content p, .nk-series-synopsis, article p')
+			.first()
+			.text()
+			.replace(/\s+/g, ' ')
+			.trim();
+
+		const epNum = this.parseEpisodeNumber(title, id) || 1;
+
+		const episodes: AnimeEpisode[] = [
+			{
+				id,
+				title: `Episode ${epNum}`,
+				number: epNum
+			}
+		];
+
+		return {
+			id,
+			title,
+			cover,
+			sourceId: this.id,
+			description,
+			genres: [],
+			type: 'Hentai',
+			latestEpisode: epNum,
+			totalEpisodes: '1',
+			episodes
+		};
+	}
+
 	// ── Episode streams ──────────────────────────────────────────────────────
 	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
 		const path = this.cleanId(episodeId);
-		const html = await this.fetchHtml(path.endsWith('/') ? path : `${path}/`);
+		const pagePath = path.endsWith('/') ? path : `${path}/`;
+		const html = await this.fetchHtml(pagePath);
 		const $ = cheerio.load(html);
 		const streams: AnimeStreamSource[] = [];
 		const seen = new Set<string>();
 
 		const push = (label: string, url: string) => {
-			const u = this.absUrl(url.trim());
+			const u = (url || '').trim();
 			if (!u || seen.has(u)) return;
-			if (/chatango|discord\.com|googlesyndication|doubleclick|strip\.chat|hpyjmp/i.test(u))
+			if (
+				/chatango|discord\.com|googlesyndication|doubleclick|strip\.chat|hpyjmp|ouo\.io/i.test(
+					u
+				)
+			)
 				return;
 			seen.add(u);
 			streams.push({
 				label: label || 'Server',
-				url: u,
-				type: this.detectStreamType(u)
+				url: this.absUrl(u),
+				type: this.detectStreamType(u),
+				headers: {
+					Referer: this.baseUrl + '/',
+					'User-Agent': this.headers['User-Agent']
+				}
 			});
 		};
 
-		$('iframe').each((i, el) => {
-			const src = ($(el).attr('src') || $(el).attr('data-src') || '').trim();
-			if (!src) return;
-			push(`Server ${i + 1}`, src);
+		const tabLabels = new Map<string, string>();
+		$('#nk-player-tabs a[href^="#"]').each((_, el) => {
+			const href = ($(el).attr('href') || '').replace(/^#/, '');
+			const label = $(el).text().replace(/\s+/g, ' ').trim();
+			if (href && label) tabLabels.set(href, label);
 		});
 
-		$('a[data-url], a[data-src], .mirror a, .server a, .openstream a, [class*="player"] a').each(
-			(_, el) => {
-				const $a = $(el);
-				const href =
-					$a.attr('data-url') ||
-					$a.attr('data-src') ||
-					$a.attr('href') ||
-					'';
-				if (!href || href === '#' || /^javascript:/i.test(href)) return;
-				const label = $a.text().replace(/\s+/g, ' ').trim() || 'Mirror';
-				push(label, href);
-			}
-		);
+		$('.nk-player-frame, [id^="nk-stream-"]').each((_, el) => {
+			const $frame = $(el);
+			const frameId = $frame.attr('id') || '';
+			const label =
+				tabLabels.get(frameId) ||
+				(frameId ? frameId.replace(/nk-stream-/i, 'Server ') : 'Server');
+			$frame.find('iframe').each((__, iframe) => {
+				const src = ($(iframe).attr('src') || $(iframe).attr('data-src') || '').trim();
+				if (src) push(label, src);
+			});
+		});
+
+		if (!streams.length) {
+			$('#nk-player iframe, .nk-player-wrapper iframe').each((i, el) => {
+				const src = ($(el).attr('src') || $(el).attr('data-src') || '').trim();
+				if (src) push(`Server ${i + 1}`, src);
+			});
+		}
+
+		$('video source, video').each((_, el) => {
+			const src = ($(el).attr('src') || '').trim();
+			if (src && !src.startsWith('blob:')) push('Direct', src);
+		});
 
 		$('a[href]').each((_, el) => {
 			const href = ($(el).attr('href') || '').trim();
