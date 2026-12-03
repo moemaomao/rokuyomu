@@ -46,6 +46,7 @@
 	let sortNewest = $state(true);
 	let viewMode = $state<'grid-text' | 'grid-thumb' | 'list'>('grid-text');
 	let showAllGenres = $state(false);
+	let showMobileSynopsis = $state(false);
 
 	const sortedEpisodes = $derived(
 		[...data.anime.episodes].sort((left, right) =>
@@ -206,10 +207,10 @@
 	{/if}
 
 	<div class="relative z-10 p-[18px_14px_14px] md:p-[28px_24px_20px] lg:p-[32px_28px_24px]">
-		<div class="grid gap-3 md:grid-cols-[260px_minmax(0,1fr)] md:gap-6">
-			<aside class="flex min-w-0 flex-col gap-3">
+		<div class="anime-hero-grid">
+			<aside class="anime-left-column">
 				<div
-					class="mx-auto aspect-[2/3] w-full max-w-[220px] overflow-hidden rounded-xl bg-zinc-900 shadow-2xl ring-1 ring-white/15 md:mx-0 md:max-w-none"
+					class="anime-cover-column aspect-[2/3] overflow-hidden rounded-xl bg-zinc-900 shadow-2xl ring-1 ring-white/15"
 				>
 					<img
 						src={data.anime.cover ? proxyImage(data.anime.cover) : coverNotFound}
@@ -220,9 +221,10 @@
 					/>
 				</div>
 
-				<div
-					class="detail-card anime-metadata-card grid gap-2 rounded-[14px] border p-3 text-xs sm:grid-cols-2 md:grid-cols-1 md:p-4"
-				>
+				<div class="anime-meta-column">
+					<div
+						class="detail-card anime-metadata-card grid gap-2 rounded-[14px] border p-3 text-xs sm:grid-cols-2 md:grid-cols-1 md:p-4"
+					>
 					<div class="flex items-start gap-1.5">
 						<BadgeCheck class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
 						<span>
@@ -352,57 +354,138 @@
 							<span class="detail-value capitalize">{data.source}</span>
 						</span>
 					</div>
-				</div>
+					</div>
 
-				<section class="detail-card rounded-[14px] border p-4 md:p-5">
-					<h2 class="detail-title mb-3 text-lg font-semibold">Synopsis</h2>
-					{#if data.anime.description}
-						<p class="detail-value whitespace-pre-line text-[13px] leading-relaxed">
-							{data.anime.description}
-						</p>
-					{:else}
-						<p class="detail-muted text-sm">No synopsis available.</p>
-					{/if}
-				</section>
+					<section
+						id="anime-synopsis"
+						aria-labelledby="anime-synopsis-heading"
+						class="anime-synopsis-panel detail-card rounded-[14px] border p-4 md:min-h-40 md:p-5"
+					>
+						<div class="anime-synopsis-header">
+							<h2 id="anime-synopsis-heading" class="detail-title text-lg font-semibold">
+								Synopsis
+							</h2>
+							<button
+								type="button"
+								class="anime-synopsis-toggle"
+								aria-label={showMobileSynopsis ? 'Hide synopsis' : 'Show synopsis'}
+								aria-expanded={showMobileSynopsis}
+								aria-controls="anime-synopsis-content"
+								onclick={() => (showMobileSynopsis = !showMobileSynopsis)}
+							>
+								<span>{showMobileSynopsis ? 'Hide' : 'Show'}</span>
+								<svg
+									class="h-4 w-4 transition-transform"
+									class:rotate-180={showMobileSynopsis}
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2"
+									aria-hidden="true"
+								>
+									<path d="m6 9 6 6 6-6" />
+								</svg>
+							</button>
+						</div>
+						<div
+							id="anime-synopsis-content"
+							class="anime-synopsis-content"
+							class:anime-synopsis-content-open={showMobileSynopsis}
+						>
+							{#if data.anime.description}
+								<p class="detail-value whitespace-pre-line text-[13px] leading-relaxed">
+									{data.anime.description}
+								</p>
+							{:else}
+								<p class="detail-muted text-sm">No synopsis available.</p>
+							{/if}
+						</div>
+					</section>
+				</div>
 			</aside>
 
-			<div class="min-w-0">
-				<div class="mb-3">
-					<h1 class="detail-title text-xl leading-tight font-bold md:text-3xl">
-						{data.anime.title}
-					</h1>
-					<div class="detail-divider my-2 h-px w-full rounded-sm"></div>
-				</div>
+			<div class="anime-right-column">
+				<div class="anime-info-column min-w-0">
+					<div class="anime-heading-actions">
+						<div class="anime-heading">
+							<h1 class="detail-title text-[15px] leading-[1.25] font-bold md:text-2xl lg:text-3xl">
+								{data.anime.title}
+							</h1>
+							<div class="detail-divider my-1.5 h-px w-full rounded-sm"></div>
+						</div>
 
-				<div class="mb-3 grid gap-2 sm:grid-cols-2">
-					<div class="series-reading-actions">
-						<button type="button" onclick={() => startEpisode(firstEpisode)}>Start Episode 1</button
-						>
-						<span aria-hidden="true"></span>
-						<button type="button" onclick={() => startEpisode(latestEpisode)}>Start Latest</button>
-					</div>
-					<div class="series-action-group">
-						<button type="button" onclick={toggleLibrary} aria-pressed={bookmarked}>
-							{#if bookmarked}<Check class="h-3.5 w-3.5" />{:else}<Bookmark
-									class="h-3.5 w-3.5"
-								/>{/if}
-							<span>{bookmarked ? 'Added to Library' : 'Add to Library'}</span>
-						</button>
-						<span aria-hidden="true"></span>
-						<button type="button" onclick={toggleFollow} aria-pressed={notified}>
-							{#if notified}<Bell class="h-3.5 w-3.5" />{:else}<BellOff class="h-3.5 w-3.5" />{/if}
-							<span>{notified ? 'Following' : 'Follow'}</span>
-						</button>
-						<span aria-hidden="true"></span>
-						<button type="button" onclick={shareSeries} title={shareError || 'Share'}>
-							<Share2 class="h-3.5 w-3.5" />
-							<span>{shareError || (shareCopied ? 'Link copied' : 'Share')}</span>
-						</button>
+						<div class="anime-actions">
+							<div class="series-reading-actions">
+								<button
+									type="button"
+									onclick={() => startEpisode(firstEpisode)}
+									class="min-h-11 px-2 py-2.5 text-sm font-bold"
+								>
+									Start Episode 1
+								</button>
+								<span aria-hidden="true"></span>
+								<button
+									type="button"
+									onclick={() => startEpisode(latestEpisode)}
+									class="min-h-11 px-2 py-2.5 text-sm font-bold"
+								>
+									Start Latest
+								</button>
+							</div>
+							<div class="series-action-group">
+								<button
+									type="button"
+									onclick={toggleLibrary}
+									aria-pressed={bookmarked}
+									aria-label={bookmarked ? 'Remove from library' : 'Add to library'}
+									class="series-action flex min-h-11 items-center justify-center gap-1 px-1 py-2.5 text-[10px] font-semibold transition md:text-[11px]"
+								>
+									{#if bookmarked}
+										<Check class="h-3.5 w-3.5 shrink-0" />
+									{:else}
+										<Bookmark class="h-3.5 w-3.5 shrink-0 md:hidden" />
+									{/if}
+									<span class="hidden md:inline">
+										{bookmarked ? 'Added to Library' : 'Add to Library'}
+									</span>
+									<span class="md:hidden">{bookmarked ? 'Added' : 'Library'}</span>
+								</button>
+								<span aria-hidden="true"></span>
+								<button
+									type="button"
+									onclick={toggleFollow}
+									aria-pressed={notified}
+									aria-label={notified ? 'Unfollow series' : 'Follow series'}
+									class="series-action flex min-h-11 items-center justify-center gap-1 px-1 py-2.5 text-[10px] font-semibold transition md:text-[11px]"
+								>
+									{#if notified}
+										<Bell class="h-3.5 w-3.5 shrink-0" />
+										<span>Following</span>
+									{:else}
+										<BellOff class="h-3.5 w-3.5 shrink-0" />
+										<span>Follow</span>
+									{/if}
+								</button>
+								<span aria-hidden="true"></span>
+								<button
+									type="button"
+									onclick={shareSeries}
+									aria-label={shareError || (shareCopied ? 'Link copied' : 'Share series')}
+									title={shareError || (shareCopied ? 'Link copied' : 'Share')}
+									class="series-action flex min-h-11 items-center justify-center gap-1 px-1 py-2.5 text-[10px] font-semibold transition md:text-[11px]"
+								>
+									<Share2 class="h-3.5 w-3.5 shrink-0 md:hidden" />
+									<span class="truncate">
+										{shareError || (shareCopied ? 'Link copied' : 'Share')}
+									</span>
+								</button>
+							</div>
+						</div>
 					</div>
 				</div>
 
 				{#if data.anime.genres.length > 0}
-					<div class="series-genres mb-4 flex flex-wrap items-center gap-2">
+					<div class="anime-genres flex flex-wrap items-center gap-2">
 						<span class="detail-muted mr-1 text-xs font-semibold uppercase tracking-wider"
 							>Genres</span
 						>
@@ -428,7 +511,9 @@
 				{/if}
 
 				{#if selectedEpisode}
-					<section class="mb-4 rounded-xl border border-white/15 bg-black/40 p-3 md:p-4">
+					<section
+						class="anime-player rounded-xl border border-white/15 bg-black/40 p-3 md:p-4"
+					>
 						<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
 							<h2 class="detail-title font-semibold">{selectedEpisode.title}</h2>
 							<button
@@ -494,7 +579,7 @@
 					</section>
 				{/if}
 
-				<section id="anime-episodes" class="min-w-0">
+				<section id="anime-episodes" class="anime-episodes min-w-0">
 					<div class="series-tabs mb-2 flex items-center border-b">
 						<h2 class="series-tab series-tab-active px-4 py-3 text-sm font-semibold">
 							Episodes <span class="ml-1 opacity-65">({sortedEpisodes.length})</span>
@@ -581,6 +666,133 @@
 </div>
 
 <style>
+	.anime-hero-grid {
+		position: relative;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-areas:
+			'cover'
+			'heading'
+			'actions'
+			'metadata'
+			'genres'
+			'player'
+			'panel';
+		align-items: start;
+		column-gap: 0;
+		row-gap: 0.75rem;
+	}
+	.anime-left-column,
+	.anime-right-column {
+		display: contents;
+	}
+	.anime-cover-column {
+		grid-area: cover;
+		width: min(100%, 160px);
+		justify-self: center;
+	}
+	.anime-meta-column {
+		grid-area: metadata;
+		display: flex;
+		min-width: 0;
+		flex-direction: column;
+		gap: 0.75rem;
+	}
+	.anime-info-column,
+	.anime-heading-actions {
+		display: contents;
+	}
+	.anime-heading {
+		grid-area: heading;
+		text-align: center;
+	}
+	.anime-actions {
+		grid-area: actions;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0.5rem;
+	}
+	.anime-genres {
+		grid-area: genres;
+	}
+	.anime-player {
+		grid-area: player;
+	}
+	.anime-episodes {
+		grid-area: panel;
+	}
+	.anime-synopsis-header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 0.875rem;
+	}
+	.anime-synopsis-content {
+		display: block;
+	}
+	.anime-synopsis-toggle {
+		display: none;
+	}
+	@media (max-width: 767px) {
+		.anime-synopsis-header {
+			margin-bottom: 0;
+		}
+		.anime-synopsis-content {
+			display: none;
+		}
+		.anime-synopsis-content.anime-synopsis-content-open {
+			display: block;
+			margin-top: 0.75rem;
+		}
+		.anime-synopsis-toggle {
+			display: inline-flex;
+			align-items: center;
+			gap: 0.25rem;
+			border-radius: 0.5rem;
+			padding: 0.25rem 0.5rem;
+			color: var(--accent);
+			font-size: 0.75rem;
+			font-weight: 600;
+		}
+		.anime-synopsis-toggle:hover {
+			background: color-mix(in srgb, var(--accent) 12%, transparent);
+		}
+	}
+	@media (min-width: 768px) {
+		.anime-hero-grid {
+			grid-template-columns: 260px minmax(0, 1fr);
+			grid-template-areas: 'cover content';
+			column-gap: 1.5rem;
+			row-gap: 0;
+		}
+		.anime-left-column {
+			grid-area: cover;
+			display: flex;
+			min-width: 0;
+			flex-direction: column;
+			gap: 0.75rem;
+		}
+		.anime-right-column {
+			grid-area: content;
+			display: flex;
+			min-width: 0;
+			flex-direction: column;
+			gap: 0.5rem;
+		}
+		.anime-cover-column {
+			width: auto;
+			justify-self: stretch;
+		}
+		.anime-heading {
+			text-align: left;
+		}
+		.anime-meta-column {
+			width: 100%;
+		}
+		.anime-actions {
+			grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+		}
+	}
 	.detail-container {
 		background: #0f0f1e;
 		color: #fff;
@@ -667,7 +879,7 @@
 		color: color-mix(in srgb, var(--accent) 70%, white);
 	}
 	.series-genre-tag:hover,
-	.series-genres button:hover {
+	.anime-genres button:hover {
 		color: color-mix(in srgb, var(--accent) 85%, white);
 	}
 	.series-genre-tag::after {
@@ -690,7 +902,7 @@
 		color: color-mix(in srgb, var(--accent) 78%, #18181b);
 	}
 	:global(html.light) .series-genre-tag:hover,
-	:global(html.light) .series-genres button:hover {
+	:global(html.light) .anime-genres button:hover {
 		color: color-mix(in srgb, var(--accent) 88%, #18181b);
 	}
 	.series-tabs {
