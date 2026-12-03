@@ -6,6 +6,7 @@
  * Detail  : /anime/{slug}/
  * Episode : /{slug}-episode-{n}/
  * Streams : .east_player_option → POST /wp-admin/admin-ajax.php (action=player_ajax)
+ *           + Download section (direct MP4 links for offline)
  *
  * ID format:
  *   anime   : /anime/{slug}
@@ -86,13 +87,9 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		return m?.[1] ? this.absUrl(m[1]) : null;
 	}
 
-	/**
-	 * Extract metadata dari berbagai struktur HTML Samehadaku (lama & baru)
-	 */
 	private extractMeta($: cheerio.CheerioAPI): Record<string, string> {
 		const meta: Record<string, string> = {};
 
-		// 1. Struktur lama (.spe span)
 		$('.spe span, .infoanime .spe span, .infox .spe span').each((_, el) => {
 			const t = $(el).text().replace(/\s+/g, ' ').trim();
 			const m = t.match(/^([^:]+)\s*:?\s*(.+)$/i);
@@ -102,7 +99,6 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			}
 		});
 
-		// 2. Struktur baru (key-value di detail section)
 		const knownLabels = [
 			'Japanese',
 			'English',
@@ -120,7 +116,6 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			'Score'
 		];
 
-		// Cari di area detail
 		const $detail = $('.infoanime, .detail, .anime-info, .data, .spe, .infox, article');
 
 		$detail.find('span, div, p, li, td, th').each((_, el) => {
@@ -138,7 +133,6 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			}
 		});
 
-		// 3. Fallback: cari label lalu ambil sibling / next text
 		for (const label of knownLabels) {
 			const key = label.toLowerCase();
 			if (meta[key]) continue;
@@ -154,7 +148,16 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			if ($label.length) {
 				let value =
 					$label.next().text().trim() ||
-					$label.parent().clone().children().remove().end().text().replace(new RegExp(label, 'i'), '').replace(/^[:\s]+/, '').trim();
+					$label
+						.parent()
+						.clone()
+						.children()
+						.remove()
+						.end()
+						.text()
+						.replace(new RegExp(label, 'i'), '')
+						.replace(/^[:\s]+/, '')
+						.trim();
 
 				if (value && value.length < 120) {
 					meta[key] = value;
@@ -173,7 +176,6 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		return items?.length ? items : undefined;
 	}
 
-	/** Latest episode releases (not full series catalog). */
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
 		const path = p <= 1 ? '/anime-terbaru/' : `/anime-terbaru/page/${p}/`;
@@ -302,9 +304,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 				.replace(/\s+/g, ' ')
 				.trim() || $('.infoanime .desc, .infox .desc').first().text().replace(/\s+/g, ' ').trim();
 
-		// === Metadata (fixed) ===
 		const meta = this.extractMeta($);
-
 		const status = meta['status'] || undefined;
 		const type = meta['type'] || undefined;
 		const studios = this.splitMetaList(meta['studio']);
@@ -354,7 +354,6 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		});
 
-		// Fallback episode links
 		if (!episodes.length) {
 			$('a[href*="episode"]').each((_, el) => {
 				const $link = $(el);
@@ -418,19 +417,24 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		const streams: AnimeStreamSource[] = [];
 		const seen = new Set<string>();
 
-		const pushStream = (label: string, url: string) => {
+		const pushStream = (label: string, url: string, forceMp4 = false) => {
 			const abs = this.absUrl(url);
 			if (!abs || seen.has(abs)) return;
 			seen.add(abs);
+
+			const type: AnimeStreamType = forceMp4 ? 'mp4' : this.detectStreamType(abs);
+
 			streams.push({
 				label: label || 'Server',
 				url: abs,
-				type: this.detectStreamType(abs),
+				type,
 				headers: { Referer: this.baseUrl }
 			});
 		};
 
-		// Player options → admin-ajax player_ajax
+		// ─────────────────────────────────────────────
+		// 1. Player options (embed / HLS) via AJAX
+		// ─────────────────────────────────────────────
 		const options = $('.east_player_option, .player-option, li.east_player_option');
 		const ajaxUrl = this.absUrl('/wp-admin/admin-ajax.php');
 
@@ -476,7 +480,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 						}
 						if (src) pushStream(label, src);
 					} catch {
-						/* skip dead mirror */
+						/* ignore single player failure */
 					}
 				})()
 			);
@@ -484,13 +488,72 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 
 		await Promise.all(tasks);
 
-		// Fallback: iframe already on page
 		if (!streams.length) {
 			$('iframe').each((_, el) => {
 				const src = $(el).attr('src') || $(el).attr('data-src') || '';
 				if (src) pushStream('Default', src);
 			});
 		}
+
+		const downloadSelectors = [
+			'.download-eps',
+			'.download',
+			'.dl-box',
+			'.list-download',
+			'.mirror',
+			'.download-content',
+			'.box-download',
+			'#download',
+			'.downloady',
+			'.rld',
+			'.download-link',
+			'.dlbox'
+		].join(', ');
+
+		$(downloadSelectors)
+			.find('a[href]')
+			.each((_, el) => {
+				const $a = $(el);
+				const href = ($a.attr('href') || '').trim();
+				if (!href || href === '#' || /^javascript:/i.test(href)) return;
+
+				let label =
+					$a.text().replace(/\s+/g, ' ').trim() ||
+					$a.attr('title') ||
+					$a.closest('li, tr, div, p').text().replace(/\s+/g, ' ').trim() ||
+					'Download';
+
+				label = label
+					.replace(/\s+/g, ' ')
+					.replace(/^(download|dl)\s*/i, '')
+					.trim();
+
+				const lower = (label + ' ' + href).toLowerCase();
+				if (
+					!/(360|480|720|1080|mp4|mkv|x265|x264|hevc|download|gdrive|drive|mediafire|zippy|racaty|pixeldrain)/i.test(
+						lower
+					) &&
+					!/\.(mp4|mkv|webm)(\?|$)/i.test(href)
+				) {
+					return;
+				}
+
+				pushStream(`DL ${label || 'MP4'}`, href, true);
+			});
+
+		$('table a[href], .entry-content a[href], .download a[href]').each((_, el) => {
+			const $a = $(el);
+			const href = ($a.attr('href') || '').trim();
+			if (!href || seen.has(this.absUrl(href))) return;
+
+			const text = $a.text().replace(/\s+/g, ' ').trim().toLowerCase();
+			if (
+				/(360p|480p|720p|1080p|mp4|mkv|x265|x264)/i.test(text) ||
+				/\.(mp4|mkv)(\?|$)/i.test(href)
+			) {
+				pushStream(`DL ${$a.text().trim() || 'Download'}`, href, true);
+			}
+		});
 
 		return streams;
 	}

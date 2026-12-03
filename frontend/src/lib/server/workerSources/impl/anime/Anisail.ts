@@ -51,7 +51,6 @@ export class AnisailSource extends BaseAnimeSource {
 	private extractSlug(href: string, episodePath = false): string {
 		const path = this.cleanId(href);
 		const parts = path.split('/').filter(Boolean);
-		// Ambil bagian terakhir yang bukan keyword umum
 		const filtered = parts.filter(
 			(p) => !['anime', 'episode', 'watch', 'rilisan-anime-terbaru'].includes(p.toLowerCase())
 		);
@@ -336,7 +335,6 @@ export class AnisailSource extends BaseAnimeSource {
 			});
 		}
 
-		// Sort terbaru di atas
 		episodes.sort((a, b) => b.number - a.number);
 
 		return {
@@ -378,7 +376,6 @@ export class AnisailSource extends BaseAnimeSource {
 			try {
 				markup = atob(markup);
 			} catch {
-				// The player may already be returned as HTML.
 			}
 			const $response = cheerio.load(markup);
 			const iframe =
@@ -482,7 +479,6 @@ export class AnisailSource extends BaseAnimeSource {
 			if (src) push('Default server', src);
 		}
 
-		// Fallback for non-AJAX player values.
 		if (!streams.length) {
 			$(
 				'select option, .player-option, .server-list a, .mirror a, [data-player], .east_player_option, .mirror-list a'
