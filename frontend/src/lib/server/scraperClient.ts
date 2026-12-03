@@ -5,7 +5,12 @@ import type {
 	AnimeDetails,
 	AnimeStreamSource
 } from '$lib/server/sources/types-anime';
-import { isWorkerSource, getWorkerSource } from '$lib/server/workerSources';
+import {
+	getWorkerAnimeSource,
+	getWorkerSource,
+	isWorkerAnimeSource,
+	isWorkerSource
+} from '$lib/server/workerSources';
 
 function baseUrl(): string {
 	const u =
@@ -59,6 +64,15 @@ export async function remoteLatestAnime(
 	page: number,
 	opts: { type?: string } = {}
 ): Promise<Anime[]> {
+	if (isWorkerAnimeSource(sourceId)) {
+		const source = await getWorkerAnimeSource(sourceId);
+		const anime = await source.getLatestAnime(page, opts);
+		return anime.map((item) => ({
+			...item,
+			sourceId: item.sourceId || sourceId
+		}));
+	}
+
 	const params = new URLSearchParams({
 		page: String(page),
 		type: opts.type || 'all'
@@ -73,6 +87,15 @@ export async function remoteSearchAnime(
 	query: string,
 	opts: { page?: number; type?: string } = {}
 ): Promise<Anime[]> {
+	if (isWorkerAnimeSource(sourceId)) {
+		const source = await getWorkerAnimeSource(sourceId);
+		const anime = await source.searchAnime(query, opts);
+		return anime.map((item) => ({
+			...item,
+			sourceId: item.sourceId || sourceId
+		}));
+	}
+
 	const params = new URLSearchParams({
 		q: query,
 		page: String(opts.page || 1),
@@ -87,6 +110,12 @@ export async function remoteAnimeDetails(
 	sourceId: string,
 	animeId: string
 ): Promise<AnimeDetails> {
+	if (isWorkerAnimeSource(sourceId)) {
+		const source = await getWorkerAnimeSource(sourceId);
+		const details = await source.getAnimeDetails(animeId);
+		return { ...details, sourceId: details.sourceId || sourceId };
+	}
+
 	const id = encodePathId(animeId);
 	return scraperFetch(
 		`/anime/${encodeURIComponent(sourceId)}/series/${id}`
@@ -97,6 +126,11 @@ export async function remoteEpisodeStreams(
 	sourceId: string,
 	episodeId: string
 ): Promise<AnimeStreamSource[]> {
+	if (isWorkerAnimeSource(sourceId)) {
+		const source = await getWorkerAnimeSource(sourceId);
+		return source.getEpisodeStreams(episodeId);
+	}
+
 	const id = encodePathId(episodeId);
 	// Stream URLs are short-lived, so this method intentionally has no cache.
 	return scraperFetch(
@@ -270,4 +304,9 @@ export async function remoteNovelChapter(
 	);
 }
 
-export { isWorkerSource, WORKER_SOURCE_IDS } from '$lib/server/workerSources';
+export {
+	isWorkerAnimeSource,
+	isWorkerSource,
+	WORKER_ANIME_SOURCE_IDS,
+	WORKER_SOURCE_IDS
+} from '$lib/server/workerSources';

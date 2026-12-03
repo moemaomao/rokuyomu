@@ -6,6 +6,7 @@
 		AlertTriangle,
 		BookMarked,
 		BookOpen,
+		Clapperboard,
 		LayoutGrid,
 		Rows3
 	} from 'lucide-svelte';
@@ -27,7 +28,8 @@
 
 	const MAX_PREFERRED = 4;
 
-	type ContentKind = 'comic' | 'novel';
+	type ContentKind = 'comic' | 'novel' | 'anime';
+	const animeSourceIds = $derived(new Set(data.animeSources.map((source) => source.id)));
 
 	let preferred = $state<string[]>([]);
 	let homeLayout = $state<HomeLayout>('merged');
@@ -42,16 +44,19 @@
 	let selectedKind = $state<ContentKind>('comic');
 
 	let filteredSources = $derived(
-		data.sources.filter((s) => {
-			const isNovel = isNovelSource(s.id);
-			return selectedKind === 'novel' ? isNovel : !isNovel;
-		})
+		selectedKind === 'anime'
+			? data.animeSources
+			: data.sources.filter((s) => {
+					const isNovel = isNovelSource(s.id);
+					return selectedKind === 'novel' ? isNovel : !isNovel;
+				})
 	);
 
 	let grouped = $derived(groupSourcesByLang(filteredSources));
 
 	let preferredInKind = $derived(
 		preferred.filter((id) => {
+			if (selectedKind === 'anime') return animeSourceIds.has(id);
 			const isNovel = isNovelSource(id);
 			return selectedKind === 'novel' ? isNovel : !isNovel;
 		})
@@ -136,7 +141,7 @@
 		saved = true;
 		setTimeout(() => {
 			const params = new URLSearchParams();
-			if (selectedKind === 'novel') params.set('kind', 'novel');
+			if (selectedKind !== 'comic') params.set('kind', selectedKind);
 			window.location.href = params.toString() ? `/?${params}` : '/';
 		}, 300);
 	}
@@ -155,6 +160,7 @@
 
 	function selectNone() {
 		preferred = preferred.filter((id) => {
+			if (selectedKind === 'anime') return !animeSourceIds.has(id);
 			const isNovel = isNovelSource(id);
 			return selectedKind === 'novel' ? !isNovel : isNovel;
 		});
@@ -231,9 +237,9 @@
 		</p>
 	</div>
 
-	<!-- Switch Comic | Novel -->
+	<!-- Switch Comic | Novel | Anime -->
 	<div
-		class="mb-5 flex w-full max-w-xs overflow-hidden rounded-xl border p-1
+		class="mb-5 flex w-full max-w-md overflow-hidden rounded-xl border p-1
 			{isDarkMode ? 'border-zinc-700 bg-zinc-900' : 'border-zinc-200 bg-zinc-100'}"
 	>
 		<button
@@ -261,6 +267,19 @@
 		>
 			<BookOpen class="h-4 w-4" />
 			Novel
+		</button>
+		<button
+			type="button"
+			onclick={() => setKind('anime')}
+			class="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition
+				{selectedKind === 'anime'
+					? 'bg-sky-600 text-white shadow'
+					: isDarkMode
+						? 'text-zinc-400 hover:text-zinc-200'
+						: 'text-zinc-500 hover:text-zinc-800'}"
+		>
+			<Clapperboard class="h-4 w-4" />
+			Anime
 		</button>
 	</div>
 
@@ -300,7 +319,9 @@
 			<p class="py-10 text-center text-sm {isDarkMode ? 'text-zinc-500' : 'text-zinc-400'}">
 				{selectedKind === 'novel'
 					? 'Belum ada source novel terdaftar. Tambahkan di novelSources.ts + sources registry.'
-					: 'Tidak ada source comic.'}
+					: selectedKind === 'anime'
+						? data.animeSourcesError || 'Belum ada source anime terdaftar.'
+						: 'Tidak ada source comic.'}
 			</p>
 		{:else}
 			{#each Object.entries(grouped) as [langKey, items]}

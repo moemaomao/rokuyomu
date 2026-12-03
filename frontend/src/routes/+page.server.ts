@@ -57,6 +57,38 @@ function parseSectionPages(raw: string | null): Record<string, number> {
 	return out;
 }
 
+async function fetchAnimeSourceList(
+	id: string,
+	page: number,
+	query: string,
+	type: string,
+	limit: number,
+	kv?: KVNamespace | null
+): Promise<Manga[]> {
+	const q = query.trim();
+	const cacheKey = `browse:anime:${id}:p${page}:q${q}:t${type}:lim${limit}`;
+	return getCached(
+		cacheKey,
+		async () => {
+			const anime = q
+				? await remoteSearchAnime(id, q, { page, type })
+				: await remoteLatestAnime(id, page, { type });
+			return anime.slice(0, limit).map((item) => ({
+				id: item.id,
+				title: item.title,
+				cover: item.cover,
+				sourceId: item.sourceId || id,
+				type: item.type,
+				status: item.status,
+				latestChapter: item.latestEpisode,
+				updatedAt: item.updatedAt
+			}));
+		},
+		LIST_CACHE_TTL,
+		kv
+	);
+}
+
 export const load: PageServerLoad = async ({ url, request, setHeaders, depends, locals }) => {
 	const isAnime = (url.searchParams.get('kind') || '').toLowerCase() === 'anime';
 	let sourceParam = url.searchParams.get('source');
@@ -87,11 +119,12 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	}> = [];
 
 	// ── Multi mode ───────────────────────────────────────────────────────────
-	if (!sourceParam && !isAnime) {
+	if (!sourceParam) {
 		const cookie = request.headers.get('cookie');
 		preferredSources = parsePreferredFromCookie(cookie);
 		homeLayout = parseHomeLayoutFromCookie(cookie);
-		const validIds = new Set(sources.map((s) => s.id));
+		const sourceCatalog = isAnime ? animeSources : sources;
+		const validIds = new Set(sourceCatalog.map((s) => s.id));
 		preferredSources = preferredSources
 			.filter((id) => validIds.has(id))
 			.slice(0, MAX_PREFERRED);
@@ -106,7 +139,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 			const pageKey = preferredSources
 				.map((id) => `${id}:${sectionPages[id] || 1}`)
 				.join(',');
-			const cacheKey = `browse:sectioned:${pageKey}:q${query}:l${lang}:t${type}:lim${MAX_MANGAS}`;
+			const cacheKey = `browse:${isAnime ? 'anime-sectioned' : 'sectioned'}:${pageKey}:q${query}:l${lang}:t${type}:lim${MAX_MANGAS}`;
 
 			const sectionLists = await getCached(
 				cacheKey,
@@ -119,7 +152,9 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 						const batchResults = await Promise.all(
 							batch.map((id) => {
 								const p = sectionPages[id] || 1;
-								return fetchSourceList(id, p, query, lang, type, locals.kv, MAX_MANGAS);
+								return isAnime
+									? fetchAnimeSourceList(id, p, query, type, MAX_MANGAS, locals.kv)
+									: fetchSourceList(id, p, query, lang, type, locals.kv, MAX_MANGAS);
 							})
 						);
 						lists.push(...batchResults);
@@ -130,7 +165,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 				locals.kv
 			);
 
-			const nameById = new Map(sources.map((s) => [s.id, s.name]));
+			const nameById = new Map(sourceCatalog.map((s) => [s.id, s.name]));
 			sections = preferredSources.map((id, idx) => {
 				const list = sectionLists[idx] || [];
 				const seen = new Set<string>();
@@ -160,7 +195,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 			const perSourceLimit = Math.ceil(MAX_MANGAS / preferredSources.length);
 
 			const sortedSources = [...preferredSources].sort().join(',');
-			const cacheKey = `browse:multi:${sortedSources}:p${pageNum}:q${query}:l${lang}:t${type}:ps${perSourceLimit}`;
+			const cacheKey = `browse:${isAnime ? 'anime-multi' : 'multi'}:${sortedSources}:p${pageNum}:q${query}:l${lang}:t${type}:ps${perSourceLimit}`;
 
 			mangas = await getCached(
 				cacheKey,
@@ -172,7 +207,24 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 						const batch = preferredSources.slice(i, i + conc);
 						const batchResults = await Promise.all(
 							batch.map((id) =>
-								fetchSourceList(id, pageNum, query, lang, type, locals.kv, perSourceLimit)
+								isAnime
+									? fetchAnimeSourceList(
+											id,
+											pageNum,
+											query,
+											type,
+											perSourceLimit,
+											locals.kv
+										)
+									: fetchSourceList(
+											id,
+											pageNum,
+											query,
+											lang,
+											type,
+											locals.kv,
+											perSourceLimit
+										)
 							)
 						);
 						lists.push(...batchResults);

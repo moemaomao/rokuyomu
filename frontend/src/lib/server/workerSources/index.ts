@@ -14,6 +14,7 @@
  */
 
 import type { IMangaSource } from './types-manga';
+import type { IAnimeSource } from './types-anime';
 
 export const WORKER_SOURCE_IDS = new Set([
 	'ainzscans',
@@ -83,6 +84,8 @@ export const WORKER_SOURCE_IDS = new Set([
 	'yumeneijiworks',
 	'zkytl'
 ]);
+
+export const WORKER_ANIME_SOURCE_IDS = new Set(['anisail', 'samehadaku']);
 
 const instanceCache = new Map<string, IMangaSource>();
 
@@ -155,8 +158,20 @@ const loaders: Record<string, () => Promise<IMangaSource>> = {
 	zkytl: async () => new (await import('./impl/ZkyTL')).ZkyTLSource(),
 };
 
+const animeInstanceCache = new Map<string, IAnimeSource>();
+
+const animeLoaders: Record<string, () => Promise<IAnimeSource>> = {
+	anisail: async () => new (await import('./impl/anime/Anisail')).AnisailSource(),
+	samehadaku: async () =>
+		new (await import('./impl/anime/Samehadaku')).SamehadakuSource()
+};
+
 export function isWorkerSource(sourceId: string): boolean {
 	return WORKER_SOURCE_IDS.has(sourceId);
+}
+
+export function isWorkerAnimeSource(sourceId: string): boolean {
+	return WORKER_ANIME_SOURCE_IDS.has(sourceId);
 }
 
 export async function getWorkerSource(sourceId: string): Promise<IMangaSource> {
@@ -172,4 +187,18 @@ export async function getWorkerSource(sourceId: string): Promise<IMangaSource> {
 	const src = await loader();
 	instanceCache.set(sourceId, src);
 	return src;
+}
+
+export async function getWorkerAnimeSource(sourceId: string): Promise<IAnimeSource> {
+	const cached = animeInstanceCache.get(sourceId);
+	if (cached) return cached;
+
+	const loader = animeLoaders[sourceId];
+	if (!loader) {
+		throw new Error(`Worker anime source "${sourceId}" not registered`);
+	}
+
+	const source = await loader();
+	animeInstanceCache.set(sourceId, source);
+	return source;
 }

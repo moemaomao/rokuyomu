@@ -787,13 +787,16 @@
 	}
 
 	function sourceName(id: string) {
-		return sources.find((s) => s.id === id)?.name || id;
+		const sourceCatalog = isAnimeBrowse ? animeSources : sources;
+		return sourceCatalog.find((s) => s.id === id)?.name || id;
 	}
 
 	let siteUrl = $derived($page.url.origin);
 	let pageTitle = $derived(
 		isMulti
-			? 'RokuYomu - Manga Source Base'
+			? isAnimeBrowse
+				? 'RokuYomu - Anime Sources'
+				: 'RokuYomu - Manga Source Base'
 			: currentSource
 				? `${sourceName(currentSource)} — RokuYomu`
 				: 'RokuYomu — Baca Manga, Manhwa & Manhua'
@@ -801,6 +804,8 @@
 	let pageDesc = $derived(
 		searchQuery
 			? `Hasil pencarian "${searchQuery}" di RokuYomu`
+			: isAnimeBrowse
+				? 'Jelajahi anime terbaru dari berbagai sumber di RokuYomu.'
 			: 'Baca manga, manhwa, dan manhua gratis dari banyak sumber di RokuYomu.'
 	);
 	let pageImage = $derived(`${siteUrl}/rokuyomu.png`);
@@ -1055,7 +1060,7 @@
 				<div class="flex flex-col items-center gap-3">
 					<Loader2 class="h-10 w-10 animate-spin text-red-500" />
 					<span class="text-sm font-medium {isDarkMode ? 'text-zinc-400' : 'text-zinc-600'}">
-						Loading manga...
+						{isAnimeBrowse ? 'Loading anime...' : 'Loading manga...'}
 					</span>
 				</div>
 			</div>
@@ -1119,9 +1124,9 @@
 						>
 							{#each section.mangas as manga, i (`${manga.sourceId ?? 'x'}:${manga.id}:${i}`)}
 								<a
-									href="/series/{manga.sourceId}{manga.id}{selectedLang !== 'all'
-										? `?lang=${selectedLang}`
-										: ''}"
+									href={isAnimeBrowse
+										? `/anime/series/${manga.sourceId}${manga.id}`
+										: `/series/${manga.sourceId}${manga.id}${selectedLang !== 'all' ? `?lang=${selectedLang}` : ''}`}
 									class="group block"
 								>
 									<div
@@ -1359,10 +1364,8 @@
 					{#each mangas as manga, i (`${manga.sourceId ?? 'x'}:${manga.id}:${i}`)}
 						<a
 							href={isAnimeBrowse
-								? undefined
+								? `/anime/series/${manga.sourceId}${manga.id}`
 								: `/series/${manga.sourceId}${manga.id}${selectedLang !== 'all' ? `?lang=${selectedLang}` : ''}`}
-							aria-disabled={isAnimeBrowse}
-							title={isAnimeBrowse ? 'Anime details and playback are not available yet.' : undefined}
 							class="group block"
 						>
 							<div
