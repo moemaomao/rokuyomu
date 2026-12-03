@@ -55,3 +55,12 @@ export {
 	hasNovelSource,
 	NOVEL_SOURCE_IDS
 } from './novel';
+
+// Anime stays separate from getSourceList() to preserve the manga/novel contract.
+export {
+	ANIME_SOURCE_IDS,
+	getAnimeSource,
+	getAllAnimeSources,
+	getAnimeSourceList,
+	hasAnimeSource
+} from './anime';

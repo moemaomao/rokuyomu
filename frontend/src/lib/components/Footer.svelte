@@ -34,5 +34,8 @@
 		Privacy Policy
 	</a>
 </p>
+		<p class="pt-1 text-[11px] font-semibold tracking-wide text-[var(--accent)]">
+			Build V1.0.1
+		</p>
 	</div>
 </footer>

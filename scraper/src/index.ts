@@ -1,7 +1,12 @@
 import express from 'express';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import { getSource, getSourceList } from './sources/index.js';
+import {
+	getAnimeSource,
+	getAnimeSourceList,
+	hasAnimeSource
+} from './sources/anime/index.js';
 import { isByparrEnabled } from './lib/byparr';
 import { cfJarStats } from './lib/cfCookieJar';
 
@@ -34,6 +39,84 @@ app.get('/sources', (_req, res) => {
     res.json(getSourceList());
   } catch (e: any) {
     res.status(500).json({ error: e?.message || 'failed' });
+  }
+});
+
+app.get('/anime/sources', (_req, res) => {
+  try {
+    res.json(getAnimeSourceList());
+  } catch (e: any) {
+    res.status(500).json({ error: e?.message || 'failed' });
+  }
+});
+
+function requireAnimeSource(req: Request, res: Response, next: NextFunction) {
+  const { sourceId } = req.params;
+  if (!hasAnimeSource(sourceId)) {
+    return res.status(404).json({ error: `Unknown anime source "${sourceId}"` });
+  }
+  next();
+}
+
+function animeIdFromWildcard(req: Request): string {
+  const raw = String((req.params as any)[0] || '').replace(/^\/+|\/+$/g, '');
+  return raw ? `/${raw}` : '';
+}
+
+function sendAnimeRouteError(route: string, sourceId: string, res: Response, error: unknown) {
+  console.error(`[anime:${route}]`, sourceId, error);
+  const message = error instanceof Error ? error.message : 'scraping failed';
+  const status = message.startsWith('Not implemented:') ? 501 : 500;
+  return res.status(status).json({ error: message });
+}
+
+app.get('/anime/:sourceId/latest', requireAnimeSource, async (req, res) => {
+  try {
+    const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+    const type = String(req.query.type || 'all');
+    const data = await getAnimeSource(req.params.sourceId).getLatestAnime(page, { type });
+    res.json(Array.isArray(data) ? data : []);
+  } catch (error) {
+    sendAnimeRouteError('latest', req.params.sourceId, res, error);
+  }
+});
+
+app.get('/anime/:sourceId/search', requireAnimeSource, async (req, res) => {
+  const query = String(req.query.q || '').trim();
+  if (!query) return res.status(400).json({ error: 'query is required' });
+
+  try {
+    const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+    const type = String(req.query.type || 'all');
+    const data = await getAnimeSource(req.params.sourceId).searchAnime(query, { page, type });
+    res.json(Array.isArray(data) ? data : []);
+  } catch (error) {
+    sendAnimeRouteError('search', req.params.sourceId, res, error);
+  }
+});
+
+app.get('/anime/:sourceId/series/*', requireAnimeSource, async (req, res) => {
+  const animeId = animeIdFromWildcard(req);
+  if (!animeId) return res.status(400).json({ error: 'Invalid animeId' });
+
+  try {
+    const data = await getAnimeSource(req.params.sourceId).getAnimeDetails(animeId);
+    res.json(data);
+  } catch (error) {
+    sendAnimeRouteError('series', req.params.sourceId, res, error);
+  }
+});
+
+app.get('/anime/:sourceId/episode/*', requireAnimeSource, async (req, res) => {
+  const episodeId = animeIdFromWildcard(req);
+  if (!episodeId) return res.status(400).json({ error: 'Invalid episodeId' });
+
+  try {
+    // Stream URLs expire quickly; keep this endpoint uncached.
+    const data = await getAnimeSource(req.params.sourceId).getEpisodeStreams(episodeId);
+    res.json(Array.isArray(data) ? data : []);
+  } catch (error) {
+    sendAnimeRouteError('episode', req.params.sourceId, res, error);
   }
 });
 

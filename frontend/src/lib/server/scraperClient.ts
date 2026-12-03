@@ -1,5 +1,10 @@
 import { env } from '$env/dynamic/private';
 import type { Manga, MangaDetails } from '$lib/server/sources/types';
+import type {
+	Anime,
+	AnimeDetails,
+	AnimeStreamSource
+} from '$lib/server/sources/types-anime';
 import { isWorkerSource, getWorkerSource } from '$lib/server/workerSources';
 
 function baseUrl(): string {
@@ -31,10 +36,72 @@ async function scraperFetch<T>(path: string): Promise<T> {
 	return (await res.json()) as T;
 }
 
+function encodePathId(id: string): string {
+	return id
+		.split('/')
+		.filter(Boolean)
+		.map(encodeURIComponent)
+		.join('/');
+}
+
 // ── Public API ──────────────────────────────────────────────────────────────
 
 export async function remoteSourceList(): Promise<Array<{ id: string; name: string }>> {
 	return scraperFetch('/sources');
+}
+
+export async function remoteAnimeSourceList(): Promise<Array<{ id: string; name: string }>> {
+	return scraperFetch('/anime/sources');
+}
+
+export async function remoteLatestAnime(
+	sourceId: string,
+	page: number,
+	opts: { type?: string } = {}
+): Promise<Anime[]> {
+	const params = new URLSearchParams({
+		page: String(page),
+		type: opts.type || 'all'
+	});
+	return scraperFetch(
+		`/anime/${encodeURIComponent(sourceId)}/latest?${params.toString()}`
+	);
+}
+
+export async function remoteSearchAnime(
+	sourceId: string,
+	query: string,
+	opts: { page?: number; type?: string } = {}
+): Promise<Anime[]> {
+	const params = new URLSearchParams({
+		q: query,
+		page: String(opts.page || 1),
+		type: opts.type || 'all'
+	});
+	return scraperFetch(
+		`/anime/${encodeURIComponent(sourceId)}/search?${params.toString()}`
+	);
+}
+
+export async function remoteAnimeDetails(
+	sourceId: string,
+	animeId: string
+): Promise<AnimeDetails> {
+	const id = encodePathId(animeId);
+	return scraperFetch(
+		`/anime/${encodeURIComponent(sourceId)}/series/${id}`
+	);
+}
+
+export async function remoteEpisodeStreams(
+	sourceId: string,
+	episodeId: string
+): Promise<AnimeStreamSource[]> {
+	const id = encodePathId(episodeId);
+	// Stream URLs are short-lived, so this method intentionally has no cache.
+	return scraperFetch(
+		`/anime/${encodeURIComponent(sourceId)}/episode/${id}`
+	);
 }
 
 export async function remoteLatest(

@@ -1,0 +1,30 @@
+import type { IAnimeSource } from '../types-anime';
+import { PilotAnimeSource } from '../impl/anime/PilotAnime';
+
+const animeSources: Record<string, IAnimeSource> = {
+	pilotanime: new PilotAnimeSource()
+};
+
+export const ANIME_SOURCE_IDS = new Set(Object.keys(animeSources));
+
+export function getAnimeSource(sourceId: string): IAnimeSource {
+	const source = animeSources[sourceId.toLowerCase()];
+	if (!source) {
+		throw new Error(
+			`Anime source "${sourceId}" not found. Available: ${Object.keys(animeSources).join(', ')}`
+		);
+	}
+	return source;
+}
+
+export function hasAnimeSource(sourceId: string): boolean {
+	return ANIME_SOURCE_IDS.has(sourceId.toLowerCase());
+}
+
+export function getAllAnimeSources(): IAnimeSource[] {
+	return Object.values(animeSources);
+}
+
+export function getAnimeSourceList(): Array<{ id: string; name: string }> {
+	return getAllAnimeSources().map(({ id, name }) => ({ id, name }));
+}

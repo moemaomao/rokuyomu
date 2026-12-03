@@ -459,6 +459,8 @@
 	let showChapterList = $state(false);
 	let chapterListContainer = $state<HTMLDivElement | null>(null);
 	let chapterListElement = $state<HTMLDivElement | null>(null);
+	let showPageList = $state(false);
+	let pageListContainer = $state<HTMLDivElement | null>(null);
 	let dataSaver = $state(false);
 	let autoDownloadOnRead = $state(getPreferences().autoDownloadOnRead);
 	let imageQuality = $state(600);
@@ -492,6 +494,14 @@
 			!chapterListContainer.contains(e.target)
 		) {
 			showChapterList = false;
+		}
+		if (
+			showPageList &&
+			pageListContainer &&
+			e.target instanceof Node &&
+			!pageListContainer.contains(e.target)
+		) {
+			showPageList = false;
 		}
 	}
 
@@ -733,6 +743,7 @@
 	function handleKeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape') {
 			showChapterList = false;
+			showPageList = false;
 			showReaderSettings = false;
 		}
 		if (currentMode !== 'webtoon') {
@@ -1701,18 +1712,59 @@
 		</div>
 
 		{#if pages.length > 0}
-			<select
-				class="reader-page-select h-10 w-[82px] shrink-0 cursor-pointer rounded-[15px] border px-2 text-center text-[0.72em] tabular-nums outline-none sm:w-[88px] sm:text-xs
-					{isDarkMode ? 'reader-nav-btn reader-nav-btn-dark' : 'reader-nav-btn reader-nav-btn-light'}"
-				value={Math.min(currentPageIndex, pages.length - 1)}
-				aria-label="Jump to page"
-				title="Jump to page"
-				onchange={(event) => goToPage(Number(event.currentTarget.value))}
-			>
-				{#each pages as _, index}
-					<option value={index}>{index + 1}/{pages.length}</option>
-				{/each}
-			</select>
+			<div class="relative shrink-0" bind:this={pageListContainer}>
+				<button
+					type="button"
+					class="flex h-10 min-w-[82px] items-center justify-center gap-1.5 rounded-[15px] border px-2 text-xs font-semibold tabular-nums shadow-lg backdrop-blur-md transition
+						{isDarkMode
+						? 'reader-nav-btn reader-nav-btn-dark'
+						: 'reader-nav-btn reader-nav-btn-light'}"
+					aria-label="Jump to page"
+					aria-haspopup="listbox"
+					aria-expanded={showPageList}
+					aria-controls="manga-page-list"
+					title="Jump to page"
+					onclick={() => (showPageList = !showPageList)}
+				>
+					<span>{Math.min(currentPageIndex, pages.length - 1) + 1}/{pages.length}</span>
+					<ChevronDown class="h-3.5 w-3.5 opacity-70 transition {showPageList ? 'rotate-180' : ''}" />
+				</button>
+				{#if showPageList}
+					<div
+						id="manga-page-list"
+						class="absolute bottom-[calc(100%+0.65rem)] left-1/2 z-[130] w-40 -translate-x-1/2 overflow-hidden rounded-2xl border p-1.5 shadow-2xl backdrop-blur-xl
+							{isDarkMode
+							? 'border-white/10 bg-zinc-900/95 text-zinc-100'
+							: 'border-zinc-200 bg-white/95 text-zinc-800'}"
+					>
+						<div class="px-2.5 py-2 text-[10px] font-bold uppercase tracking-[0.16em] opacity-50">
+							Pages
+						</div>
+						<div role="listbox" aria-label="Pages" class="max-h-64 overflow-y-auto">
+							{#each pages as _, index}
+								<button
+									type="button"
+									role="option"
+									aria-selected={currentPageIndex === index}
+									class="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs transition
+										{currentPageIndex === index
+										? 'bg-violet-500/20 font-semibold text-violet-500'
+										: isDarkMode
+											? 'text-zinc-300 hover:bg-white/10'
+											: 'text-zinc-700 hover:bg-zinc-100'}"
+									onclick={() => {
+										goToPage(index);
+										showPageList = false;
+									}}
+								>
+									<span>Page {index + 1}</span>
+									<span class="tabular-nums opacity-60">{index + 1}/{pages.length}</span>
+								</button>
+							{/each}
+						</div>
+					</div>
+				{/if}
+			</div>
 		{/if}
 
 		<button
@@ -1796,14 +1848,6 @@
 	}
 	.reader-gear {
 		color: var(--accent, #a855f7) !important;
-	}
-	.reader-page-select {
-		background-color: color-mix(in srgb, var(--accent, #9333ea) 85%, transparent) !important;
-		color: #fff !important;
-	}
-	.reader-page-select option {
-		background: #18181b;
-		color: #fff;
 	}
 	.reader-chapter-active {
 		background-color: color-mix(in srgb, var(--accent, #a855f7) 25%, transparent) !important;
