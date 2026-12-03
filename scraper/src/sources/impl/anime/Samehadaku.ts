@@ -13,17 +13,17 @@
  */
 
 import * as cheerio from 'cheerio';
-import type { Element } from 'domhandler';
 import { BaseAnimeSource } from '../../BaseAnimeSource';
 import type {
 	Anime,
 	AnimeDetails,
 	AnimeEpisode,
 	AnimeStreamSource,
-	AnimeStreamType
+	AnimeStreamType,
+	IAnimeSource
 } from '../../types-anime';
 
-export class SamehadakuSource extends BaseAnimeSource {
+export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 	id = 'samehadaku';
 	name = 'Samehadaku';
 	baseUrl = 'https://v2.samehadaku.how';
@@ -52,24 +52,17 @@ export class SamehadakuSource extends BaseAnimeSource {
 		const id = this.cleanId(animeId);
 		const m = id.match(/\/anime\/([^/]+)/i);
 		if (m?.[1]) return decodeURIComponent(m[1]);
-		return id.replace(/^\//, '');
+		return id.replace(/^\//, '').replace(/-episode-\d+(?:\.\d+)?(?:-sub-indo)?$/i, '');
 	}
 
-	private imgSrc($el: cheerio.Cheerio<Element>): string {
-		return (
-			$el.attr('data-src') ||
-			$el.attr('data-lazy-src') ||
-			$el.attr('src') ||
-			''
-		).trim();
+	private imgSrc($el: cheerio.Cheerio<any>): string {
+		return ($el.attr('data-src') || $el.attr('data-lazy-src') || $el.attr('src') || '').trim();
 	}
 
 	private parseEpisodeNumber(text: string, path = ''): number {
 		const fromPath = String(path).match(/episode[_-]?(\d+(?:\.\d+)?)/i);
 		if (fromPath) return parseFloat(fromPath[1]);
-		const fromText = String(text).match(
-			/(?:episode|ep)\s*[#:]?\s*(\d+(?:\.\d+)?)/i
-		);
+		const fromText = String(text).match(/(?:episode|ep)\s*[#:]?\s*(\d+(?:\.\d+)?)/i);
 		if (fromText) return parseFloat(fromText[1]);
 		const bare = String(text).match(/\b(\d+(?:\.\d+)?)\b/);
 		return bare ? parseFloat(bare[1]) : 0;
@@ -84,10 +77,7 @@ export class SamehadakuSource extends BaseAnimeSource {
 
 	private extractIframeSrc(html: string): string | null {
 		const $ = cheerio.load(html);
-		const iframe =
-			$('iframe').first().attr('src') ||
-			$('iframe').first().attr('data-src') ||
-			'';
+		const iframe = $('iframe').first().attr('src') || $('iframe').first().attr('data-src') || '';
 		if (iframe) return this.absUrl(iframe);
 
 		const m =
@@ -96,15 +86,82 @@ export class SamehadakuSource extends BaseAnimeSource {
 		return m?.[1] ? this.absUrl(m[1]) : null;
 	}
 
-	private speField($: cheerio.CheerioAPI, label: string): string {
-		let value = '';
+	/**
+	 * Extract metadata dari berbagai struktur HTML Samehadaku (lama & baru)
+	 */
+	private extractMeta($: cheerio.CheerioAPI): Record<string, string> {
+		const meta: Record<string, string> = {};
+
+		// 1. Struktur lama (.spe span)
 		$('.spe span, .infoanime .spe span, .infox .spe span').each((_, el) => {
 			const t = $(el).text().replace(/\s+/g, ' ').trim();
-			const re = new RegExp(`^${label}\\s*:?\\s*(.*)$`, 'i');
-			const m = t.match(re);
-			if (m) value = (m[1] || '').trim();
+			const m = t.match(/^([^:]+)\s*:?\s*(.+)$/i);
+			if (m) {
+				const key = m[1].trim().toLowerCase();
+				meta[key] = m[2].trim();
+			}
 		});
-		return value;
+
+		// 2. Struktur baru (key-value di detail section)
+		const knownLabels = [
+			'Japanese',
+			'English',
+			'Synonyms',
+			'Status',
+			'Type',
+			'Source',
+			'Duration',
+			'Total Episode',
+			'Season',
+			'Studio',
+			'Producers',
+			'Released',
+			'Score'
+		];
+
+		// Cari di area detail
+		const $detail = $('.infoanime, .detail, .anime-info, .data, .spe, .infox, article');
+
+		$detail.find('span, div, p, li, td, th').each((_, el) => {
+			const $el = $(el);
+			const text = $el.text().replace(/\s+/g, ' ').trim();
+			if (!text || text.length > 150) return;
+
+			for (const label of knownLabels) {
+				const re = new RegExp(`^${label}\\s*:?\\s*(.+)$`, 'i');
+				const m = text.match(re);
+				if (m && m[1]) {
+					const key = label.toLowerCase();
+					if (!meta[key]) meta[key] = m[1].trim();
+				}
+			}
+		});
+
+		// 3. Fallback: cari label lalu ambil sibling / next text
+		for (const label of knownLabels) {
+			const key = label.toLowerCase();
+			if (meta[key]) continue;
+
+			const $label = $detail
+				.find('*')
+				.filter((_, el) => {
+					const t = $(el).text().replace(/\s+/g, ' ').trim();
+					return t.toLowerCase() === label.toLowerCase() && $(el).children().length === 0;
+				})
+				.first();
+
+			if ($label.length) {
+				let value =
+					$label.next().text().trim() ||
+					$label.parent().clone().children().remove().end().text().replace(new RegExp(label, 'i'), '').replace(/^[:\s]+/, '').trim();
+
+				if (value && value.length < 120) {
+					meta[key] = value;
+				}
+			}
+		}
+
+		return meta;
 	}
 
 	/** Latest episode releases (not full series catalog). */
@@ -126,8 +183,6 @@ export class SamehadakuSource extends BaseAnimeSource {
 			if (!href) return;
 
 			const episodePath = this.cleanId(href);
-			// Prefer series id when we can infer from episode URL later; for latest list
-			// keep episode path as id so getEpisodeStreams works directly from browse.
 			const id = episodePath;
 			if (!id || seen.has(id)) return;
 			seen.add(id);
@@ -137,9 +192,7 @@ export class SamehadakuSource extends BaseAnimeSource {
 				.replace(/\s+/g, ' ')
 				.replace(/\s*Episode\s*\d+.*$/i, '')
 				.trim();
-			const cover = this.absUrl(
-				this.imgSrc($li.find('.thumb img, img').first())
-			);
+			const cover = this.absUrl(this.imgSrc($li.find('.thumb img, img').first()));
 			const epText =
 				$li.find('span author, .dtla author').first().text().trim() ||
 				$li.find('.dtla span').first().text().trim();
@@ -157,14 +210,10 @@ export class SamehadakuSource extends BaseAnimeSource {
 		return out;
 	}
 
-	async searchAnime(
-		query: string,
-		opts?: { page?: number; type?: string }
-	): Promise<Anime[]> {
+	async searchAnime(query: string, opts?: { page?: number; type?: string }): Promise<Anime[]> {
 		const q = String(query || '').trim();
 		if (!q) return [];
 		const page = Math.max(1, Number(opts?.page) || 1);
-		// Samehadaku search is typically single-page for ?s=; page param reserved
 		const path =
 			page <= 1
 				? `/?s=${encodeURIComponent(q)}&post_type=anime`
@@ -177,8 +226,7 @@ export class SamehadakuSource extends BaseAnimeSource {
 
 		$('article.animpost, .animepost, article').each((_, el) => {
 			const $el = $(el);
-			const $a =
-				$el.find('.animposx > a, .animposx a, a[href*="/anime/"]').first();
+			const $a = $el.find('.animposx > a, .animposx a, a[href*="/anime/"]').first();
 			const href = $a.attr('href') || '';
 			if (!href || !/\/anime\//i.test(href)) return;
 
@@ -191,14 +239,15 @@ export class SamehadakuSource extends BaseAnimeSource {
 				$a.attr('title') ||
 				$el.find('h2').first().text().trim();
 			const cover = this.absUrl(
-				this.imgSrc($a.find('img').first().length ? $a.find('img').first() : $el.find('img').first())
+				this.imgSrc(
+					$a.find('img').first().length ? $a.find('img').first() : $el.find('img').first()
+				)
 			);
 			const type =
 				$a.find('.type, div.type').first().text().trim() ||
 				$el.find('.type').first().text().trim() ||
 				undefined;
-			const status =
-				$el.find('.data .type, .status').first().text().trim() || undefined;
+			const status = $el.find('.data .type, .status').first().text().trim() || undefined;
 
 			if (!title) return;
 			out.push({
@@ -228,64 +277,63 @@ export class SamehadakuSource extends BaseAnimeSource {
 				.trim() || slug;
 
 		const cover = this.absUrl(
-			this.imgSrc(
-				$('.infoanime img, .thumb img, .poster img, article img').first()
-			)
+			this.imgSrc($('.infoanime img, .thumb img, .poster img, article img').first())
 		);
 
 		const description =
-			$('.infoanime .infox .desc .entry-content-single, .desc .entry-content-single, .entry-content p')
+			$(
+				'.infoanime .infox .desc .entry-content-single, .desc .entry-content-single, .entry-content p, .infox .desc'
+			)
 				.first()
 				.text()
 				.replace(/\s+/g, ' ')
-				.trim() ||
-			$('.infoanime .desc, .infox .desc')
-				.first()
-				.text()
-				.replace(/\s+/g, ' ')
-				.trim();
+				.trim() || $('.infoanime .desc, .infox .desc').first().text().replace(/\s+/g, ' ').trim();
 
-		const status = this.speField($, 'Status') || undefined;
-		const type = this.speField($, 'Type') || undefined;
-		const studio = this.speField($, 'Studio') || undefined;
-		const yearRaw = this.speField($, 'Released') || this.speField($, 'Season');
+		// === Metadata (fixed) ===
+		const meta = this.extractMeta($);
+
+		const status = meta['status'] || undefined;
+		const type = meta['type'] || undefined;
+		const studio = meta['studio'] || undefined;
+		const yearRaw = meta['released'] || meta['season'] || '';
 		const yearMatch = yearRaw.match(/(20\d{2}|19\d{2})/);
 		const year = yearMatch ? parseInt(yearMatch[1], 10) : undefined;
 
+		// Genres
 		const genres: string[] = [];
-		$('.genre-info a, .genres a, .genxed a, a[href*="/genre/"]').each((_, el) => {
-			const g = $(el).text().trim();
-			if (g && !genres.includes(g)) genres.push(g);
-		});
-
-		const episodes: AnimeEpisode[] = [];
-		const seenEp = new Set<string>();
-
-		$('.lstepsiode.listeps ul li, .listeps ul li, ul.lcp_catlist li').each(
+		$('.genre-info a, .genres a, .genxed a, a[href*="/genre/"], .infoanime a[href*="genre"], a[rel="tag"]').each(
 			(_, el) => {
-				const $li = $(el);
-				const $a =
-					$li.find('.epsleft .lchx a, .lchx a, a[href*="episode"]').first();
-				const href = $a.attr('href') || '';
-				if (!href) return;
-				const id = this.cleanId(href);
-				if (seenEp.has(id)) return;
-				seenEp.add(id);
-
-				const epTitle = $a.text().trim() || `Episode ${id}`;
-				const number = this.parseEpisodeNumber(epTitle, id);
-				const date = $li.find('.date, .epsleft .date').first().text().trim();
-
-				episodes.push({
-					id,
-					title: epTitle,
-					number: number || episodes.length + 1,
-					date: date || undefined
-				});
+				const g = $(el).text().trim();
+				if (g && g.length < 30 && !genres.includes(g)) genres.push(g);
 			}
 		);
 
-		// Fallback: any episode links on page
+		// Episodes
+		const episodes: AnimeEpisode[] = [];
+		const seenEp = new Set<string>();
+
+		$('.lstepsiode.listeps ul li, .listeps ul li, ul.lcp_catlist li, .eps ul li').each((_, el) => {
+			const $li = $(el);
+			const $a = $li.find('.epsleft .lchx a, .lchx a, a[href*="episode"]').first();
+			const href = $a.attr('href') || '';
+			if (!href) return;
+			const id = this.cleanId(href);
+			if (seenEp.has(id)) return;
+			seenEp.add(id);
+
+			const epTitle = $a.text().trim() || `Episode ${id}`;
+			const number = this.parseEpisodeNumber(epTitle, id);
+			const date = $li.find('.date, .epsleft .date').first().text().trim();
+
+			episodes.push({
+				id,
+				title: epTitle,
+				number: number || episodes.length + 1,
+				date: date || undefined
+			});
+		});
+
+		// Fallback episode links
 		if (!episodes.length) {
 			$('a[href*="episode"]').each((_, el) => {
 				const href = $(el).attr('href') || '';
@@ -378,7 +426,6 @@ export class SamehadakuSource extends BaseAnimeSource {
 						});
 						if (!res.ok) return;
 						const raw = await res.text();
-						// Response may be HTML snippet with iframe, or JSON
 						let src: string | null = null;
 						try {
 							const json = JSON.parse(raw) as { iframe?: string; url?: string };
