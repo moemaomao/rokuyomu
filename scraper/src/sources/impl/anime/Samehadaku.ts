@@ -6,7 +6,7 @@
  * Detail  : /anime/{slug}/
  * Episode : /{slug}-episode-{n}/
  * Streams : .east_player_option → POST /wp-admin/admin-ajax.php (action=player_ajax)
- *           + Download section (direct MP4 links for offline)
+ *           + Download section (direct MP4 links for offline, RAR/Mediafire di-skip)
  *
  * ID format:
  *   anime   : /anime/{slug}
@@ -432,9 +432,6 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		};
 
-		// ─────────────────────────────────────────────
-		// 1. Player options (embed / HLS) via AJAX
-		// ─────────────────────────────────────────────
 		const options = $('.east_player_option, .player-option, li.east_player_option');
 		const ajaxUrl = this.absUrl('/wp-admin/admin-ajax.php');
 
@@ -495,6 +492,10 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		}
 
+		const qualityRe = /(360|480|720|1080)p?/i;
+		const goodHostRe =
+			/(pixeldrain|krakenfiles|wibufile|gofile|gdrive|drive\.google|mega\.nz|acefile|racaty)/i;
+
 		const downloadSelectors = [
 			'.download-eps',
 			'.download',
@@ -517,6 +518,13 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 				const href = ($a.attr('href') || '').trim();
 				if (!href || href === '#' || /^javascript:/i.test(href)) return;
 
+				const abs = this.absUrl(href);
+				if (seen.has(abs)) return;
+
+				if (/\.(rar|zip|7z)(\?|$)/i.test(href) || /mediafire\.com/i.test(href)) {
+					return;
+				}
+
 				let label =
 					$a.text().replace(/\s+/g, ' ').trim() ||
 					$a.attr('title') ||
@@ -529,29 +537,41 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 					.trim();
 
 				const lower = (label + ' ' + href).toLowerCase();
-				if (
-					!/(360|480|720|1080|mp4|mkv|x265|x264|hevc|download|gdrive|drive|mediafire|zippy|racaty|pixeldrain)/i.test(
-						lower
-					) &&
-					!/\.(mp4|mkv|webm)(\?|$)/i.test(href)
-				) {
-					return;
-				}
 
-				pushStream(`DL ${label || 'MP4'}`, href, true);
+				const hasQuality = qualityRe.test(lower);
+				const hasGoodHost = goodHostRe.test(href);
+				const isDirectVideo = /\.(mp4|mkv|webm)(\?|$)/i.test(href);
+
+				if (!hasQuality && !hasGoodHost && !isDirectVideo) return;
+
+				const qMatch = lower.match(/(360|480|720|1080)p?/i);
+				const quality = qMatch ? qMatch[0].toUpperCase().replace(/P$/, 'p') : '';
+				const finalLabel = quality
+					? `DL ${quality}`
+					: `DL ${label.slice(0, 40) || 'MP4'}`;
+
+				pushStream(finalLabel, href, true);
 			});
 
-		$('table a[href], .entry-content a[href], .download a[href]').each((_, el) => {
+		$('table a[href], .entry-content a[href]').each((_, el) => {
 			const $a = $(el);
 			const href = ($a.attr('href') || '').trim();
 			if (!href || seen.has(this.absUrl(href))) return;
 
+			if (/\.(rar|zip|7z)(\?|$)/i.test(href) || /mediafire\.com/i.test(href)) return;
+
 			const text = $a.text().replace(/\s+/g, ' ').trim().toLowerCase();
-			if (
-				/(360p|480p|720p|1080p|mp4|mkv|x265|x264)/i.test(text) ||
-				/\.(mp4|mkv)(\?|$)/i.test(href)
-			) {
-				pushStream(`DL ${$a.text().trim() || 'Download'}`, href, true);
+			const isQuality = /(360p|480p|720p|1080p)/i.test(text);
+			const isDirect = /\.(mp4|mkv)(\?|$)/i.test(href);
+			const isGoodHost = goodHostRe.test(href);
+
+			if (isQuality || isDirect || isGoodHost) {
+				const qMatch = text.match(/(360|480|720|1080)p?/i);
+				const quality = qMatch ? qMatch[0].toUpperCase().replace(/P$/, 'p') : '';
+				const label = quality
+					? `DL ${quality}`
+					: `DL ${$a.text().trim().slice(0, 30) || 'Download'}`;
+				pushStream(label, href, true);
 			}
 		});
 
