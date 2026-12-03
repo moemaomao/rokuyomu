@@ -87,6 +87,31 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		return m?.[1] ? this.absUrl(m[1]) : null;
 	}
 
+	private extractPlayerUrl(raw: string): string | null {
+		let value = raw;
+		try {
+			const parsed: unknown = JSON.parse(raw);
+			if (typeof parsed === 'string') {
+				value = parsed;
+			} else if (parsed && typeof parsed === 'object') {
+				const response = parsed as Record<string, unknown>;
+				const candidate =
+					typeof response.iframe === 'string'
+						? response.iframe
+						: typeof response.url === 'string'
+							? response.url
+							: '';
+				if (candidate) value = candidate;
+			}
+		} catch {
+			// AJAX may return either JSON or iframe markup.
+		}
+
+		const trimmed = value.trim();
+		if (/<iframe\b/i.test(trimmed)) return this.extractIframeSrc(trimmed);
+		return trimmed || null;
+	}
+
 	private extractMeta($: cheerio.CheerioAPI): Record<string, string> {
 		const meta: Record<string, string> = {};
 
@@ -472,13 +497,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 						});
 						if (!res.ok) return;
 						const raw = await res.text();
-						let src: string | null = null;
-						try {
-							const json = JSON.parse(raw) as { iframe?: string; url?: string };
-							src = json.iframe || json.url || null;
-						} catch {
-							src = this.extractIframeSrc(raw);
-						}
+						const src = this.extractPlayerUrl(raw);
 						if (src) pushStream(label, src);
 					} catch {
 						/* ignore single player failure */
@@ -562,7 +581,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 					? `DL ${quality}`
 					: `DL ${label.slice(0, 40) || 'MP4'}`;
 
-				pushStream(finalLabel, href, true);
+				pushStream(finalLabel, href, isDirectVideo);
 			});
 
 		// Extra pass: tabel / entry-content (masih ketat)
@@ -584,7 +603,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 				const label = quality
 					? `DL ${quality}`
 					: `DL ${$a.text().trim().slice(0, 30) || 'Download'}`;
-				pushStream(label, href, true);
+				pushStream(label, href, isDirect);
 			}
 		});
 

@@ -802,6 +802,14 @@
 									allow="autoplay; fullscreen; picture-in-picture"
 									allowfullscreen
 								></iframe>
+								<a
+									href={activeStream.url}
+									target="_blank"
+									rel="noreferrer"
+									class="mx-3 mt-2 inline-flex items-center gap-2 text-xs text-[var(--accent)] hover:brightness-125 md:mx-0"
+								>
+									<ExternalLink class="h-3.5 w-3.5" /> Open server in new tab
+								</a>
 							{:else}
 								<!-- svelte-ignore a11y_media_has_caption -->
 								<video
