@@ -1,303 +1,394 @@
-import * as cheerio from "cheerio";
-import { BaseAnimeSource } from "../../BaseAnimeSource";
+/**
+ * Anisail (anisail.com)
+ *
+ * Latest  : /rilisan-anime-terbaru/  &  /rilisan-anime-terbaru/page/{n}/
+ * Search  : /?s={q}
+ * Detail  : /anime/{slug}/
+ * Episode : /{slug}/  (atau path episode)
+ *
+ * ID format:
+ *   anime   : {slug}          (tanpa /anime/)
+ *   episode : full pathname   (contoh: /judul-episode-1/)
+ *
+ * Catatan: site sering kena CF. Pastikan BYPARR_URL / fetchWithCf aktif.
+ */
+
+import * as cheerio from 'cheerio';
+import { BaseAnimeSource } from '../../BaseAnimeSource';
 import type {
-  Anime,
-  AnimeDetails,
-  AnimeEpisode,
-  AnimeStreamSource,
-  AnimeStreamType,
-  IAnimeSource,
-} from "../../types-anime";
+	Anime,
+	AnimeDetails,
+	AnimeEpisode,
+	AnimeStreamSource,
+	AnimeStreamType
+} from '../../types-anime';
 
-export class AnisailSource extends BaseAnimeSource implements IAnimeSource {
-  id = "anisail";
-  name = "Anisail";
-  baseUrl = "https://anisail.com/";
+export class AnisailSource extends BaseAnimeSource {
+	id = 'anisail';
+	name = 'Anisail';
+	baseUrl = 'https://anisail.com';
 
-  private absUrl(value: string): string {
-    if (!value) return "";
-    try {
-      return new URL(value, this.baseUrl).toString();
-    } catch {
-      return "";
-    }
-  }
+	private absUrl(url: string): string {
+		if (!url) return '';
+		if (url.startsWith('http')) return url;
+		if (url.startsWith('//')) return `https:${url}`;
+		return `${this.baseUrl}${url.startsWith('/') ? '' : '/'}${url}`;
+	}
 
-  private cleanId(value: string): string {
-    let path = value.trim();
-    if (!path) return "";
-    try {
-      path = new URL(path, this.baseUrl).pathname;
-    } catch {
-      return "";
-    }
-    return `/${path.replace(/^\/+|\/+$/g, "")}`;
-  }
+	private cleanId(link: string): string {
+		let id = (link || '').trim();
+		if (id.startsWith('http')) {
+			try {
+				id = new URL(id).pathname;
+			} catch {
+				/* ignore */
+			}
+		}
+		if (!id.startsWith('/')) id = `/${id}`;
+		return id.replace(/\/+$/, '').split('?')[0] || '/';
+	}
 
-  private extractSlug(value: string, episodePath = false): string {
-    const parts = this.cleanId(value).split("/").filter(Boolean);
-    const filtered = parts.filter(
-      (part) =>
-        !["anime", "episode", "watch", "rilisan-anime-terbaru"].includes(
-          part.toLowerCase(),
-        ),
-    );
-    const slug = filtered.pop() || parts.pop() || "";
-    if (!episodePath && parts.includes("anime")) return slug;
-    return slug
-      .replace(/-(?:episode|ep|eps?)-?\d+(?:\.\d+)?(?:-sub-indo)?$/i, "")
-      .replace(/-\d+(?:\.\d+)?(?:-sub-indo)?$/i, "");
-  }
+	private extractSlug(href: string, episodePath = false): string {
+		const path = this.cleanId(href);
+		const parts = path.split('/').filter(Boolean);
+		// Ambil bagian terakhir yang bukan keyword umum
+		const filtered = parts.filter(
+			(p) => !['anime', 'episode', 'watch', 'rilisan-anime-terbaru'].includes(p.toLowerCase())
+		);
+		const slug = filtered.pop() || parts.pop() || '';
+		if (!episodePath && parts.includes('anime')) return slug;
+		return slug
+			.replace(/-(?:episode|ep|eps?)-?\d+(?:\.\d+)?(?:-sub-indo)?$/i, '')
+			.replace(/-\d+(?:\.\d+)?(?:-sub-indo)?$/i, '');
+	}
 
-  private animeSeriesId(value: string, episodePath = false): string {
-    const slug = this.extractSlug(value, episodePath);
-    return slug ? `/${slug}` : "";
-  }
+	private animeSeriesId(href: string, episodePath = false): string {
+		const slug = this.extractSlug(href, episodePath);
+		return slug ? `/${slug}` : '';
+	}
 
-  private imageSource(element: cheerio.Cheerio<any>): string {
-    return (
-      element.attr("data-src") ||
-      element.attr("data-lazy-src") ||
-      element.attr("src") ||
-      ""
-    ).trim();
-  }
+	private imgSrc($el: cheerio.Cheerio<any>): string {
+		return (
+			$el.attr('data-src') ||
+			$el.attr('data-lazy-src') ||
+			$el.attr('src') ||
+			''
+		).trim();
+	}
 
-  private cleanTitle(title: string): string {
-    return title
-      .replace(/Subtitle Indonesia/gi, "")
-      .replace(/Episode\s*\d+/gi, "")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
+	private cleanTitle(t: string): string {
+		return t
+			.replace(/Subtitle Indonesia/gi, '')
+			.replace(/Episode\s*\d+/gi, '')
+			.replace(/\s+/g, ' ')
+			.trim();
+	}
 
-  private parseEpisodeNumber(text: string, path = ""): number {
-    const fromPath = path.match(/episode[_-]?(\d+(?:\.\d+)?)/i);
-    if (fromPath) return Number.parseFloat(fromPath[1]);
-    const fromText = text.match(/(?:episode|ep)\s*[#:]?\s*(\d+(?:\.\d+)?)/i);
-    if (fromText) return Number.parseFloat(fromText[1]);
-    const bare = text.match(/\b(\d+(?:\.\d+)?)\b/);
-    return bare ? Number.parseFloat(bare[1]) : 0;
-  }
+	private parseEpisodeNumber(text: string, path = ''): number {
+		const fromPath = String(path).match(/episode[_-]?(\d+(?:\.\d+)?)/i);
+		if (fromPath) return parseFloat(fromPath[1]);
+		const fromText = String(text).match(/(?:episode|ep)\s*[#:]?\s*(\d+(?:\.\d+)?)/i);
+		if (fromText) return parseFloat(fromText[1]);
+		const bare = String(text).match(/\b(\d+(?:\.\d+)?)\b/);
+		return bare ? parseFloat(bare[1]) : 0;
+	}
 
-  private detectStreamType(url: string): AnimeStreamType {
-    const lowerUrl = url.toLowerCase();
-    if (lowerUrl.includes(".m3u8") || lowerUrl.includes("/hls")) return "hls";
-    if (/\.(mp4|mkv|webm)(\?|$)/i.test(lowerUrl)) return "mp4";
-    return "embed";
-  }
+	private detectStreamType(url: string): AnimeStreamType {
+		const u = url.toLowerCase();
+		if (u.includes('.m3u8') || u.includes('/hls')) return 'hls';
+		if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return 'mp4';
+		return 'embed';
+	}
 
-  async getLatestAnime(
-    page: number,
-    _opts?: { type?: string },
-  ): Promise<Anime[]> {
-    const currentPage = Math.max(1, Number(page) || 1);
-    const path =
-      currentPage === 1
-        ? "/rilisan-anime-terbaru/"
-        : `/rilisan-anime-terbaru/page/${currentPage}/`;
-    const $ = cheerio.load(await this.fetchHtml(path));
-    const results: Anime[] = [];
-    const seen = new Set<string>();
+	// ── Latest ──────────────────────────────────────────────────────────────
+	async getLatestAnime(
+		page: number,
+		_opts?: { type?: string }
+	): Promise<Anime[]> {
+		const p = Math.max(1, Number(page) || 1);
+		const path =
+			p <= 1
+				? '/rilisan-anime-terbaru/'
+				: `/rilisan-anime-terbaru/page/${p}/`;
 
-    const cards = $(
-      ".episode-list .item, .anime-list .item, .post, .bs, .bsx, article, .card, .grid-item, .listupd .bs",
-    );
-    cards.each((_, element) => {
-      const card = $(element);
-      const link = card.find("a").first();
-      const sourcePath = this.cleanId(link.attr("href") || "");
-      const id = this.animeSeriesId(sourcePath, true);
-      if (!id || seen.has(id)) return;
-      seen.add(id);
+		const html = await this.fetchHtml(path);
+		const $ = cheerio.load(html);
+		const out: Anime[] = [];
+		const seen = new Set<string>();
 
-      const text =
-        card.find(".title, .tt, h2, h3, .entry-title").first().text().trim() ||
-        link.attr("title") ||
-        link.text().trim();
-      const title = this.cleanTitle(text);
-      if (!title) return;
+		// Coba beberapa selector umum situs Indo
+		const cards = $(
+			'.episode-list .item, .anime-list .item, .post, .bs, .bsx, article, .card, .grid-item, .listupd .bs'
+		);
 
-      const cardText = card.text();
-      const episodeText = cardText.match(/(?:episode|ep)\s*[#:]?\s*(\d+(?:\.\d+)?)/i);
-      const episodePath = sourcePath.match(
-        /-(?:episode|ep|eps?)-?(\d+(?:\.\d+)?)(?:-sub-indo)?$/i,
-      ) || sourcePath.match(/-(\d+(?:\.\d+)?)(?:-sub-indo)?$/i);
-      const latestEpisode = Number(episodeText?.[1] || episodePath?.[1]) || undefined;
-      results.push({
-        id,
-        title,
-        cover: this.absUrl(this.imageSource(card.find("img").first())),
-        sourceId: this.id,
-        latestEpisode,
-        type: /ONA/i.test(cardText)
-          ? "ONA"
-          : /Movie/i.test(cardText)
-            ? "Movie"
-            : "TV",
-      });
-    });
+		cards.each((_, el) => {
+			const $el = $(el);
+			const $a = $el.find('a').first();
+			const href = $a.attr('href') || '';
+			if (!href) return;
 
-    if (results.length === 0) {
-      $('a[href*="episode"], a[href*="/anime/"]').each((_, element) => {
-        const link = $(element);
-        const title = this.cleanTitle(
-          link.text().trim() || link.attr("title") || "",
-        );
-        const id = this.animeSeriesId(link.attr("href") || "", true);
-        if (title.length < 3 || !id || seen.has(id)) return;
-        seen.add(id);
-        results.push({ id, title, cover: "", sourceId: this.id });
-      });
-    }
+			const sourcePath = this.cleanId(href);
+			const id = this.animeSeriesId(sourcePath, true);
+			if (!id || seen.has(id)) return;
+			seen.add(id);
 
-    return results;
-  }
+			const rawTitle =
+				$el.find('.title, .tt, h2, h3, .entry-title').first().text().trim() ||
+				$a.attr('title') ||
+				$a.text().trim();
 
-  async searchAnime(
-    query: string,
-    opts?: { page?: number; type?: string },
-  ): Promise<Anime[]> {
-    const searchTerm = String(query || "").trim();
-    if (!searchTerm) return [];
-    const page = Math.max(1, Number(opts?.page) || 1);
-    const path =
-      page === 1
-        ? `/?s=${encodeURIComponent(searchTerm)}`
-        : `/page/${page}/?s=${encodeURIComponent(searchTerm)}`;
-    const $ = cheerio.load(await this.fetchHtml(path));
-    const results: Anime[] = [];
-    const seen = new Set<string>();
+			const title = this.cleanTitle(rawTitle);
+			if (!title) return;
 
-    $(
-      ".bs, .bsx, .post, article, .search-item, .anime-item, .listupd .bs",
-    ).each((_, element) => {
-      const card = $(element);
-      const link = card.find("a").first();
-      const id = this.animeSeriesId(link.attr("href") || "");
-      if (!id || seen.has(id)) return;
-      seen.add(id);
+			const cover = this.absUrl(this.imgSrc($el.find('img').first()));
+			const epText = $el.text();
+			const episodeText = epText.match(/(?:episode|ep)\s*[#:]?\s*(\d+(?:\.\d+)?)/i);
+			const episodePath = sourcePath.match(
+				/-(?:episode|ep|eps?)-?(\d+(?:\.\d+)?)(?:-sub-indo)?$/i
+			) || sourcePath.match(/-(\d+(?:\.\d+)?)(?:-sub-indo)?$/i);
+			const latestEpisode = Number(episodeText?.[1] || episodePath?.[1]) || undefined;
 
-      const title = this.cleanTitle(
-        card.find(".tt, .title, h2, h3").first().text().trim() ||
-          link.attr("title") ||
-          link.text().trim(),
-      );
-      if (!title) return;
-      results.push({
-        id,
-        title,
-        cover: this.absUrl(this.imageSource(card.find("img").first())),
-        sourceId: this.id,
-      });
-    });
+			out.push({
+				id,
+				title,
+				cover,
+				sourceId: this.id,
+				latestEpisode,
+				type: /ONA/i.test(epText) ? 'ONA' : /Movie/i.test(epText) ? 'Movie' : 'TV'
+			});
+		});
 
-    return results;
-  }
+		// Fallback longgar
+		if (out.length === 0) {
+			$('a[href*="episode"], a[href*="/anime/"]').each((_, el) => {
+				const href = $(el).attr('href') || '';
+				const title = this.cleanTitle(
+					$(el).text().trim() || $(el).attr('title') || ''
+				);
+				if (title.length < 3) return;
+				const id = this.animeSeriesId(href, true);
+				if (!id || seen.has(id)) return;
+				seen.add(id);
+				out.push({
+					id,
+					title,
+					cover: '',
+					sourceId: this.id
+				});
+			});
+		}
 
-  async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
-    const slug = this.extractSlug(animeId) || animeId.replace(/^\/+|\/+$/g, "");
-    const id = `/anime/${slug}`;
-    const $ = cheerio.load(await this.fetchHtml(`${id}/`));
-    const title =
-      $("h1.entry-title, h1, .anime-title, .title").first().text().trim() ||
-      $('meta[property="og:title"]').attr("content") ||
-      slug;
-    const cover = this.absUrl(
-      this.imageSource($(".thumb img, .cover img, .poster img").first()) ||
-        $('meta[property="og:image"]').attr("content") ||
-        "",
-    );
-    const description =
-      $(".sinopsis, .entry-content, .desc, .synopsis, .description")
-        .first()
-        .text()
-        .replace(/\s+/g, " ")
-        .trim() || "";
-    const genres: string[] = [];
-    $('.genre a, .genres a, a[href*="/genre/"]').each((_, element) => {
-      const genre = $(element).text().trim();
-      if (genre && !genres.includes(genre)) genres.push(genre);
-    });
+		return out;
+	}
 
-    const episodes: AnimeEpisode[] = [];
-    const seenEpisodes = new Set<string>();
-    $(
-      ".eplister ul li a, .episode-list a, .episodelist a, .list-episode a, .episodelist li a",
-    ).each((_, element) => {
-      const link = $(element);
-      const episodeId = this.cleanId(link.attr("href") || "");
-      if (!episodeId || seenEpisodes.has(episodeId)) return;
-      seenEpisodes.add(episodeId);
+	// ── Search ──────────────────────────────────────────────────────────────
+	async searchAnime(
+		query: string,
+		opts?: { page?: number; type?: string }
+	): Promise<Anime[]> {
+		const q = String(query || '').trim();
+		if (!q) return [];
+		const page = Math.max(1, Number(opts?.page) || 1);
 
-      const episodeTitle = link.text().trim();
-      const number =
-        this.parseEpisodeNumber(episodeTitle, episodeId) || episodes.length + 1;
-      episodes.push({
-        id: episodeId,
-        title: episodeTitle || `Episode ${number}`,
-        number,
-      });
-    });
-    episodes.sort((left, right) => right.number - left.number);
+		const path =
+			page <= 1
+				? `/?s=${encodeURIComponent(q)}`
+				: `/page/${page}/?s=${encodeURIComponent(q)}`;
 
-    return {
-      id: id.replace(/\/+$/, "") || `/anime/${slug}`,
-      title: this.cleanTitle(title),
-      cover,
-      sourceId: this.id,
-      description,
-      genres,
-      episodes,
-      latestEpisode: episodes[0]?.number,
-    };
-  }
+		const html = await this.fetchHtml(path);
+		const $ = cheerio.load(html);
+		const out: Anime[] = [];
+		const seen = new Set<string>();
 
-  async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
-    const path = this.cleanId(episodeId);
-    const $ = cheerio.load(
-      await this.fetchHtml(`${path.replace(/\/+$/, "")}/`),
-    );
-    const streams: AnimeStreamSource[] = [];
-    const seen = new Set<string>();
-    const addStream = (label: string, value: string) => {
-      const url = this.absUrl(value);
-      if (!url || seen.has(url)) return;
-      seen.add(url);
-      streams.push({
-        label: label || "Server",
-        url,
-        type: this.detectStreamType(url),
-        headers: { Referer: this.baseUrl },
-      });
-    };
+		$('.bs, .bsx, .post, article, .search-item, .anime-item, .listupd .bs').each(
+			(_, el) => {
+				const $el = $(el);
+				const $a = $el.find('a').first();
+				const href = $a.attr('href') || '';
+				if (!href) return;
 
-    $(
-      "select option, .player-option, .server-list a, .mirror a, [data-player], .east_player_option",
-    ).each((_, element) => {
-      const option = $(element);
-      const label =
-        option.text().trim() ||
-        option.attr("data-label") ||
-        option.attr("title") ||
-        "Server";
-      const value =
-        option.attr("value") ||
-        option.attr("data-url") ||
-        option.attr("href") ||
-        option.attr("data-player") ||
-        "";
-      if (value && value !== "#") addStream(label, value);
-    });
+				const id = this.animeSeriesId(href);
+				if (!id || seen.has(id)) return;
+				seen.add(id);
 
-    if (streams.length === 0) {
-      $("iframe").each((_, element) => {
-        const iframe = $(element);
-        const src = iframe.attr("src") || iframe.attr("data-src") || "";
-        if (src) addStream("Embed", src);
-      });
-    }
+				const title = this.cleanTitle(
+					$el.find('.tt, .title, h2, h3').first().text().trim() ||
+						$a.attr('title') ||
+						$a.text().trim()
+				);
+				if (!title) return;
 
-    return streams;
-  }
+				const cover = this.absUrl(this.imgSrc($el.find('img').first()));
+
+				out.push({
+					id,
+					title,
+					cover,
+					sourceId: this.id
+				});
+			}
+		);
+
+		return out;
+	}
+
+	// ── Details ─────────────────────────────────────────────────────────────
+	async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
+		const slug = this.extractSlug(animeId) || animeId.replace(/^\/+|\/+$/g, '');
+		const path = `/anime/${slug}/`;
+
+		const html = await this.fetchHtml(path.endsWith('/') ? path : `${path}/`);
+		const $ = cheerio.load(html);
+
+		const title =
+			$('h1.entry-title, h1, .anime-title, .title').first().text().trim() ||
+			$('meta[property="og:title"]').attr('content') ||
+			slug;
+
+		const cover = this.absUrl(
+			this.imgSrc($('.thumb img, .cover img, .poster img').first()) ||
+				$('meta[property="og:image"]').attr('content') ||
+				''
+		);
+
+		const description =
+			$('.sinopsis, .entry-content, .desc, .synopsis, .description')
+				.first()
+				.text()
+				.replace(/\s+/g, ' ')
+				.trim() || '';
+
+		const genres: string[] = [];
+		$('.genre a, .genres a, a[href*="/genre/"]').each((_, el) => {
+			const g = $(el).text().trim();
+			if (g && !genres.includes(g)) genres.push(g);
+		});
+
+		const episodes: AnimeEpisode[] = [];
+		const seenEp = new Set<string>();
+
+		const episodeSelectors = [
+			'.eplister ul li a',
+			'.eplister li a',
+			'.episode-list a',
+			'.episodelist a',
+			'.list-episode a',
+			'.episodelist li a',
+			'.ep-list a',
+			'.listeps a',
+			'.lstepsiode a',
+			'.episode a',
+			'ul.episodes li a',
+			'.episodes-list a',
+			'.listupd a[href*="episode"]',
+			'a[href*="-episode-"]',
+			'a[href*="/episode/"]'
+		];
+
+		$(episodeSelectors.join(', ')).each((_, el) => {
+			const $link = $(el);
+			const href = $link.attr('href') || '';
+			if (!href) return;
+			const id = this.cleanId(href);
+			if (!id || seenEp.has(id) || id.includes('/anime/')) return;
+			seenEp.add(id);
+
+			const text = $link.text().trim() || $link.attr('title') || '';
+			const number = this.parseEpisodeNumber(text, id) || episodes.length + 1;
+			const $row = $link.closest('li');
+			const date =
+				$row.find('.date, .epldate, time').first().text().replace(/\s+/g, ' ').trim() ||
+				$row.find('span').last().text().replace(/\s+/g, ' ').trim();
+
+			episodes.push({
+				id,
+				title: text || `Episode ${number}`,
+				number,
+				date: date || undefined
+			});
+		});
+
+		if (!episodes.length) {
+			$('a[href*="episode"]').each((_, el) => {
+				const $link = $(el);
+				const href = $link.attr('href') || '';
+				const id = this.cleanId(href);
+				if (!id || seenEp.has(id) || id.includes('/anime/')) return;
+				seenEp.add(id);
+
+				const text = $link.text().trim() || $link.attr('title') || '';
+				const number = this.parseEpisodeNumber(text, id) || episodes.length + 1;
+				episodes.push({
+					id,
+					title: text || `Episode ${number}`,
+					number
+				});
+			});
+		}
+
+		// Sort terbaru di atas
+		episodes.sort((a, b) => b.number - a.number);
+
+		return {
+			id: path.replace(/\/+$/, '') || `/anime/${slug}`,
+			title: this.cleanTitle(title),
+			cover,
+			sourceId: this.id,
+			description,
+			genres,
+			episodes,
+			latestEpisode: episodes[0]?.number
+		};
+	}
+
+	// ── Streams ─────────────────────────────────────────────────────────────
+	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
+		const path = this.cleanId(episodeId);
+		const html = await this.fetchHtml(path.endsWith('/') ? path : `${path}/`);
+		const $ = cheerio.load(html);
+		const streams: AnimeStreamSource[] = [];
+		const seen = new Set<string>();
+
+		const push = (label: string, url: string) => {
+			const abs = this.absUrl(url);
+			if (!abs || seen.has(abs)) return;
+			seen.add(abs);
+			streams.push({
+				label: label || 'Server',
+				url: abs,
+				type: this.detectStreamType(abs),
+				headers: { Referer: this.baseUrl }
+			});
+		};
+
+		// Server / mirror list
+		$(
+			'select option, .player-option, .server-list a, .mirror a, [data-player], .east_player_option'
+		).each((_, el) => {
+			const $el = $(el);
+			const label =
+				$el.text().trim() ||
+				$el.attr('data-label') ||
+				$el.attr('title') ||
+				'Server';
+			const value =
+				$el.attr('value') ||
+				$el.attr('data-url') ||
+				$el.attr('href') ||
+				$el.attr('data-player') ||
+				'';
+			if (!value || value === '#') return;
+			push(label, value);
+		});
+
+		// Fallback iframe
+		if (!streams.length) {
+			$('iframe').each((_, el) => {
+				const src = $(el).attr('src') || $(el).attr('data-src') || '';
+				if (src) push('Embed', src);
+			});
+		}
+
+		return streams;
+	}
 }

@@ -565,11 +565,11 @@
 										class="absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-[var(--accent)] transition group-hover:scale-110"
 									/>
 									<span class="detail-title line-clamp-2 text-[12px] leading-tight font-bold">
-										{episode.title || `Episode ${episode.number}`}
+										Episode {episode.number}
 									</span>
-									<span class="detail-muted mt-1 text-[10px]">
-										Episode {episode.number}{episode.date ? ` · ${episode.date}` : ''}
-									</span>
+									{#if episode.date}
+										<span class="detail-muted mt-1 text-[10px]">{episode.date}</span>
+									{/if}
 								</button>
 							{/each}
 						</div>

@@ -353,16 +353,26 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		// Fallback episode links
 		if (!episodes.length) {
 			$('a[href*="episode"]').each((_, el) => {
-				const href = $(el).attr('href') || '';
+				const $link = $(el);
+				const href = $link.attr('href') || '';
 				if (!href || !/episode/i.test(href)) return;
 				const id = this.cleanId(href);
 				if (seenEp.has(id) || id.includes('/anime/')) return;
+				const $row = $link.closest('li, div.flex.items-center');
+				if (!$row.length) return;
 				seenEp.add(id);
-				const epTitle = $(el).text().trim() || id;
+				const $titleLink = $row
+					.find('h4 a[href*="episode"], h3 a[href*="episode"], .lchx a[href*="episode"]')
+					.first();
+				const epTitle = $titleLink.text().trim() || $link.text().trim() || id;
+				const date =
+					$row.find('.date, time').first().text().replace(/\s+/g, ' ').trim() ||
+					$row.find('span').last().text().replace(/\s+/g, ' ').trim();
 				episodes.push({
 					id,
 					title: epTitle,
-					number: this.parseEpisodeNumber(epTitle, id) || episodes.length + 1
+					number: this.parseEpisodeNumber(epTitle, id) || episodes.length + 1,
+					date: date || undefined
 				});
 			});
 		}

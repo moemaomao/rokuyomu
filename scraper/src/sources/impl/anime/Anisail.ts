@@ -267,24 +267,64 @@ export class AnisailSource extends BaseAnimeSource {
 		const episodes: AnimeEpisode[] = [];
 		const seenEp = new Set<string>();
 
-		$(
-			'.eplister ul li a, .episode-list a, .episodelist a, .list-episode a, .episodelist li a'
-		).each((_, el) => {
-			const href = $(el).attr('href') || '';
+		const episodeSelectors = [
+			'.eplister ul li a',
+			'.eplister li a',
+			'.episode-list a',
+			'.episodelist a',
+			'.list-episode a',
+			'.episodelist li a',
+			'.ep-list a',
+			'.listeps a',
+			'.lstepsiode a',
+			'.episode a',
+			'ul.episodes li a',
+			'.episodes-list a',
+			'.listupd a[href*="episode"]',
+			'a[href*="-episode-"]',
+			'a[href*="/episode/"]'
+		];
+
+		$(episodeSelectors.join(', ')).each((_, el) => {
+			const $link = $(el);
+			const href = $link.attr('href') || '';
 			if (!href) return;
 			const id = this.cleanId(href);
-			if (seenEp.has(id)) return;
+			if (!id || seenEp.has(id) || id.includes('/anime/')) return;
 			seenEp.add(id);
 
-			const text = $(el).text().trim();
+			const text = $link.text().trim() || $link.attr('title') || '';
 			const number = this.parseEpisodeNumber(text, id) || episodes.length + 1;
+			const $row = $link.closest('li');
+			const date =
+				$row.find('.date, .epldate, time').first().text().replace(/\s+/g, ' ').trim() ||
+				$row.find('span').last().text().replace(/\s+/g, ' ').trim();
 
 			episodes.push({
 				id,
 				title: text || `Episode ${number}`,
-				number
+				number,
+				date: date || undefined
 			});
 		});
+
+		if (!episodes.length) {
+			$('a[href*="episode"]').each((_, el) => {
+				const $link = $(el);
+				const href = $link.attr('href') || '';
+				const id = this.cleanId(href);
+				if (!id || seenEp.has(id) || id.includes('/anime/')) return;
+				seenEp.add(id);
+
+				const text = $link.text().trim() || $link.attr('title') || '';
+				const number = this.parseEpisodeNumber(text, id) || episodes.length + 1;
+				episodes.push({
+					id,
+					title: text || `Episode ${number}`,
+					number
+				});
+			});
+		}
 
 		// Sort terbaru di atas
 		episodes.sort((a, b) => b.number - a.number);
