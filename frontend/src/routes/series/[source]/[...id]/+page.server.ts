@@ -8,7 +8,8 @@ import {
 } from "$lib/server/backupMeta";
 import type { PageServerLoad } from "./$types";
 import type { MangaDetails } from "$lib/server/sources/types";
-import { error } from "@sveltejs/kit";
+import { error, redirect } from "@sveltejs/kit";
+import { isWorkerAnimeSource } from "$lib/server/workerSources";
 
 const LOAD_TIMEOUT_MS = 12000;
 const DETAIL_CACHE_TTL = 600;
@@ -75,6 +76,13 @@ export const load: PageServerLoad = async ({
 
   if (!sourceId || !mangaId || mangaId === "/") {
     throw error(400, "Invalid manga path");
+  }
+  if (isWorkerAnimeSource(sourceId)) {
+    const animeId = idParts.map(encodeURIComponent).join("/");
+    throw redirect(
+      307,
+      `/anime/series/${encodeURIComponent(sourceId)}/${animeId}${url.search}`,
+    );
   }
 
   const cacheKey = `manga:${sourceId}:${mangaId}:lang=${lang}`;

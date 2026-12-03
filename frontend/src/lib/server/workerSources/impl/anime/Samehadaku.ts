@@ -112,6 +112,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			'Source',
 			'Duration',
 			'Total Episode',
+			'Total Episodes',
 			'Season',
 			'Studio',
 			'Producers',
@@ -162,6 +163,14 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		}
 
 		return meta;
+	}
+
+	private splitMetaList(value?: string): string[] | undefined {
+		const items = value
+			?.split(/[,;]/)
+			.map((item) => item.trim())
+			.filter(Boolean);
+		return items?.length ? items : undefined;
 	}
 
 	/** Latest episode releases (not full series catalog). */
@@ -294,8 +303,16 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 
 		const status = meta['status'] || undefined;
 		const type = meta['type'] || undefined;
-		const studio = meta['studio'] || undefined;
-		const yearRaw = meta['released'] || meta['season'] || '';
+		const studios = this.splitMetaList(meta['studio']);
+		const producers = this.splitMetaList(meta['producers']);
+		const synonyms = this.splitMetaList(meta['synonyms']);
+		const sourceMaterial = meta['source'] || undefined;
+		const duration = meta['duration'] || undefined;
+		const totalEpisodes = meta['total episodes'] || meta['total episode'] || undefined;
+		const season = meta['season'] || undefined;
+		const released = meta['released'] || undefined;
+		const score = meta['score'] || undefined;
+		const yearRaw = released || season || '';
 		const yearMatch = yearRaw.match(/(20\d{2}|19\d{2})/);
 		const year = yearMatch ? parseInt(yearMatch[1], 10) : undefined;
 
@@ -365,7 +382,17 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			year,
 			description,
 			genres,
-			studios: studio ? [studio] : undefined,
+			studios,
+			japaneseTitle: meta['japanese'] || undefined,
+			englishTitle: meta['english'] || undefined,
+			synonyms,
+			sourceMaterial,
+			duration,
+			totalEpisodes,
+			season,
+			producers,
+			released,
+			score,
 			episodes
 		};
 	}

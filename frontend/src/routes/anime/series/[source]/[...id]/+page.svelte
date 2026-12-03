@@ -3,18 +3,28 @@
 	import { onMount } from 'svelte';
 	import {
 		ArrowDownWideNarrow,
-		ArrowLeft,
 		Bookmark,
 		Bell,
 		BellOff,
+		BadgeCheck,
+		BookOpen,
+		Building2,
+		CalendarDays,
+		CalendarRange,
 		Check,
+		Clapperboard,
+		Clock3,
 		ExternalLink,
+		Factory,
+		Languages,
 		LayoutGrid,
+		ListVideo,
 		List,
 		Loader2,
 		Play,
 		Rows3,
-		Share2
+		Share2,
+		Star
 	} from 'lucide-svelte';
 	import { toggleBookmark, isBookmarked } from '$lib/stores/bookmark.svelte';
 	import { toggleNotification, isNotified } from '$lib/stores/notification.svelte';
@@ -196,14 +206,6 @@
 	{/if}
 
 	<div class="relative z-10 p-[18px_14px_14px] md:p-[28px_24px_20px] lg:p-[32px_28px_24px]">
-		<a
-			href="/?kind=anime"
-			class="mb-4 inline-flex items-center gap-2 text-sm text-zinc-400 transition hover:text-white"
-		>
-			<ArrowLeft class="h-4 w-4" />
-			Back to anime
-		</a>
-
 		<div class="grid gap-3 md:grid-cols-[260px_minmax(0,1fr)] md:gap-6">
 			<aside class="flex min-w-0 flex-col gap-3">
 				<div
@@ -219,35 +221,136 @@
 				</div>
 
 				<div
-					class="detail-card grid gap-2 rounded-[14px] border p-3 text-xs sm:grid-cols-2 md:grid-cols-1 md:p-4"
+					class="detail-card anime-metadata-card grid gap-2 rounded-[14px] border p-3 text-xs sm:grid-cols-2 md:grid-cols-1 md:p-4"
 				>
-					<div>
-						<strong class="detail-label">Status:</strong>
-						<span class="detail-value">{data.anime.status || 'Unknown'}</span>
+					<div class="flex items-start gap-1.5">
+						<BadgeCheck class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
+						<span>
+							<strong class="detail-label">Status:</strong>
+							<span class="detail-value">{data.anime.status || 'Unknown'}</span>
+						</span>
 					</div>
-					<div>
-						<strong class="detail-label">Type:</strong>
-						<span class="detail-value">{data.anime.type || 'Anime'}</span>
+					<div class="flex items-start gap-1.5">
+						<Clapperboard class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
+						<span>
+							<strong class="detail-label">Type:</strong>
+							<span class="detail-value">{data.anime.type || 'Anime'}</span>
+						</span>
 					</div>
-					<div>
-						<strong class="detail-label">Episodes:</strong>
-						<span class="detail-value">{data.anime.episodes.length}</span>
+					<div class="flex items-start gap-1.5">
+						<ListVideo class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
+						<span>
+							<strong class="detail-label">Total Episodes:</strong>
+							<span class="detail-value">
+								{data.anime.totalEpisodes || data.anime.episodes.length}
+							</span>
+						</span>
 					</div>
-					{#if data.anime.year}
-						<div>
-							<strong class="detail-label">Year:</strong>
-							<span class="detail-value">{data.anime.year}</span>
+					{#if data.anime.japaneseTitle}
+						<div class="flex items-start gap-1.5">
+							<Languages class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
+							<span class="min-w-0">
+								<strong class="detail-label">Japanese:</strong>
+								<span class="detail-value">{data.anime.japaneseTitle}</span>
+							</span>
+						</div>
+					{/if}
+					{#if data.anime.englishTitle}
+						<div class="flex items-start gap-1.5">
+							<Languages class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
+							<span class="min-w-0">
+								<strong class="detail-label">English:</strong>
+								<span class="detail-value">{data.anime.englishTitle}</span>
+							</span>
+						</div>
+					{/if}
+					{#if data.anime.synonyms?.length}
+						<div class="flex items-start gap-1.5 sm:col-span-2 md:col-span-1">
+							<Languages class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
+							<span class="min-w-0">
+								<strong class="detail-label">Synonyms:</strong>
+								<span class="detail-value">{data.anime.synonyms.join(', ')}</span>
+							</span>
+						</div>
+					{/if}
+					{#if data.anime.year && !data.anime.released}
+						<div class="flex items-start gap-1.5">
+							<CalendarDays class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
+							<span>
+								<strong class="detail-label">Year:</strong>
+								<span class="detail-value">{data.anime.year}</span>
+							</span>
+						</div>
+					{/if}
+					{#if data.anime.duration}
+						<div class="flex items-start gap-1.5">
+							<Clock3 class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
+							<span>
+								<strong class="detail-label">Duration:</strong>
+								<span class="detail-value">{data.anime.duration}</span>
+							</span>
+						</div>
+					{/if}
+					{#if data.anime.season}
+						<div class="flex items-start gap-1.5">
+							<CalendarRange class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
+							<span>
+								<strong class="detail-label">Season:</strong>
+								<span class="detail-value">{data.anime.season}</span>
+							</span>
 						</div>
 					{/if}
 					{#if data.anime.studios?.length}
-						<div class="sm:col-span-2 md:col-span-1">
-							<strong class="detail-label">Studio:</strong>
-							<span class="detail-value">{data.anime.studios.join(', ')}</span>
+						<div class="flex items-start gap-1.5">
+							<Building2 class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
+							<span class="min-w-0">
+								<strong class="detail-label">Studio:</strong>
+								<span class="detail-value">{data.anime.studios.join(', ')}</span>
+							</span>
 						</div>
 					{/if}
-					<div>
-						<strong class="detail-label">Source:</strong>
-						<span class="detail-value capitalize">{data.source}</span>
+					{#if data.anime.producers?.length}
+						<div class="flex items-start gap-1.5">
+							<Factory class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
+							<span class="min-w-0">
+								<strong class="detail-label">Producers:</strong>
+								<span class="detail-value">{data.anime.producers.join(', ')}</span>
+							</span>
+						</div>
+					{/if}
+					{#if data.anime.released}
+						<div class="flex items-start gap-1.5">
+							<CalendarDays class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
+							<span>
+								<strong class="detail-label">Released:</strong>
+								<span class="detail-value">{data.anime.released}</span>
+							</span>
+						</div>
+					{/if}
+					{#if data.anime.sourceMaterial}
+						<div class="flex items-start gap-1.5">
+							<BookOpen class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
+							<span>
+								<strong class="detail-label">Source:</strong>
+								<span class="detail-value">{data.anime.sourceMaterial}</span>
+							</span>
+						</div>
+					{/if}
+					{#if data.anime.score}
+						<div class="flex items-start gap-1.5">
+							<Star class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
+							<span>
+								<strong class="detail-label">Score:</strong>
+								<span class="detail-value">{data.anime.score}</span>
+							</span>
+						</div>
+					{/if}
+					<div class="flex items-start gap-1.5">
+						<BookOpen class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
+						<span>
+							<strong class="detail-label">Provider:</strong>
+							<span class="detail-value capitalize">{data.source}</span>
+						</span>
 					</div>
 				</div>
 
@@ -265,9 +368,6 @@
 
 			<div class="min-w-0">
 				<div class="mb-3">
-					<p class="mb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
-						Anime · {data.source}
-					</p>
 					<h1 class="detail-title text-xl leading-tight font-bold md:text-3xl">
 						{data.anime.title}
 					</h1>
@@ -302,16 +402,18 @@
 				</div>
 
 				{#if data.anime.genres.length > 0}
-					<div class="mb-4 flex flex-wrap items-center gap-2">
+					<div class="series-genres mb-4 flex flex-wrap items-center gap-2">
 						<span class="detail-muted mr-1 text-xs font-semibold uppercase tracking-wider"
 							>Genres</span
 						>
 						{#each visibleGenres as genre (genre)}
-							<span
-								class="series-genre-tag rounded-full border px-2.5 py-1 text-[11px] font-medium"
+							<a
+								href={`/deep-search?tags=${encodeURIComponent(genre)}`}
+								title="Search genre: {genre}"
+								class="series-genre-tag max-w-full truncate px-1 py-1 text-[11px] font-medium capitalize transition"
 							>
 								{genre}
-							</span>
+							</a>
 						{/each}
 						{#if data.anime.genres.length > 8}
 							<button
@@ -559,8 +661,37 @@
 		background: rgba(255, 255, 255, 0.22);
 	}
 	.series-genre-tag {
-		border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+		position: relative;
+		display: inline-flex;
+		padding-bottom: 0.4rem;
 		color: color-mix(in srgb, var(--accent) 70%, white);
+	}
+	.series-genre-tag:hover,
+	.series-genres button:hover {
+		color: color-mix(in srgb, var(--accent) 85%, white);
+	}
+	.series-genre-tag::after {
+		position: absolute;
+		right: 0;
+		bottom: 0;
+		left: 0;
+		height: 1px;
+		border-radius: 9999px;
+		background: linear-gradient(
+			90deg,
+			transparent,
+			color-mix(in srgb, var(--accent) 78%, transparent) 22%,
+			color-mix(in srgb, var(--accent) 78%, transparent) 78%,
+			transparent
+		);
+		content: '';
+	}
+	:global(html.light) .series-genre-tag {
+		color: color-mix(in srgb, var(--accent) 78%, #18181b);
+	}
+	:global(html.light) .series-genre-tag:hover,
+	:global(html.light) .series-genres button:hover {
+		color: color-mix(in srgb, var(--accent) 88%, #18181b);
 	}
 	.series-tabs {
 		border-color: rgba(255, 255, 255, 0.16);

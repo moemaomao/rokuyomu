@@ -34,7 +34,7 @@ export class AnisailSource extends BaseAnimeSource implements IAnimeSource {
     return `/${path.replace(/^\/+|\/+$/g, "")}`;
   }
 
-  private extractSlug(value: string): string {
+  private extractSlug(value: string, episodePath = false): string {
     const parts = this.cleanId(value).split("/").filter(Boolean);
     const filtered = parts.filter(
       (part) =>
@@ -42,7 +42,16 @@ export class AnisailSource extends BaseAnimeSource implements IAnimeSource {
           part.toLowerCase(),
         ),
     );
-    return filtered.pop() || parts.pop() || "";
+    const slug = filtered.pop() || parts.pop() || "";
+    if (!episodePath && parts.includes("anime")) return slug;
+    return slug
+      .replace(/-(?:episode|ep|eps?)-?\d+(?:\.\d+)?(?:-sub-indo)?$/i, "")
+      .replace(/-\d+(?:\.\d+)?(?:-sub-indo)?$/i, "");
+  }
+
+  private animeSeriesId(value: string, episodePath = false): string {
+    const slug = this.extractSlug(value, episodePath);
+    return slug ? `/${slug}` : "";
   }
 
   private imageSource(element: cheerio.Cheerio<any>): string {
@@ -97,7 +106,8 @@ export class AnisailSource extends BaseAnimeSource implements IAnimeSource {
     cards.each((_, element) => {
       const card = $(element);
       const link = card.find("a").first();
-      const id = this.cleanId(link.attr("href") || "");
+      const sourcePath = this.cleanId(link.attr("href") || "");
+      const id = this.animeSeriesId(sourcePath, true);
       if (!id || seen.has(id)) return;
       seen.add(id);
 
@@ -109,7 +119,11 @@ export class AnisailSource extends BaseAnimeSource implements IAnimeSource {
       if (!title) return;
 
       const cardText = card.text();
-      const latestEpisode = this.parseEpisodeNumber(cardText, id) || undefined;
+      const episodeText = cardText.match(/(?:episode|ep)\s*[#:]?\s*(\d+(?:\.\d+)?)/i);
+      const episodePath = sourcePath.match(
+        /-(?:episode|ep|eps?)-?(\d+(?:\.\d+)?)(?:-sub-indo)?$/i,
+      ) || sourcePath.match(/-(\d+(?:\.\d+)?)(?:-sub-indo)?$/i);
+      const latestEpisode = Number(episodeText?.[1] || episodePath?.[1]) || undefined;
       results.push({
         id,
         title,
@@ -130,7 +144,7 @@ export class AnisailSource extends BaseAnimeSource implements IAnimeSource {
         const title = this.cleanTitle(
           link.text().trim() || link.attr("title") || "",
         );
-        const id = this.cleanId(link.attr("href") || "");
+        const id = this.animeSeriesId(link.attr("href") || "", true);
         if (title.length < 3 || !id || seen.has(id)) return;
         seen.add(id);
         results.push({ id, title, cover: "", sourceId: this.id });
@@ -160,7 +174,7 @@ export class AnisailSource extends BaseAnimeSource implements IAnimeSource {
     ).each((_, element) => {
       const card = $(element);
       const link = card.find("a").first();
-      const id = this.cleanId(link.attr("href") || "");
+      const id = this.animeSeriesId(link.attr("href") || "");
       if (!id || seen.has(id)) return;
       seen.add(id);
 
@@ -183,10 +197,8 @@ export class AnisailSource extends BaseAnimeSource implements IAnimeSource {
 
   async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
     const slug = this.extractSlug(animeId) || animeId.replace(/^\/+|\/+$/g, "");
-    const id = animeId.includes("/anime/")
-      ? this.cleanId(animeId)
-      : `/anime/${slug}`;
-    const $ = cheerio.load(await this.fetchHtml(`${id.replace(/\/+$/, "")}/`));
+    const id = `/anime/${slug}`;
+    const $ = cheerio.load(await this.fetchHtml(`${id}/`));
     const title =
       $("h1.entry-title, h1, .anime-title, .title").first().text().trim() ||
       $('meta[property="og:title"]').attr("content") ||

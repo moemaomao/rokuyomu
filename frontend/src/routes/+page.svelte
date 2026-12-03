@@ -492,6 +492,29 @@
 		img.src = `/api/proxy?url=${encodeURIComponent(original)}&source=${src}`;
 	}
 
+	function seriesHref(manga: PageData['mangas'][number]): string {
+		const sourceId = manga.sourceId || '';
+		let id = manga.id.startsWith('/') ? manga.id : `/${manga.id}`;
+		const isAnimeItem =
+			isAnimeBrowse ||
+			sourceId === 'anisail' ||
+			animeSources.some((source) => source.id === sourceId);
+
+		if (isAnimeItem) {
+			if (sourceId === 'anisail') {
+				const slug = id
+					.split('/')
+					.filter(Boolean)
+					.pop()
+					?.replace(/-(?:episode|ep|eps?)-?\d+(?:\.\d+)?(?:-sub-indo)?$/i, '')
+					.replace(/-\d+(?:\.\d+)?(?:-sub-indo)?$/i, '');
+				if (slug) id = `/${slug}`;
+			}
+			return `/anime/series/${sourceId}${id}`;
+		}
+		return `/series/${sourceId}${id}${selectedLang !== 'all' ? `?lang=${selectedLang}` : ''}`;
+	}
+
 	async function navigate(params: URLSearchParams) {
 		const qs = params.toString();
 		const targetSource = params.get('source') || '';
@@ -1133,9 +1156,7 @@
 						>
 							{#each section.mangas as manga, i (`${manga.sourceId ?? 'x'}:${manga.id}:${i}`)}
 								<a
-									href={isAnimeBrowse
-										? `/anime/series/${manga.sourceId}${manga.id}`
-										: `/series/${manga.sourceId}${manga.id}${selectedLang !== 'all' ? `?lang=${selectedLang}` : ''}`}
+									href={seriesHref(manga)}
 									class="group block"
 								>
 									<div
@@ -1372,9 +1393,7 @@
 				>
 					{#each mangas as manga, i (`${manga.sourceId ?? 'x'}:${manga.id}:${i}`)}
 						<a
-							href={isAnimeBrowse
-								? `/anime/series/${manga.sourceId}${manga.id}`
-								: `/series/${manga.sourceId}${manga.id}${selectedLang !== 'all' ? `?lang=${selectedLang}` : ''}`}
+							href={seriesHref(manga)}
 							class="group block"
 						>
 							<div

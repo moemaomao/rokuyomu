@@ -1,4 +1,4 @@
-import { error } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
 import { getCached } from '$lib/server/cache';
 import { remoteAnimeDetails } from '$lib/server/scraperClient';
 import type { AnimeDetails } from '$lib/server/sources/types-anime';
@@ -27,6 +27,18 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
 	const idParts = Array.isArray(params.id) ? params.id : [params.id];
 	const animeId = `/${idParts.filter(Boolean).join('/')}`;
 	if (!sourceId || animeId === '/') throw error(400, 'Invalid anime path');
+	if (sourceId === 'anisail') {
+		const lastIdPart = idParts[idParts.length - 1] || '';
+		const slug = lastIdPart
+			.replace(/-(?:episode|ep|eps?)-?\d+(?:\.\d+)?(?:-sub-indo)?$/i, '')
+			.replace(/-\d+(?:\.\d+)?(?:-sub-indo)?$/i, '');
+		if (slug && (idParts.length !== 1 || slug !== lastIdPart)) {
+			throw redirect(
+				308,
+				`/anime/series/${encodeURIComponent(sourceId)}/${encodeURIComponent(slug)}${url.search}`
+			);
+		}
+	}
 
 	const cacheKey = `anime:${sourceId}:${animeId}`;
 	let anime: AnimeDetails;
