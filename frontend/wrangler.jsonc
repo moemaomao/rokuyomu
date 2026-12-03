@@ -26,7 +26,7 @@
 	},
 	"kv_namespaces": [
 		{
-			"binding": "rokuyomu_cache",
+			"binding": "MIKOROKU_CACHE",
 			"id": "f2fb02bd870b499ebf7cc13662e44a81"
 		}
 	],
