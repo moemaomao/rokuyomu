@@ -350,7 +350,9 @@ export class AnisailSource extends BaseAnimeSource {
 		const seen = new Set<string>();
 
 		const push = (label: string, url: string) => {
-			const abs = this.absUrl(url);
+			const rawUrl = url.trim();
+			if (!rawUrl || rawUrl === '#' || /^javascript:/i.test(rawUrl)) return;
+			const abs = this.absUrl(rawUrl);
 			if (!abs || seen.has(abs)) return;
 			seen.add(abs);
 			streams.push({
@@ -361,32 +363,126 @@ export class AnisailSource extends BaseAnimeSource {
 			});
 		};
 
-		// Server / mirror list
-		$(
-			'select option, .player-option, .server-list a, .mirror a, [data-player], .east_player_option'
-		).each((_, el) => {
-			const $el = $(el);
+		const extractIframe = (content: string): string | null => {
+			const $response = cheerio.load(content);
+			const iframe =
+				$response('iframe').first().attr('src') ||
+				$response('iframe').first().attr('data-src');
+			if (iframe) return iframe;
+
+			const match =
+				content.match(/<iframe[^>]+src=["']([^"']+)["']/i) ||
+				content.match(/src=["'](https?:\/\/[^"']+)["']/i);
+			return match?.[1] || null;
+		};
+
+		const failures: string[] = [];
+		const options = $(
+			'.east_player_option, .player-option, li.east_player_option, [data-post][data-nume], .mirror, .server'
+		);
+		const ajaxUrl = this.absUrl('/wp-admin/admin-ajax.php');
+		const tasks: Promise<void>[] = [];
+
+		options.each((_, el) => {
+			const $option = $(el);
+			const nume = $option.attr('data-nume') || $option.attr('data-server') || '';
+			const post = $option.attr('data-post') || $option.attr('data-id') || '';
+			const type = $option.attr('data-type') || 'schtml';
 			const label =
-				$el.text().trim() ||
-				$el.attr('data-label') ||
-				$el.attr('title') ||
-				'Server';
-			const value =
-				$el.attr('value') ||
-				$el.attr('data-url') ||
-				$el.attr('href') ||
-				$el.attr('data-player') ||
-				'';
-			if (!value || value === '#') return;
-			push(label, value);
+				$option.find('span').first().text().trim() ||
+				$option.text().replace(/\s+/g, ' ').trim() ||
+				`Server ${nume || tasks.length + 1}`;
+
+			if (!nume || !post) return;
+
+			tasks.push(
+				(async () => {
+					try {
+						const body = new URLSearchParams({
+							action: 'player_ajax',
+							post,
+							nume,
+							type
+						});
+						const response = await fetch(ajaxUrl, {
+							method: 'POST',
+							headers: {
+								...this.headers,
+								'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+								Referer: this.absUrl(path),
+								'X-Requested-With': 'XMLHttpRequest'
+							},
+							body
+						});
+						if (!response.ok) {
+							throw new Error(`Player request failed: ${response.status} ${response.statusText}`);
+						}
+
+						const raw = await response.text();
+						let src: string | null = null;
+						try {
+							const json = JSON.parse(raw) as {
+								iframe?: string;
+								url?: string;
+								embed?: string;
+								data?: string;
+							};
+							src = json.iframe || json.url || json.embed || null;
+							if (!src && json.data) src = extractIframe(json.data);
+						} catch {
+							src = extractIframe(raw);
+						}
+
+						if (!src) src = extractIframe(raw);
+						if (src) {
+							push(label, src);
+						} else if (failures.length < 3) {
+							failures.push(`${label}: response did not contain a player URL`);
+						}
+					} catch (error) {
+						if (failures.length < 3) {
+							const message = error instanceof Error ? error.message : String(error);
+							failures.push(`${label}: ${message}`);
+						}
+					}
+				})()
+			);
 		});
 
-		// Fallback iframe
+		await Promise.all(tasks);
+
+		// Fallback for non-AJAX player values.
+		if (!streams.length) {
+			$(
+				'select option, .player-option, .server-list a, .mirror a, [data-player], .east_player_option, .mirror-list a'
+			).each((_, el) => {
+				const $element = $(el);
+				const label =
+					$element.text().trim() ||
+					$element.attr('data-label') ||
+					$element.attr('title') ||
+					'Server';
+				const value =
+					$element.attr('value') ||
+					$element.attr('data-url') ||
+					$element.attr('href') ||
+					$element.attr('data-player') ||
+					$element.attr('data-src') ||
+					'';
+				push(label, value);
+			});
+		}
+
 		if (!streams.length) {
 			$('iframe').each((_, el) => {
 				const src = $(el).attr('src') || $(el).attr('data-src') || '';
 				if (src) push('Embed', src);
 			});
+		}
+
+		if (!streams.length) {
+			const details = failures.length ? ` ${failures.join('; ')}` : '';
+			throw new Error(`No playable stream sources found for ${path}.${details}`);
 		}
 
 		return streams;
