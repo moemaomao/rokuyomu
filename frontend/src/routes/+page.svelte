@@ -823,6 +823,10 @@
 		return map[l] || '';
 	}
 
+	function cardLanguageFlag(manga: PageData['mangas'][number]): string {
+		return isAnimeBrowse ? getSourceMeta(manga.sourceId).flag : listChapterFlag(manga.lang);
+	}
+
 	function sourceName(id: string) {
 		const sourceCatalog = isAnimeBrowse ? animeSources : sources;
 		return sourceCatalog.find((s) => s.id === id)?.name || id;
@@ -1202,12 +1206,15 @@
 
 											{#if !shouldHideBadge('chapter', prefs) && (manga.latestChapter || (manga as any).chapter)}
 												<span class="badge-stick badge-stick-ch badge-chapter absolute top-[14px] left-0 z-20 sm:top-[17px]">
-													{#if listChapterFlag(manga.lang)}
+													{#if cardLanguageFlag(manga)}
 														<span
-															class="fi fi-{listChapterFlag(manga.lang)} text-[8px] leading-none sm:text-[9px]"
+															class="fi fi-{cardLanguageFlag(manga)} text-[8px] leading-none sm:text-[9px]"
 														></span>
 													{/if}
-													<span>Ch. {manga.latestChapter || (manga as any).chapter}</span>
+													<span>
+														{isAnimeBrowse ? 'Ep.' : 'Ch.'}
+														{manga.latestChapter || (manga as any).chapter}
+													</span>
 												</span>
 											{/if}
 
@@ -1439,12 +1446,15 @@
 
 									{#if !shouldHideBadge('chapter', prefs) && (manga.latestChapter || (manga as any).chapter)}
 										<span class="badge-stick badge-stick-ch badge-chapter absolute top-[14px] left-0 z-20 sm:top-[17px]">
-											{#if listChapterFlag(manga.lang)}
+											{#if cardLanguageFlag(manga)}
 												<span
-													class="fi fi-{listChapterFlag(manga.lang)} text-[8px] leading-none sm:text-[9px]"
+													class="fi fi-{cardLanguageFlag(manga)} text-[8px] leading-none sm:text-[9px]"
 												></span>
 											{/if}
-											<span>Ch. {manga.latestChapter || (manga as any).chapter}</span>
+											<span>
+												{isAnimeBrowse ? 'Ep.' : 'Ch.'}
+												{manga.latestChapter || (manga as any).chapter}
+											</span>
 										</span>
 									{/if}
 

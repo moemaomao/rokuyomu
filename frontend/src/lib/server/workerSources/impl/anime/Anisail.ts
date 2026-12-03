@@ -10,9 +10,6 @@
  * ID format:
  *   anime   : {slug}          (tanpa /anime/)
  *   episode : full pathname   (contoh: /judul-episode-1/)
- *
- * Frontend Worker — tanpa cfCookieJar.
- * Catatan: site sering kena CF.
  */
 
 import * as cheerio from 'cheerio';
@@ -103,9 +100,23 @@ export class AnisailSource extends BaseAnimeSource {
 
 	private isDownloadHost(url: string, text = ''): boolean {
 		const u = `${url} ${text}`.toLowerCase();
-		return /gofile|filedon|acefile|pixeldrain|pixel|mediafire|mega|dropbox|kamado|udon|krakenfiles|racaty|hxfile|solidfiles|userscloud|dbree|anonfiles|zippyshare/i.test(
+		return /gofile|filedon|acefile|pixeldrain|mediafire|mega\.nz|mega\.co|dropbox|kamado|udon|krakenfiles|racaty|hxfile|solidfiles|userscloud|dbree|anonfiles|zippyshare|gofile\.io|pixeldrain\.com|acefile\.co/i.test(
 			u
 		);
+	}
+
+	private isValidExternalDownload(url: string): boolean {
+		try {
+			const abs = this.absUrl(url);
+			const u = new URL(abs);
+			const host = u.hostname.replace(/^www\./, '').toLowerCase();
+			if (!host) return false;
+			if (host === 'anisail.com' || host.endsWith('.anisail.com')) return false;
+			if ((u.pathname === '/' || u.pathname === '') && !u.search) return false;
+			return this.isDownloadHost(abs, host);
+		} catch {
+			return false;
+		}
 	}
 
 	// ── Latest ──────────────────────────────────────────────────────────────
@@ -250,6 +261,158 @@ export class AnisailSource extends BaseAnimeSource {
 		return out;
 	}
 
+	private extractMeta($: cheerio.CheerioAPI): Record<string, string> {
+		const meta: Record<string, string> = {};
+		const set = (rawKey: string, value: string) => {
+			const k = rawKey
+				.toLowerCase()
+				.replace(/[:\s]+$/g, '')
+				.replace(/\s+/g, ' ')
+				.trim();
+			const v = value.replace(/\s+/g, ' ').trim();
+			if (!k || !v || v.length > 200) return;
+
+			const map: Array<[RegExp, string]> = [
+				[/^japanese$/, 'japanese'],
+				[/^english$/, 'english'],
+				[/^synonyms?$/, 'synonyms'],
+				[/^status$/, 'status'],
+				[/^type$|^tipe$/, 'type'],
+				[/^source$/, 'source'],
+				[/^duration$|^durasi$/, 'duration'],
+				[/^total\s*episodes?$|^episodes?$/, 'total episodes'],
+				[/^season$|^musim$/, 'season'],
+				[/^studios?$/, 'studio'],
+				[/^producers?$|^produser$/, 'producers'],
+				[/^released?$|^dirilis$|^aired$|^rilis$/, 'released'],
+				[/^score$|^rating$/, 'score']
+			];
+			for (const [re, key] of map) {
+				if (re.test(k)) {
+					if (!meta[key] || meta[key].length > v.length) meta[key] = v;
+					return;
+				}
+			}
+		};
+
+		const scanText = (t: string) => {
+			const text = t.replace(/\s+/g, ' ').trim();
+			if (!text || text.length > 180) return;
+			const colon = text.match(
+				/^(Japanese|English|Synonyms|Status|Type|Tipe|Source|Duration|Durasi|Total\s*Episodes?|Episodes?|Season|Musim|Studio|Producers?|Produser|Released?|Dirilis|Aired|Rilis|Score|Rating)\s*:?\s*(.+)$/i
+			);
+			if (colon) set(colon[1], colon[2]);
+		};
+
+		$('.spe span, .infoanime .spe span, .infox .spe span, .anime-info span, .info-content span, .alterego span').each(
+			(_, el) => {
+				const $el = $(el);
+				const $b = $el.find('b, strong').first();
+				if ($b.length) {
+					const label = $b.text().replace(/:/g, '').trim();
+					const value = $el
+						.clone()
+						.children('b, strong')
+						.remove()
+						.end()
+						.text()
+						.replace(/^[:\s]+/, '')
+						.trim();
+					if (label && value) set(label, value);
+					return;
+				}
+				scanText($el.text());
+			}
+		);
+
+		$('.infoanime, .infox, .anime-info, .spe, .detail, .data').find('span, div, p, li').each((_, el) => {
+			const $el = $(el);
+			if ($el.children().length > 3) return;
+			scanText($el.text());
+		});
+
+		if (meta['status']) {
+			const m = meta['status'].match(
+				/\b(ongoing|completed|complete|finished|hiatus|upcoming)\b/i
+			);
+			if (m) meta['status'] = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
+			else if (meta['status'].length > 40) delete meta['status'];
+		}
+		if (meta['type']) {
+			const m = meta['type'].match(/\b(TV|OVA|ONA|Movie|Special|Music)\b/i);
+			if (m) meta['type'] = m[1];
+			else if (meta['type'].length > 20) delete meta['type'];
+		}
+		if (meta['season']) {
+			const s = meta['season'];
+			const ok =
+				/^(winter|spring|summer|fall|autumn)\s+\d{4}$/i.test(s) ||
+				/^s(?:eason)?\s*\d+$/i.test(s) ||
+				/^\d{4}$/.test(s);
+			if (!ok && s.length > 30) delete meta['season'];
+		}
+
+		const score =
+			$('[itemprop="ratingValue"]').first().text().trim() ||
+			$('.ratingvalue, .score, .rtg').first().text().replace(/[^\d.]/g, '').trim();
+		if (score && /^\d+(\.\d+)?$/.test(score)) meta['score'] = score;
+
+		return meta;
+	}
+
+	private extractGenres($: cheerio.CheerioAPI): string[] {
+		const genres: string[] = [];
+		const seen = new Set<string>();
+		const add = (g: string) => {
+			const v = g.replace(/\s+/g, ' ').trim();
+			if (!v || v.length > 28) return;
+			if (/^(more|genre|genres|genred|genre\s*:|\d+)$/i.test(v)) return;
+			const key = v.toLowerCase();
+			if (seen.has(key)) return;
+			seen.add(key);
+			genres.push(v);
+		};
+
+		const selectors = [
+			'.infoanime .genre-info a',
+			'.infox .genre-info a',
+			'.genre-info a',
+			'.genxed a',
+			'.genres a',
+			'.genre a',
+			'span.genre a',
+			'.info-content a[href*="/genre/"]',
+			'a[href*="/genre/"]',
+			'a[href*="/genres/"]'
+		];
+		for (const sel of selectors) {
+			$(sel).each((_, el) => add($(el).text()));
+			if (genres.length) return genres;
+		}
+
+		const genreTextSources = [
+			$('.infoanime, .infox, .spe, .anime-info, .detail').text(),
+			$('body').text().slice(0, 8000)
+		];
+		for (const blob of genreTextSources) {
+			const m = blob.match(/Genre\s*:?\s*([A-Za-z0-9][A-Za-z0-9\s,/&-]{2,120}?)(?:\n|Status|Type|Tipe|Studio|Score|Episode|Durasi|Duration|$)/i);
+			if (!m?.[1]) continue;
+			for (const part of m[1].split(/[,|/]/)) add(part);
+			if (genres.length) break;
+		}
+
+		return genres;
+	}
+
+	private cleanDescription(raw: string): string {
+		let t = raw.replace(/\s+/g, ' ').trim();
+		t = t.split(
+			/\b(?:Tipe|Type|Genre|Status|Studio|Produser|Producers|Dirilis|Released|Musim|Season|Skor|Score|Duration|Durasi|Total Episode|Japanese|English|Synonyms|Alternatif|Checking|Download\s*BATCH|Terakhir Nonton)\s*:/i
+		)[0];
+		t = t.replace(/\s*(Subtitle Indonesia)\s*$/i, '').trim();
+		return t.slice(0, 2000);
+	}
+
 	// ── Details ─────────────────────────────────────────────────────────────
 	async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
 		const slug = this.extractSlug(animeId) || animeId.replace(/^\/+|\/+$/g, '');
@@ -259,28 +422,27 @@ export class AnisailSource extends BaseAnimeSource {
 		const $ = cheerio.load(html);
 
 		const title =
-			$('h1.entry-title, h1, .anime-title, .title').first().text().trim() ||
+			$('h1.entry-title, .infoanime h1, h1').first().text().trim() ||
 			$('meta[property="og:title"]').attr('content') ||
 			slug;
 
 		const cover = this.absUrl(
-			this.imgSrc($('.thumb img, .cover img, .poster img').first()) ||
-				$('meta[property="og:image"]').attr('content') ||
+			$('meta[property="og:image"]').attr('content') ||
+				$('meta[name="twitter:image"]').attr('content') ||
+				this.imgSrc($('.thumb img, .cover img, .poster img, .infoanime img').first()) ||
 				''
 		);
 
-		const description =
-			$('.sinopsis, .entry-content, .desc, .synopsis, .description')
+		const description = this.cleanDescription(
+			$('.infoanime .desc .entry-content-single, .desc .entry-content-single, .sinopsis, .infoanime .desc, .synopsis')
 				.first()
-				.text()
-				.replace(/\s+/g, ' ')
-				.trim() || '';
+				.text() ||
+				$('.entry-content p').first().text() ||
+				''
+		);
 
-		const genres: string[] = [];
-		$('.genre a, .genres a, a[href*="/genre/"]').each((_, el) => {
-			const g = $(el).text().trim();
-			if (g && !genres.includes(g)) genres.push(g);
-		});
+		const meta = this.extractMeta($);
+		const genres = this.extractGenres($);
 
 		const episodes: AnimeEpisode[] = [];
 		const seenEp = new Set<string>();
@@ -346,6 +508,12 @@ export class AnisailSource extends BaseAnimeSource {
 
 		episodes.sort((a, b) => b.number - a.number);
 
+		const yearRaw = meta['released'] || meta['season'] || '';
+		const yearMatch = yearRaw.match(/(20\d{2}|19\d{2})/);
+		const totalEpisodes =
+			meta['total episodes'] ||
+			(episodes.length ? String(Math.max(...episodes.map((e) => e.number))) : undefined);
+
 		return {
 			id: path.replace(/\/+$/, '') || `/anime/${slug}`,
 			title: this.cleanTitle(title),
@@ -354,7 +522,27 @@ export class AnisailSource extends BaseAnimeSource {
 			description,
 			genres,
 			episodes,
-			latestEpisode: episodes[0]?.number
+			latestEpisode: episodes[0]?.number,
+			status: meta['status'],
+			type: meta['type'] || 'Anime',
+			studios: meta['studio']
+				? meta['studio'].split(/[,;]/).map((s) => s.trim()).filter(Boolean)
+				: undefined,
+			producers: meta['producers']
+				? meta['producers'].split(/[,;]/).map((s) => s.trim()).filter(Boolean)
+				: undefined,
+			japaneseTitle: meta['japanese'],
+			englishTitle: meta['english'],
+			synonyms: meta['synonyms']
+				? meta['synonyms'].split(/[,;]/).map((s) => s.trim()).filter(Boolean)
+				: undefined,
+			sourceMaterial: meta['source'],
+			duration: meta['duration'],
+			totalEpisodes,
+			season: meta['season'],
+			released: meta['released'],
+			score: meta['score'],
+			year: yearMatch ? parseInt(yearMatch[1], 10) : undefined
 		};
 	}
 
@@ -363,9 +551,11 @@ export class AnisailSource extends BaseAnimeSource {
 		const seen = new Set<string>();
 
 		const pushDl = (label: string, href: string) => {
-			const abs = this.absUrl(href);
+			const raw = (href || '').trim();
+			if (!raw || raw === '#' || /^javascript:/i.test(raw) || /^mailto:/i.test(raw)) return;
+			if (!this.isValidExternalDownload(raw)) return;
+			const abs = this.absUrl(raw);
 			if (!abs || seen.has(abs)) return;
-			if (/javascript:|#|mailto:/i.test(abs)) return;
 			seen.add(abs);
 			out.push({
 				label,
@@ -375,35 +565,54 @@ export class AnisailSource extends BaseAnimeSource {
 			});
 		};
 
-		$('tr, .dl-item, .download-item, li, .row, div').each((_, el) => {
-			const $row = $(el);
-			const rowText = $row.text().replace(/\s+/g, ' ').trim();
-			const qualityMatch = rowText.match(/\b(360|480|720|1080|1440|2160)p?\b/i);
-			if (!qualityMatch) return;
-			const $links = $row.find('a[href]');
-			if (!$links.length) return;
+		const pickHref = ($el: cheerio.Cheerio<any>): string => {
+			const direct = (
+				$el.attr('href') ||
+				$el.attr('data-href') ||
+				$el.attr('data-url') ||
+				$el.attr('data-link') ||
+				$el.attr('data-src') ||
+				$el.attr('data-wpel-link') ||
+				''
+			).trim();
+			if (direct && direct !== '#' && !/^javascript:/i.test(direct)) return direct;
 
-			const quality = qualityMatch[1].replace(/p$/i, '') + 'p';
+			const onclick = ($el.attr('onclick') || '').trim();
+			if (onclick) {
+				const m =
+					onclick.match(/(?:window\.open|location\.href|location\.assign)\s*\(\s*['"]([^'"]+)['"]/i) ||
+					onclick.match(/['"](https?:\/\/[^'"]+)['"]/i);
+				if (m?.[1]) return m[1].trim();
+			}
+			return '';
+		};
 
-			$links.each((__, a) => {
-				const $a = $(a);
-				const href = ($a.attr('href') || '').trim();
-				if (!href) return;
-				const host = $a.text().replace(/\s+/g, ' ').trim() || 'Download';
-				if (!this.isDownloadHost(href, host) && host.length > 24) return;
-				// skip internal non-download
-				if (/streaming-download|\/anime\/|\/episode/i.test(href) && !this.isDownloadHost(href, host)) {
-					return;
-				}
-				pushDl(`${quality} · ${host}`, href);
-			});
-		});
+		$('tr, .dl-item, .download-item, li, .row, .list-download li, table tbody tr').each(
+			(_, el) => {
+				const $row = $(el);
+				const rowText = $row.text().replace(/\s+/g, ' ').trim();
+				const qualityMatch = rowText.match(/\b(360|480|720|1080|1440|2160)p?\b/i);
+				if (!qualityMatch) return;
 
-		// fallback: semua link hoster di halaman
+				const quality = qualityMatch[1].replace(/p$/i, '') + 'p';
+				const $links = $row.find('a, [data-href], [data-url], [data-link]');
+				if (!$links.length) return;
+
+				$links.each((__, a) => {
+					const $a = $(a);
+					const href = pickHref($a);
+					if (!href) return;
+					const host = $a.text().replace(/\s+/g, ' ').trim() || 'Download';
+					if (host.length > 30 && !this.isDownloadHost(href, host)) return;
+					pushDl(`${quality} · ${host}`, href);
+				});
+			}
+		);
+
 		if (!out.length) {
-			$('a[href]').each((_, el) => {
+			$('a, [data-href], [data-url]').each((_, el) => {
 				const $a = $(el);
-				const href = ($a.attr('href') || '').trim();
+				const href = pickHref($a);
 				const host = $a.text().replace(/\s+/g, ' ').trim();
 				if (!href || !this.isDownloadHost(href, host)) return;
 				const quality =
@@ -455,7 +664,6 @@ export class AnisailSource extends BaseAnimeSource {
 			return iframe || null;
 		};
 
-		// 1) mirror option data-em
 		$('.mirror option[data-em], select option[data-em], [data-em]').each((_, el) => {
 			const $option = $(el);
 			const src = extractIframe($option.attr('data-em') || '');
@@ -468,7 +676,6 @@ export class AnisailSource extends BaseAnimeSource {
 			}
 		});
 
-		// 2) player_ajax
 		const failures: string[] = [];
 		const options = $(
 			'.east_player_option, .player-option, li.east_player_option, [data-post][data-nume]'
@@ -584,28 +791,52 @@ export class AnisailSource extends BaseAnimeSource {
 		}
 
 		const downloadPageUrls = new Set<string>();
-		$('a[href*="streaming-download"], a[href*="download"]').each((_, el) => {
+
+		$('a[href*="streaming-download"]').each((_, el) => {
 			const href = ($(el).attr('href') || '').trim();
-			if (!href) return;
-			if (/streaming-download/i.test(href)) {
-				downloadPageUrls.add(this.absUrl(href));
+			if (href) downloadPageUrls.add(this.absUrl(href));
+		});
+
+		$('[data-post]').each((_, el) => {
+			const post = ($(el).attr('data-post') || '').trim();
+			if (/^\d+$/.test(post)) {
+				downloadPageUrls.add(this.absUrl(`/streaming-download/?id=${post}`));
 			}
 		});
 
-		if (!downloadPageUrls.size) {
-			const bodyClass = $('body').attr('class') || '';
-			const postMatch =
-				bodyClass.match(/postid-(\d+)/i) ||
-				$('article').attr('id')?.match(/(\d+)/) ||
-				$('link[rel="shortlink"]').attr('href')?.match(/[?&]p=(\d+)/i);
-			if (postMatch?.[1]) {
-				downloadPageUrls.add(this.absUrl(`/streaming-download/?id=${postMatch[1]}`));
-			}
+		const bodyClass = $('body').attr('class') || '';
+		const postCandidates = [
+			bodyClass.match(/postid-(\d+)/i)?.[1],
+			$('article[id]').attr('id')?.match(/(\d+)/)?.[1],
+			$('link[rel="shortlink"]').attr('href')?.match(/[?&]p=(\d+)/i)?.[1],
+			html.match(/["']post[_-]?id["']\s*[:=]\s*["']?(\d+)/i)?.[1],
+			html.match(/streaming-download\/?\?id=(\d+)/i)?.[1]
+		].filter(Boolean) as string[];
+		for (const id of postCandidates) {
+			downloadPageUrls.add(this.absUrl(`/streaming-download/?id=${id}`));
 		}
+
+		$('a[href*="download"], button[onclick*="download"], [data-url*="streaming-download"]').each(
+			(_, el) => {
+				const href = (
+					$(el).attr('href') ||
+					$(el).attr('data-url') ||
+					$(el).attr('onclick') ||
+					''
+				).trim();
+				const m = href.match(/streaming-download[^"'\\\s]*[?&]id=(\d+)/i);
+				if (m?.[1]) {
+					downloadPageUrls.add(this.absUrl(`/streaming-download/?id=${m[1]}`));
+				}
+			}
+		);
 
 		for (const dlPage of downloadPageUrls) {
 			try {
 				const dlHtml = await this.fetchHtml(dlPage);
+				if (/just a moment|cf-browser-verification|challenge-platform/i.test(dlHtml)) {
+					continue;
+				}
 				const $dl = cheerio.load(dlHtml);
 				for (const item of this.parseDownloadPage($dl, dlPage)) {
 					if (seen.has(item.url)) continue;
@@ -613,21 +844,28 @@ export class AnisailSource extends BaseAnimeSource {
 					streams.push(item);
 				}
 			} catch {
+				/* ignore */
 			}
 		}
 
-		$('.download a[href], .dlbox a[href], .list-download a[href], #download a[href], .entry-content a[href]').each(
-			(_, el) => {
-				const $a = $(el);
-				const href = ($a.attr('href') || '').trim();
-				const host = $a.text().replace(/\s+/g, ' ').trim();
-				if (!href || !this.isDownloadHost(href, host)) return;
-				const quality =
-					$a.closest('tr, li, div').text().match(/\b(360|480|720|1080)p?\b/i)?.[1] || '';
-				const q = quality ? `${quality.replace(/p$/i, '')}p · ` : '';
-				push(`${q}${host || 'Download'}`, href, true);
-			}
-		);
+		$(
+			'.download a, .dlbox a, .list-download a, #download a, .soraddlx a, .entry-content a'
+		).each((_, el) => {
+			const $a = $(el);
+			const href = (
+				$a.attr('href') ||
+				$a.attr('data-href') ||
+				$a.attr('data-url') ||
+				$a.attr('data-link') ||
+				''
+			).trim();
+			const host = $a.text().replace(/\s+/g, ' ').trim();
+			if (!href || !this.isValidExternalDownload(href)) return;
+			const quality =
+				$a.closest('tr, li, div').text().match(/\b(360|480|720|1080)p?\b/i)?.[1] || '';
+			const q = quality ? `${quality.replace(/p$/i, '')}p · ` : '';
+			push(`${q}${host || 'Download'}`, href, true);
+		});
 
 		if (!streams.length) {
 			const details = failures.length ? ` ${failures.join('; ')}` : '';
