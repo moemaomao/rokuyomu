@@ -95,6 +95,11 @@
 	const latestEpisode = $derived(
 		[...data.anime.episodes].sort((left, right) => right.number - left.number)[0] || null
 	);
+	const selectedEpisodeHeading = $derived(
+		selectedEpisode && data.source.toLowerCase() === 'samehadaku'
+			? `${data.anime.title} - Episode ${selectedEpisode.number}`
+			: selectedEpisode?.title
+	);
 
 	onMount(() => {
 		bookmarked = isBookmarked(data.anime.id, data.source);
@@ -714,7 +719,7 @@
 						<div
 							class="mb-3 flex min-w-0 items-start justify-between gap-2 px-3 pt-3 md:px-0 md:pt-0"
 						>
-							<h2 class="detail-title min-w-0 flex-1 font-semibold">{selectedEpisode.title}</h2>
+							<h2 class="detail-title min-w-0 flex-1 font-semibold">{selectedEpisodeHeading}</h2>
 							<button
 								type="button"
 								onclick={() => {
