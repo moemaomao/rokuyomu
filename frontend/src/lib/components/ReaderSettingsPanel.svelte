@@ -84,16 +84,13 @@
       role="dialog"
       aria-modal="true"
       aria-labelledby="reader-settings-title"
-      class="reader-settings-panel absolute inset-y-0 right-0 flex w-[260px] max-w-[100vw] flex-col border-l shadow-2xl {isDark
+      class="reader-settings-panel absolute inset-y-0 right-0 flex w-[280px] max-w-[100vw] flex-col border-l shadow-2xl {isDark
         ? 'border-white/10 bg-zinc-950 text-zinc-100'
         : 'border-zinc-200 bg-white text-zinc-900'}"
     >
       <header
-        class="flex shrink-0 items-center justify-between border-b border-current/10 px-5 py-4"
+        class="flex h-[49px] shrink-0 items-center gap-2 border-b border-current/10 px-5 sm:h-[57px]"
       >
-        <h2 id="reader-settings-title" class="m-0 text-lg font-semibold">
-          Reader Settings
-        </h2>
         <button
           type="button"
           class="rounded-lg p-2 text-current/70 transition hover:bg-current/10 hover:text-current"
@@ -110,6 +107,9 @@
             <path d="m18 6-12 12M6 6l12 12" />
           </svg>
         </button>
+        <h2 id="reader-settings-title" class="m-0 text-lg font-semibold">
+          Reader Settings
+        </h2>
       </header>
 
       <div
@@ -273,14 +273,14 @@
             >
             <input
               type="range"
-              min="0.5"
+              min="0.1"
               max="3"
               step="0.1"
               bind:value={settings.autoScrollSpeed}
             />
           </label>
           <div class="mt-3 flex gap-2">
-            {#each [{ label: "Low", speed: 0.7 }, { label: "Normal", speed: 1 }, { label: "High", speed: 1.6 }] as preset}
+            {#each [{ label: "Low", speed: 0.2 }, { label: "Normal", speed: 1 }, { label: "High", speed: 1.6 }] as preset}
               <button
                 type="button"
                 class="settings-chip"
@@ -501,7 +501,7 @@
 
   @media (min-width: 640px) {
     :global(html.reader-settings-open .reader-header-actions) {
-      transform: translateX(-260px);
+      transform: translateX(-280px);
     }
   }
 </style>

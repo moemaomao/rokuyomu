@@ -1156,7 +1156,10 @@
 			if (Number.isFinite(saved.pageGap)) readerSettings.pageGap = Math.max(0, Math.min(40, Number(saved.pageGap)));
 			if (typeof saved.autoScroll === 'boolean') readerSettings.autoScroll = saved.autoScroll;
 			if (Number.isFinite(saved.autoScrollSpeed)) {
-				readerSettings.autoScrollSpeed = Math.max(0.5, Math.min(3, Number(saved.autoScrollSpeed)));
+				readerSettings.autoScrollSpeed = Math.max(
+					0.1,
+					Math.min(3, Number(saved.autoScrollSpeed)),
+				);
 			}
 			if (typeof saved.continueNext === 'boolean') readerSettings.continueNext = saved.continueNext;
 			if (

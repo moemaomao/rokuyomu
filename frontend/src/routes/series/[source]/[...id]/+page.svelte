@@ -37,8 +37,9 @@
 	let viewMode = $state<'grid-thumb' | 'grid-text' | 'list-thumb'>('grid-text');
 	let bookmarked = $state(false);
 	let notified = $state(false);
-	let activeSeriesTab = $state<'chapters' | 'synopsis' | 'offline'>('chapters');
+	let activeSeriesTab = $state<'chapters' | 'offline'>('chapters');
 	let showAllGenres = $state(false);
+	let showMobileSynopsis = $state(false);
 	let shareCopied = $state(false);
 	let shareError = $state('');
 	let readIds = $state<Set<string>>(new Set());
@@ -1070,7 +1071,241 @@
 						</div>
 
 					</div>
+						<div class="series-meta-column">
+							<div class="series-meta-card detail-card detail-meta rounded-[14px] border p-3 text-[11px] md:p-4 md:text-[13px]">
+								<div class="flex items-center gap-1.5">
+									<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></svg>
+									<span>
+										<strong class="detail-label">Status:</strong>
+										<span class="detail-value capitalize {statusClass(manga.status)}">{manga.status || 'Ongoing'}</span>
+									</span>
+								</div>
 
+								<div class="flex items-center gap-1.5">
+									<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" /></svg>
+									<span class="detail-label"><strong>Rating:</strong></span>
+									<span class="flex items-center gap-1" title="Rating {rating} / 10">
+										<span class="flex gap-0.5 text-amber-400">
+											{#each Array(5) as _, i}
+												<svg
+													xmlns="http://www.w3.org/2000/svg"
+													width="12"
+													height="12"
+													viewBox="0 0 24 24"
+													fill={i < Math.round(parseFloat(rating) / 2) ? 'currentColor' : 'none'}
+													stroke="currentColor"
+													stroke-width="1.5"
+													class={i < Math.round(parseFloat(rating) / 2) ? '' : 'text-zinc-500'}
+												>
+													<path
+														d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"
+													/>
+												</svg>
+											{/each}
+										</span>
+										<span class="detail-value text-[11px] font-medium">{rating}</span>
+									</span>
+								</div>
+
+								{#if type}
+									<div class="flex items-center gap-1.5">
+										<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" /></svg>
+										<span
+											><strong class="detail-label">Type:</strong>
+											<span class="detail-value capitalize">{type}</span></span
+										>
+									</div>
+								{/if}
+
+								{#if manga.chapters?.length}
+									<div class="flex items-center gap-1.5">
+										<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>
+										<span
+											><strong class="detail-label">Chapter:</strong>
+											<span class="detail-value">{chapterTotal || manga.chapters?.length || 0} Chapters</span></span
+										>
+									</div>
+								{/if}
+
+								{#if pages}
+									<div class="flex items-center gap-1.5">
+										<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
+										<span
+											><strong class="detail-label">Pages:</strong>
+											<span class="detail-value">{pages}</span></span
+										>
+									</div>
+								{/if}
+
+								{#if publication}
+									<div class="flex items-center gap-1.5">
+										<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><rect width="18" height="18" x="3" y="4" rx="2" /><line x1="16" x2="16" y1="2" y2="6" /><line x1="8" x2="8" y1="2" y2="6" /><line x1="3" x2="21" y1="10" y2="10" /></svg>
+										<span
+											><strong class="detail-label">Publication:</strong>
+											<span class="detail-value">{publication}</span></span
+										>
+									</div>
+								{/if}
+
+								{#if author}
+									<div class="flex items-center gap-1.5">
+										<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
+										<span
+											><strong class="detail-label">Author:</strong>
+											<span class="detail-value">{author}</span></span
+										>
+									</div>
+								{/if}
+
+								{#if artists}
+									<div class="flex items-center gap-1.5">
+										<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+										<span
+											><strong class="detail-label">Artist:</strong>
+											<span class="detail-value">{artists}</span></span
+										>
+									</div>
+								{/if}
+
+								{#if groups}
+									<div class="flex items-center gap-1.5">
+										<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
+										<span
+											><strong class="detail-label">Group:</strong>
+											<span class="detail-value">{groups}</span></span
+										>
+									</div>
+								{/if}
+
+								{#if latestUpdate}
+									<div class="mb-3 flex items-center gap-1.5">
+										<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
+										<span>
+											<strong class="detail-label">Latest Update:</strong>
+											<span class="font-semibold text-emerald-600 dark:text-emerald-400"
+												>{formatDateOnly(latestUpdate)}</span
+											>
+										</span>
+									</div>
+								{/if}
+
+								{#if isNovel}
+									<div class="flex items-center gap-1.5">
+										<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /><polyline points="15 3 21 3 21 9" /><line x1="10" x2="21" y1="14" y2="3" /></svg>
+										<span class="flex min-w-0 items-center gap-1.5">
+											<strong class="detail-label">Tracker:</strong>
+											<a
+												href={novelUpdatesUrl}
+												target="_blank"
+												rel="noopener noreferrer"
+												class="tracker-link inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-semibold transition md:text-[13px]"
+												title="Search on NovelUpdates"
+											>
+												<img
+													src="https://www.google.com/s2/favicons?domain=novelupdates.com&sz=32"
+													alt=""
+													width="14"
+													height="14"
+													class="h-3.5 w-3.5 shrink-0 rounded-sm"
+													loading="lazy"
+												/>
+												NovelUpdates
+											</a>
+										</span>
+									</div>
+								{:else}
+									<div class="flex items-center gap-1.5">
+										<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /><polyline points="15 3 21 3 21 9" /><line x1="10" x2="21" y1="14" y2="3" /></svg>
+										<span class="flex min-w-0 items-center gap-1.5">
+											<strong class="detail-label">Tracker:</strong>
+											<a
+												href={mangaUpdatesUrl || mangaUpdatesSearchUrl}
+												target="_blank"
+												rel="noopener noreferrer"
+												class="tracker-link inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-semibold transition md:text-[13px]"
+												title={mangaUpdatesTitle
+													? `Open on MangaUpdates: ${mangaUpdatesTitle}`
+													: 'Search on MangaUpdates'}
+											>
+												<img
+													src="https://www.google.com/s2/favicons?domain=mangaupdates.com&sz=32"
+													alt=""
+													width="14"
+													height="14"
+													class="h-3.5 w-3.5 shrink-0 rounded-sm"
+													loading="lazy"
+												/>
+												MangaUpdates
+											</a>
+										</span>
+									</div>
+								{/if}
+
+								{#if demographic}
+									<div class="flex flex-wrap items-start gap-1">
+										<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon mt-0.5 w-5 shrink-0"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
+										<span class="detail-label"><strong>Demographic:</strong></span>
+										<span
+											class="rounded-lg bg-red-500/15 px-2.5 py-0.5 text-[10px] font-bold text-red-600 capitalize ring-1 ring-red-500/30 dark:bg-red-500/20 dark:text-red-300 dark:ring-red-500/35"
+											>{demographic}</span
+										>
+									</div>
+								{/if}
+
+								{#if language}
+									<div class="flex items-center gap-1.5">
+										<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></svg>
+										<span
+											><strong class="detail-label">Language:</strong>
+											<span class="detail-value">{language}</span></span
+										>
+									</div>
+								{/if}
+							</div>
+							<section
+								id="series-synopsis"
+								aria-labelledby="series-synopsis-heading"
+								class="series-synopsis-panel rounded-[14px] border p-4 md:min-h-40 md:p-5"
+							>
+								<div class="series-synopsis-header">
+									<h2 id="series-synopsis-heading" class="detail-title text-lg font-semibold">
+										Synopsis
+									</h2>
+									<button
+										type="button"
+										class="series-synopsis-toggle"
+										aria-label={showMobileSynopsis ? 'Hide synopsis' : 'Show synopsis'}
+										aria-expanded={showMobileSynopsis}
+										aria-controls="series-synopsis-content"
+										onclick={() => (showMobileSynopsis = !showMobileSynopsis)}
+									>
+										<span>{showMobileSynopsis ? 'Hide' : 'Show'}</span>
+										<svg
+											class="h-4 w-4 transition-transform"
+											class:rotate-180={showMobileSynopsis}
+											viewBox="0 0 24 24"
+											fill="none"
+											stroke="currentColor"
+											stroke-width="2"
+											aria-hidden="true"
+										>
+											<path d="m6 9 6 6 6-6" />
+										</svg>
+									</button>
+								</div>
+								<div
+									id="series-synopsis-content"
+									class="series-synopsis-content"
+									class:series-synopsis-content-open={showMobileSynopsis}
+								>
+									{#if synopsis}
+										<p class="detail-value text-[13px] leading-relaxed whitespace-pre-line">{synopsis}</p>
+									{:else}
+										<p class="detail-muted text-sm">No synopsis available.</p>
+									{/if}
+								</div>
+							</section>
+						</div>
 					</div>
 					<div class="series-right-column">
 					<div class="series-info-column min-w-0">
@@ -1150,196 +1385,6 @@
 						</div>
 						</div>
 
-						<div class="series-meta-card detail-card detail-meta rounded-[14px] border p-3 text-[11px] md:p-4 md:text-[13px]">
-							<div class="flex items-center gap-1.5">
-								<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></svg>
-								<span>
-									<strong class="detail-label">Status:</strong>
-									<span class="detail-value capitalize {statusClass(manga.status)}">{manga.status || 'Ongoing'}</span>
-								</span>
-							</div>
-
-							<div class="flex items-center gap-1.5">
-								<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" /></svg>
-								<span class="detail-label"><strong>Rating:</strong></span>
-								<span class="flex items-center gap-1" title="Rating {rating} / 10">
-									<span class="flex gap-0.5 text-amber-400">
-										{#each Array(5) as _, i}
-											<svg
-												xmlns="http://www.w3.org/2000/svg"
-												width="12"
-												height="12"
-												viewBox="0 0 24 24"
-												fill={i < Math.round(parseFloat(rating) / 2) ? 'currentColor' : 'none'}
-												stroke="currentColor"
-												stroke-width="1.5"
-												class={i < Math.round(parseFloat(rating) / 2) ? '' : 'text-zinc-500'}
-											>
-												<path
-													d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"
-												/>
-											</svg>
-										{/each}
-									</span>
-									<span class="detail-value text-[11px] font-medium">{rating}</span>
-								</span>
-							</div>
-
-							{#if type}
-								<div class="flex items-center gap-1.5">
-									<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" /></svg>
-									<span
-										><strong class="detail-label">Type:</strong>
-										<span class="detail-value capitalize">{type}</span></span
-									>
-								</div>
-							{/if}
-
-							{#if manga.chapters?.length}
-								<div class="flex items-center gap-1.5">
-									<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>
-									<span
-										><strong class="detail-label">Chapter:</strong>
-										<span class="detail-value">{chapterTotal || manga.chapters?.length || 0} Chapters</span></span
-									>
-								</div>
-							{/if}
-
-							{#if pages}
-								<div class="flex items-center gap-1.5">
-									<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
-									<span
-										><strong class="detail-label">Pages:</strong>
-										<span class="detail-value">{pages}</span></span
-									>
-								</div>
-							{/if}
-
-							{#if publication}
-								<div class="flex items-center gap-1.5">
-									<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><rect width="18" height="18" x="3" y="4" rx="2" /><line x1="16" x2="16" y1="2" y2="6" /><line x1="8" x2="8" y1="2" y2="6" /><line x1="3" x2="21" y1="10" y2="10" /></svg>
-									<span
-										><strong class="detail-label">Publication:</strong>
-										<span class="detail-value">{publication}</span></span
-									>
-								</div>
-							{/if}
-
-							{#if author}
-								<div class="flex items-center gap-1.5">
-									<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
-									<span
-										><strong class="detail-label">Author:</strong>
-										<span class="detail-value">{author}</span></span
-									>
-								</div>
-							{/if}
-
-							{#if artists}
-								<div class="flex items-center gap-1.5">
-									<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
-									<span
-										><strong class="detail-label">Artist:</strong>
-										<span class="detail-value">{artists}</span></span
-									>
-								</div>
-							{/if}
-
-							{#if groups}
-								<div class="flex items-center gap-1.5">
-									<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
-									<span
-										><strong class="detail-label">Group:</strong>
-										<span class="detail-value">{groups}</span></span
-									>
-								</div>
-							{/if}
-
-							{#if latestUpdate}
-								<div class="mb-3 flex items-center gap-1.5">
-									<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
-									<span>
-										<strong class="detail-label">Latest Update:</strong>
-										<span class="font-semibold text-emerald-600 dark:text-emerald-400"
-											>{formatDateOnly(latestUpdate)}</span
-										>
-									</span>
-								</div>
-							{/if}
-
-							{#if isNovel}
-								<div class="flex items-center gap-1.5">
-									<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /><polyline points="15 3 21 3 21 9" /><line x1="10" x2="21" y1="14" y2="3" /></svg>
-									<span class="flex min-w-0 items-center gap-1.5">
-										<strong class="detail-label">Tracker:</strong>
-										<a
-											href={novelUpdatesUrl}
-											target="_blank"
-											rel="noopener noreferrer"
-											class="tracker-link inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-semibold transition md:text-[13px]"
-											title="Search on NovelUpdates"
-										>
-											<img
-												src="https://www.google.com/s2/favicons?domain=novelupdates.com&sz=32"
-												alt=""
-												width="14"
-												height="14"
-												class="h-3.5 w-3.5 shrink-0 rounded-sm"
-												loading="lazy"
-											/>
-											NovelUpdates
-										</a>
-									</span>
-								</div>
-							{:else}
-								<div class="flex items-center gap-1.5">
-									<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /><polyline points="15 3 21 3 21 9" /><line x1="10" x2="21" y1="14" y2="3" /></svg>
-									<span class="flex min-w-0 items-center gap-1.5">
-										<strong class="detail-label">Tracker:</strong>
-										<a
-											href={mangaUpdatesUrl || mangaUpdatesSearchUrl}
-											target="_blank"
-											rel="noopener noreferrer"
-											class="tracker-link inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-semibold transition md:text-[13px]"
-											title={mangaUpdatesTitle
-												? `Open on MangaUpdates: ${mangaUpdatesTitle}`
-												: 'Search on MangaUpdates'}
-										>
-											<img
-												src="https://www.google.com/s2/favicons?domain=mangaupdates.com&sz=32"
-												alt=""
-												width="14"
-												height="14"
-												class="h-3.5 w-3.5 shrink-0 rounded-sm"
-												loading="lazy"
-											/>
-											MangaUpdates
-										</a>
-									</span>
-								</div>
-							{/if}
-
-						{#if demographic}
-								<div class="flex flex-wrap items-start gap-1">
-									<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon mt-0.5 w-5 shrink-0"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
-									<span class="detail-label"><strong>Demographic:</strong></span>
-									<span
-										class="rounded-lg bg-red-500/15 px-2.5 py-0.5 text-[10px] font-bold text-red-600 capitalize ring-1 ring-red-500/30 dark:bg-red-500/20 dark:text-red-300 dark:ring-red-500/35"
-										>{demographic}</span
-									>
-								</div>
-							{/if}
-
-							{#if language}
-								<div class="flex items-center gap-1.5">
-									<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="detail-icon w-5 shrink-0"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></svg>
-									<span
-										><strong class="detail-label">Language:</strong>
-										<span class="detail-value">{language}</span></span
-									>
-								</div>
-							{/if}
-						</div>
 					</div>
 				<!-- Genres -->
 				{#if genreTags.normal.length}
@@ -1348,7 +1393,7 @@
 						{#each visibleGenreTags as genre}
 							<a
 								href={genreSearchHref(genre)}
-								class="series-genre-tag max-w-full truncate px-1 py-1 text-[11px] font-medium capitalize transition hover:text-violet-300"
+								class="series-genre-tag max-w-full truncate px-1 py-1 text-[11px] font-medium capitalize transition"
 								title="Search genre: {genre}"
 							>{genre}</a>
 						{/each}
@@ -1356,13 +1401,13 @@
 							<button
 								type="button"
 								onclick={() => (showAllGenres = true)}
-								class="detail-muted rounded-full px-3 py-1.5 text-[11px] font-semibold transition hover:text-white"
+								class="detail-muted rounded-full px-3 py-1.5 text-[11px] font-semibold transition"
 							>+{hiddenGenreCount} more</button>
 						{:else if showAllGenres && genreTags.normal.length > 8}
 							<button
 								type="button"
 								onclick={() => (showAllGenres = false)}
-								class="detail-muted rounded-full px-3 py-1.5 text-[11px] font-semibold transition hover:text-white"
+								class="detail-muted rounded-full px-3 py-1.5 text-[11px] font-semibold transition"
 							>Show less</button>
 						{/if}
 					</div>
@@ -1423,17 +1468,6 @@
 					<button
 						type="button"
 						role="tab"
-						aria-selected={activeSeriesTab === 'synopsis'}
-						aria-controls="series-synopsis"
-						onclick={() => (activeSeriesTab = 'synopsis')}
-						class="series-tab whitespace-nowrap px-4 py-3 text-sm font-semibold transition"
-						class:series-tab-active={activeSeriesTab === 'synopsis'}
-					>
-						Synopsis
-					</button>
-					<button
-						type="button"
-						role="tab"
 						aria-selected={activeSeriesTab === 'offline'}
 						aria-controls="series-offline"
 						onclick={() => (activeSeriesTab = 'offline')}
@@ -1444,20 +1478,6 @@
 					</button>
 				</div>
 
-				{#if activeSeriesTab === 'synopsis'}
-					<section
-						id="series-synopsis"
-						role="tabpanel"
-						class="series-panel series-synopsis-panel min-h-40 rounded-[14px] border p-4 md:p-5"
-					>
-						<h2 class="detail-title mb-3.5 text-lg font-semibold">Synopsis</h2>
-						{#if synopsis}
-							<p class="detail-value text-[13px] leading-relaxed whitespace-pre-line">{synopsis}</p>
-						{:else}
-							<p class="detail-muted text-sm">No synopsis available.</p>
-						{/if}
-					</section>
-				{:else}
 				<!-- Controls -->
 				<div
 					id={activeSeriesTab === 'offline' ? 'series-offline' : 'series-chapters'}
@@ -1898,7 +1918,6 @@
 				{/if}
 				</div>
 				</div>
-				{/if}
 				</div>
 				</div>
 			</div>
@@ -1943,8 +1962,49 @@
 		grid-area: heading;
 		text-align: center;
 	}
-	.series-meta-card {
+	.series-meta-column {
 		grid-area: metadata;
+		display: flex;
+		min-width: 0;
+		flex-direction: column;
+		gap: 0.75rem;
+	}
+	.series-synopsis-header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 0.875rem;
+	}
+	.series-synopsis-content {
+		display: block;
+	}
+	.series-synopsis-toggle {
+		display: none;
+	}
+	@media (max-width: 767px) {
+		.series-synopsis-header {
+			margin-bottom: 0;
+		}
+		.series-synopsis-content {
+			display: none;
+		}
+		.series-synopsis-content.series-synopsis-content-open {
+			display: block;
+			margin-top: 0.75rem;
+		}
+		.series-synopsis-toggle {
+			display: inline-flex;
+			align-items: center;
+			gap: 0.25rem;
+			border-radius: 0.5rem;
+			padding: 0.25rem 0.5rem;
+			color: var(--accent);
+			font-size: 0.75rem;
+			font-weight: 600;
+		}
+		.series-synopsis-toggle:hover {
+			background: color-mix(in srgb, var(--accent) 12%, transparent);
+		}
 	}
 	.detail-meta {
 		display: grid;
@@ -2016,7 +2076,11 @@
 		position: relative;
 		display: inline-flex;
 		padding-bottom: 0.4rem;
-		color: #e4e4e7;
+		color: color-mix(in srgb, var(--accent) 70%, white);
+	}
+	.series-genre-tag:hover,
+	.series-genres button:hover {
+		color: color-mix(in srgb, var(--accent) 85%, white);
 	}
 	.series-genre-tag::after {
 		position: absolute;
@@ -2033,6 +2097,13 @@
 			transparent
 		);
 		content: '';
+	}
+	:global(html.light) .series-genre-tag {
+		color: color-mix(in srgb, var(--accent) 78%, #18181b);
+	}
+	:global(html.light) .series-genre-tag:hover,
+	:global(html.light) .series-genres button:hover {
+		color: color-mix(in srgb, var(--accent) 88%, #18181b);
 	}
 	.series-gender-tags {
 		grid-area: gender;
@@ -2057,6 +2128,13 @@
 			column-gap: 1.5rem;
 			row-gap: 0;
 		}
+		.series-left-column {
+			grid-area: cover;
+			display: flex;
+			min-width: 0;
+			flex-direction: column;
+			gap: 0.75rem;
+		}
 		.series-cover-column {
 			width: auto;
 			justify-self: stretch;
@@ -2074,13 +2152,8 @@
 		.series-heading {
 			text-align: left;
 		}
-		.series-meta-card {
-			position: absolute;
-			top: calc(390px + 0.75rem);
-			left: 0;
-			width: 260px;
-			grid-area: auto;
-			align-self: start;
+		.series-meta-column {
+			width: 100%;
 		}
 		.series-actions {
 			grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
@@ -2099,7 +2172,7 @@
 	}
 	.detail-bg {
 		opacity: 0.45;
-		filter: blur(18px);
+		filter: blur(8px);
 	}
 	.detail-bg-bottom-gradient {
 		background: linear-gradient(

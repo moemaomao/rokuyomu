@@ -1,13 +1,13 @@
 <script lang="ts">
 	import type { PageData } from './$types';
-	import { goto, afterNavigate } from '$app/navigation';
+	import { goto, afterNavigate, pushState } from '$app/navigation';
 	import { page } from '$app/stores';
 	import { onMount } from 'svelte';
 	import { ChevronLeft, ChevronRight, Loader2, ArrowRight } from 'lucide-svelte';
 	import BrowseHeader from '$lib/components/BrowseHeader.svelte';
 	import { getSourceMeta } from '$lib/utils/sourceMeta';
 	import { isNsfwConfirmed, setNsfwConfirmed } from '$lib/utils/nsfw';
-	import { getImpl, isMultiMode } from '$lib/stores/impl';
+	import { getImpl, isMultiMode, setImpl } from '$lib/stores/impl';
 	import { isNovelSource } from '$lib/utils/novelSources';
 	import { browser } from '$app/environment';
 	import {
@@ -47,8 +47,10 @@
 	);
 
 	let sources = $derived(pageData.sources);
-	let searchQuery = $derived(pageData.searchQuery);
-	let isMulti = $derived(pageData.isMulti ?? false);
+	let searchQueryOverride = $state<string | null>(null);
+	let searchQuery = $derived(searchQueryOverride ?? pageData.searchQuery);
+	let isMultiOverride = $state<boolean | null>(null);
+	let isMulti = $derived(isMultiOverride ?? (pageData.isMulti ?? false));
 	let preferredSources = $derived(pageData.preferredSources ?? []);
 	let homeLayout = $derived(pageData.homeLayout ?? 'merged');
 
@@ -57,6 +59,11 @@
 	let currentSource = $state<string | null>(null);
 	let currentPage = $state(1);
 	let skipNextServerSync = $state(false);
+	let restoredStaleCache: {
+		sourceId: string;
+		page: number;
+		data: PageData['mangas'];
+	} | null = null;
 
 	$effect(() => {
 		const pd = pageData;
@@ -73,16 +80,106 @@
 		sections = serverSections;
 		currentSource = serverSource;
 		currentPage = serverPage;
+		searchQueryOverride = null;
+		isMultiOverride = null;
 	});
 
 	let navGeneration = $state(0);
+	let sourceRequestGeneration = 0;
+	let activeSourceRequest: AbortController | null = null;
+
+	function updateBrowseUrl(params: URLSearchParams) {
+		const query = params.toString();
+		pushState(query ? `/?${query}` : '/', {});
+	}
+
+	async function fetchBrowseList(
+		params: URLSearchParams,
+		signal: AbortSignal
+	): Promise<PageData['mangas']> {
+		const response = await fetch(`/api/browse?${params.toString()}`, { signal });
+		if (!response.ok) {
+			throw new Error(`Browse request failed (${response.status}).`);
+		}
+
+		const result: unknown = await response.json();
+		if (
+			!result ||
+			typeof result !== 'object' ||
+			!('mangas' in result) ||
+			!Array.isArray(result.mangas)
+		) {
+			throw new Error('Browse response did not contain a manga list.');
+		}
+		return result.mangas as PageData['mangas'];
+	}
+
+	function applySourceList(params: URLSearchParams, list: PageData['mangas']) {
+		const sourceId = params.get('source') || '';
+		const pageNum = Math.max(1, Number(params.get('page') || '1') || 1);
+		const q = (params.get('q') || '').trim();
+
+		mangas = list;
+		sections = [];
+		currentSource = sourceId;
+		currentPage = pageNum;
+		searchQueryOverride = q;
+		selectedLang = params.get('lang') || 'all';
+		selectedType = params.get('type') || 'all';
+		isMultiOverride = false;
+	}
+
+	async function refreshSourceInBackground(
+		params: URLSearchParams,
+		generation: number,
+		controller: AbortController
+	) {
+		const sourceId = params.get('source') || '';
+		const pageNum = Math.max(1, Number(params.get('page') || '1') || 1);
+		const q = (params.get('q') || '').trim();
+		const lang = params.get('lang') || 'all';
+		const type = params.get('type') || 'all';
+
+		try {
+			const list = await fetchBrowseList(params, controller.signal);
+			if (generation !== sourceRequestGeneration || controller.signal.aborted) return;
+
+			await putSourceCache({
+				kind: q ? 'search' : 'latest',
+				sourceId,
+				scope: latestScope({ page: pageNum, lang, type, q }),
+				data: list
+			});
+			if (generation !== sourceRequestGeneration || controller.signal.aborted) return;
+			if (
+				currentSource !== sourceId ||
+				currentPage !== pageNum ||
+				searchQuery !== q ||
+				selectedLang !== lang ||
+				selectedType !== type ||
+				isMulti
+			) {
+				return;
+			}
+
+			applySourceList(params, list);
+			restoredStaleCache = null;
+			sourceLoadError = '';
+		} catch (error) {
+			if (controller.signal.aborted || generation !== sourceRequestGeneration) return;
+			console.warn('[Browse] background refresh failed:', error);
+			sourceLoadError = 'Showing cached results; refresh failed.';
+		} finally {
+			if (generation === sourceRequestGeneration) activeSourceRequest = null;
+		}
+	}
 
 	async function tryRestoreFromClientCache(expectedUrl: string, generation: number): Promise<boolean> {
 		if (!browser) return false;
-		const q = searchQuery || "";
-		const lang = selectedLang || "all";
-		const type = selectedType || "all";
 		const url = new URL(expectedUrl, "http://local");
+		const q = (url.searchParams.get('q') || '').trim();
+		const lang = url.searchParams.get('lang') || 'all';
+		const type = url.searchParams.get('type') || 'all';
 		const sp = url.searchParams.get("sp") || "";
 		const targetSource = url.searchParams.get("source") || "";
 		const pageNum = Math.max(1, Number(url.searchParams.get("page") || "1") || 1);
@@ -99,12 +196,22 @@
 			const now = window.location.pathname + window.location.search;
 			const want = (url.pathname === "/" ? "/" : url.pathname) + url.search;
 			if (now !== want) return false;
-			if (hit?.fresh && Array.isArray(hit.data) && hit.data.length > 0) {
-				mangas = hit.data as any;
-				sections = [];
-				currentSource = targetSource;
-				currentPage = pageNum;
-				skipNextServerSync = true;
+			if (hit && Array.isArray(hit.data)) {
+				const params = new URLSearchParams(url.searchParams);
+				const requestGeneration = ++sourceRequestGeneration;
+				activeSourceRequest?.abort();
+				activeSourceRequest = null;
+				applySourceList(params, hit.data as PageData['mangas']);
+				restoredStaleCache = hit.fresh
+					? null
+					: { sourceId: targetSource, page: pageNum, data: mangas };
+				sourceLoadError = '';
+
+				if (!hit.fresh) {
+					const controller = new AbortController();
+					activeSourceRequest = controller;
+					void refreshSourceInBackground(params, requestGeneration, controller);
+				}
 				return true;
 			}
 			return false;
@@ -172,6 +279,19 @@
 		if (type !== "popstate") return;
 		if (!to || to.url.pathname !== "/") return;
 
+		if (!to.url.searchParams.get('source')) {
+			sourceRequestGeneration += 1;
+			activeSourceRequest?.abort();
+			activeSourceRequest = null;
+			restoredStaleCache = null;
+			searchQueryOverride = null;
+			isMultiOverride = null;
+			mangas = pageData.mangas;
+			sections = pageData.sections ?? [];
+			currentSource = pageData.currentSource;
+			currentPage = pageData.currentPage;
+		}
+
 		const expected = to.url.pathname + to.url.search;
 		const restored = await tryRestoreFromClientCache(expected, generation);
 		if (restored && generation === navGeneration) {
@@ -180,6 +300,7 @@
 	});
 
 	let loading = $state(false);
+	let sourceLoadError = $state('');
 	let isDarkMode = $state(true);
 	let jumpPageInput = $state('');
 	let sectionJumpInputs = $state<Record<string, string>>({});
@@ -200,7 +321,11 @@
 		const q = searchQuery || '';
 		const lang = selectedLang || 'all';
 		const type = selectedType || 'all';
-		if (src && Array.isArray(list) && list.length > 0) {
+		const isUnchangedStaleCache =
+			restoredStaleCache?.sourceId === src &&
+			restoredStaleCache.page === page &&
+			restoredStaleCache.data === list;
+		if (src && Array.isArray(list) && list.length > 0 && !isUnchangedStaleCache) {
 			void putSourceCache({
 				kind: q ? 'search' : 'latest',
 				sourceId: src,
@@ -270,7 +395,12 @@
 			const hasSource = !!url.searchParams.get('source');
 			const hasQuery = !!url.searchParams.get('q')?.trim();
 
-			if (!hasSource && !hasQuery && !isMultiMode()) {
+			if (hasSource) {
+				void tryRestoreFromClientCache(
+					url.pathname + url.search,
+					navGeneration
+				);
+			} else if (!hasQuery && !isMultiMode()) {
 				const last = getImpl();
 				if (last) {
 					const ok = (sources ?? []).some(
@@ -302,6 +432,8 @@
 		return () => {
 			observer.disconnect();
 			unsubPrefs();
+			sourceRequestGeneration += 1;
+			activeSourceRequest?.abort();
 		};
 	});
 
@@ -341,36 +473,82 @@
 	}
 
 	async function navigate(params: URLSearchParams) {
-		loading = true;
-		try {
-			const qs = params.toString();
-			const targetSource = params.get('source') || '';
-			const pageNum = Math.max(1, Number(params.get('page') || '1') || 1);
-			const q = (params.get('q') || '').trim();
-			const lang = params.get('lang') || selectedLang || 'all';
-			const type = params.get('type') || selectedType || 'all';
-			const sp = params.get('sp') || '';
+		const qs = params.toString();
+		const targetSource = params.get('source') || '';
+		const pageNum = Math.max(1, Number(params.get('page') || '1') || 1);
+		const q = (params.get('q') || '').trim();
+		const lang = params.get('lang') || selectedLang || 'all';
+		const type = params.get('type') || selectedType || 'all';
+		const sp = params.get('sp') || '';
+		const requestGeneration = ++sourceRequestGeneration;
+		activeSourceRequest?.abort();
+		activeSourceRequest = null;
+		sourceLoadError = '';
+		restoredStaleCache = null;
 
-			if (browser && targetSource && !sp) {
-				const hit = await getSourceCache<PageData['mangas']>({
-					kind: q ? 'search' : 'latest',
-					sourceId: targetSource,
-					scope: latestScope({ page: pageNum, lang, type, q })
-				});
-				if (hit?.fresh && Array.isArray(hit.data) && hit.data.length > 0) {
-					mangas = hit.data;
-					currentSource = targetSource;
-					currentPage = pageNum;
-					skipNextServerSync = true;
-					await goto(qs ? `/?${qs}` : '/', {
-						invalidateAll: false,
-						keepFocus: true,
-						noScroll: false
-					});
+		if (browser && targetSource && !sp) {
+			loading = false;
+			const controller = new AbortController();
+			activeSourceRequest = controller;
+			const cacheOptions = {
+				kind: q ? ('search' as const) : ('latest' as const),
+				sourceId: targetSource,
+				scope: latestScope({ page: pageNum, lang, type, q })
+			};
+			const hit = await getSourceCache<PageData['mangas']>(cacheOptions);
+			if (requestGeneration !== sourceRequestGeneration) return;
+
+			if (hit && Array.isArray(hit.data)) {
+				applySourceList(params, hit.data);
+				restoredStaleCache = hit.fresh
+					? null
+					: { sourceId: targetSource, page: pageNum, data: hit.data };
+				updateBrowseUrl(params);
+				loading = false;
+
+				if (hit.fresh) {
+					activeSourceRequest = null;
 					return;
 				}
+
+				void refreshSourceInBackground(params, requestGeneration, controller);
+				return;
 			}
 
+			loading = true;
+			try {
+				const list = await fetchBrowseList(params, controller.signal);
+				if (requestGeneration !== sourceRequestGeneration || controller.signal.aborted) {
+					return;
+				}
+				await putSourceCache({
+					kind: cacheOptions.kind,
+					sourceId: targetSource,
+					scope: cacheOptions.scope,
+					data: list
+				});
+				if (requestGeneration !== sourceRequestGeneration || controller.signal.aborted) {
+					return;
+				}
+				applySourceList(params, list);
+				restoredStaleCache = null;
+				updateBrowseUrl(params);
+			} catch (error) {
+				if (!controller.signal.aborted && requestGeneration === sourceRequestGeneration) {
+					console.error('[Browse] source load failed:', error);
+					sourceLoadError = 'Could not load this source. Your previous list is still available.';
+				}
+			} finally {
+				if (requestGeneration === sourceRequestGeneration) {
+					activeSourceRequest = null;
+					loading = false;
+				}
+			}
+			return;
+		}
+
+		loading = true;
+		try {
 			if (
 				browser &&
 				!targetSource &&
@@ -415,6 +593,8 @@
 				if (allFresh && nextSections.length === preferredSources.length) {
 					sections = nextSections;
 					currentSource = null;
+					searchQueryOverride = q;
+					isMultiOverride = true;
 					skipNextServerSync = true;
 					await goto(qs ? `/?${qs}` : '/', {
 						invalidateAll: false,
@@ -760,10 +940,16 @@
 		{sources}
 		currentSource={currentSource ?? ''}
 		{searchQuery}
+		onBrowseNavigate={navigate}
 		bind:loading
 		bind:selectedLang
 		bind:selectedType
 	/>
+	{#if sourceLoadError}
+		<p class="mb-3 text-sm text-amber-600 dark:text-amber-300" role="alert">
+			{sourceLoadError}
+		</p>
+	{/if}
 
 	{#if showAgeGate}
 		<div
@@ -860,6 +1046,23 @@
 						<div class="h-px flex-1 {isDarkMode ? 'bg-zinc-800' : 'bg-zinc-300'}"></div>
 						<a
 							href="/?source={section.sourceId}"
+							onclick={(event) => {
+								if (
+									event.button !== 0 ||
+									event.metaKey ||
+									event.ctrlKey ||
+									event.shiftKey ||
+									event.altKey
+								) {
+									return;
+								}
+								event.preventDefault();
+								setImpl(section.sourceId);
+								const params = new URLSearchParams();
+								params.set('source', section.sourceId);
+								if (isNovelSource(section.sourceId)) params.set('kind', 'novel');
+								void navigate(params);
+							}}
 							class="mx-3 inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-[12px] font-semibold transition-colors sm:text-[13px]
 								{isDarkMode
 								? 'border-zinc-700 bg-zinc-900 text-white hover:border-red-600/50'

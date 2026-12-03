@@ -1,57 +1,20 @@
 import { getSourceList, filterEnabledSources } from '$lib/server/sources';
 import { getDisabledSourceIds } from '$lib/server/sourceConfig';
 import { parseLastSourceFromCookie } from '$lib/stores/impl';
-import { remoteLatest } from '$lib/server/scraperClient';
+import { fetchSourceList } from '$lib/server/browseList';
 import {
 	parsePreferredFromCookie,
 	parseHomeLayoutFromCookie,
 	type HomeLayout
 } from '$lib/stores/preferredSources';
-import { parseUpdatedAt, syntheticUpdatedAt } from '$lib/server/parseUpdatedAt';
 import { getCached } from '$lib/server/cache';
-import {
-	fallbackBrowseList,
-	listToBackupItems,
-	saveSourceBackup
-} from '$lib/server/backupMeta';
 import type { PageServerLoad } from './$types';
 import type { Manga } from '$lib/server/sources/types';
 
-const LOAD_TIMEOUT_MS = 12_000;
 const MAX_MANGAS = 24;
 const MAX_PREFERRED = 4;
 const CONCURRENCY = 2;
 const LIST_CACHE_TTL = 60 * 30;
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-	return new Promise((resolve, reject) => {
-		const t = setTimeout(() => reject(new Error('load_timeout')), ms);
-		promise
-			.then((v) => {
-				clearTimeout(t);
-				resolve(v);
-			})
-			.catch((e) => {
-				clearTimeout(t);
-				reject(e);
-			});
-	});
-}
-
-function ensureUpdatedAt(m: Manga, page: number, index: number): Manga {
-	const fromField = parseUpdatedAt(m.updatedAt);
-	if (fromField > 0) return { ...m, updatedAt: fromField };
-
-	const any = m as Manga & { date?: string; updated?: string; upload_date?: number };
-	const fromAlt =
-		parseUpdatedAt(any.date) ||
-		parseUpdatedAt(any.updated) ||
-		parseUpdatedAt(any.upload_date);
-
-	if (fromAlt > 0) return { ...m, updatedAt: fromAlt };
-
-	return { ...m, updatedAt: syntheticUpdatedAt(page, index) };
-}
 
 function mergeByTime(lists: Manga[][], preferredOrder: string[]): Manga[] {
 	const orderMap = new Map(preferredOrder.map((id, i) => [id, i]));
@@ -87,54 +50,6 @@ function parseSectionPages(raw: string | null): Record<string, number> {
 		if (id && !isNaN(p) && p >= 1) out[id] = p;
 	}
 	return out;
-}
-
-async function fetchSourceList(
-	id: string,
-	pageNum: number,
-	query: string,
-	lang: string,
-	type: string,
-	kv?: KVNamespace | null,
-	limit: number = 6
-): Promise<Manga[]> {
-	const q = (query || '').trim();
-	const l = (lang || 'all').toLowerCase();
-	const t = (type || 'all').toLowerCase();
-
-	const cacheKey = `browse:${id}:p${pageNum}:q${q}:l${l}:t${t}:lim${limit}`;
-
-	try {
-		return await getCached(
-			cacheKey,
-			async () => {
-				const result = await withTimeout(
-					remoteLatest(id, pageNum, { lang: l, type: t, q }),
-					LOAD_TIMEOUT_MS
-				);
-				const list = Array.isArray(result) ? result : [];
-				const mapped = list.slice(0, limit).map((m, index) =>
-					ensureUpdatedAt({ ...m, sourceId: m.sourceId || id }, pageNum, index)
-				);
-
-				if (pageNum === 1 && !q && kv && mapped.length > 0) {
-					saveSourceBackup(id, listToBackupItems(mapped, id), kv).catch(() => {});
-				}
-
-				return mapped;
-			},
-			LIST_CACHE_TTL,
-			kv
-		);
-	} catch (e) {
-		console.error(`[Browse] ${id} failed:`, e);
-		const fb = await fallbackBrowseList(id, kv, limit);
-		if (fb.length) {
-			console.warn(`[Browse] ${id} using backup (${fb.length} items)`);
-			return fb;
-		}
-		return [];
-	}
 }
 
 export const load: PageServerLoad = async ({ url, request, setHeaders, depends, locals }) => {
@@ -266,50 +181,15 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	// ── Single source mode ───────────────────────────────────────────────────
 	else {
 		depends(`browse:${sourceParam}`);
-		try {
-			const q = (query || '').trim();
-			const l = (lang || 'all').toLowerCase();
-			const t = (type || 'all').toLowerCase();
-
-			const cacheKey = `browse:${sourceParam}:p${pageNum}:q${q}:l${l}:t${t}:lim${MAX_MANGAS}`;
-
-			mangas = await getCached(
-				cacheKey,
-				async () => {
-					const result = await withTimeout(
-						remoteLatest(sourceParam, pageNum, { lang: l, type: t, q }),
-						LOAD_TIMEOUT_MS
-					);
-					const list = Array.isArray(result) ? result : [];
-
-					const mapped = list.slice(0, MAX_MANGAS).map((m, index) =>
-						ensureUpdatedAt(
-							{ ...m, sourceId: m.sourceId || sourceParam },
-							pageNum,
-							index
-						)
-					);
-
-					if (pageNum === 1 && !q && locals.kv && mapped.length > 0) {
-						saveSourceBackup(
-							sourceParam!,
-							listToBackupItems(mapped, sourceParam!),
-							locals.kv
-						).catch(() => {});
-					}
-
-					return mapped;
-				},
-				LIST_CACHE_TTL,
-				locals.kv
-			);
-		} catch (e) {
-			console.error('[Browse] load failed:', e);
-			mangas = await fallbackBrowseList(sourceParam, locals.kv, MAX_MANGAS);
-			if (mangas.length) {
-				console.warn(`[Browse] ${sourceParam} using backup fallback`);
-			}
-		}
+		mangas = await fetchSourceList(
+			sourceParam,
+			pageNum,
+			query,
+			lang,
+			type,
+			locals.kv,
+			MAX_MANGAS
+		);
 	}
 
 	if (isMulti) {

@@ -29,7 +29,8 @@
 		searchQuery = '',
 		loading = $bindable(false),
 		selectedLang = $bindable('all'),
-		selectedType = $bindable('all')
+		selectedType = $bindable('all'),
+		onBrowseNavigate
 	}: {
 		sources: SourceItem[];
 		currentSource?: string;
@@ -37,6 +38,7 @@
 		loading?: boolean;
 		selectedLang?: string;
 		selectedType?: string;
+		onBrowseNavigate?: (params: URLSearchParams) => void | Promise<void>;
 	} = $props();
 
 	// ── Constants ────────────────────────────────────────────────────────────
@@ -210,6 +212,11 @@
 	}
 
 	async function navigate(params: URLSearchParams) {
+		if (onBrowseNavigate) {
+			await onBrowseNavigate(params);
+			return;
+		}
+
 		loading = true;
 		try {
 			const qs = params.toString();
@@ -249,7 +256,7 @@
 		navigate(buildParams());
 	}
 
-		function selectKind(id: ContentKind) {
+	async function selectKind(id: ContentKind) {
 		if (id === selectedKind) {
 			closeDropdown();
 			return;
@@ -259,8 +266,6 @@
 		selectedType = 'all';
 		closeDropdown();
 
-		loading = true;
-
 		const lastForKind = getLastSourceForKind(id);
 		const validLast =
 			lastForKind &&
@@ -268,23 +273,19 @@
 			(id === 'novel' ? isNovelSource(lastForKind) : !isNovelSource(lastForKind));
 
 		if (validLast && lastForKind) {
-			setImpl(lastForKind);
-			const params = new URLSearchParams();
-			params.set('source', lastForKind);
-			if (id === 'novel') params.set('kind', 'novel');
-			goto(`/?${params}`, {
-				invalidateAll: true,
-				keepFocus: true,
-				noScroll: false
-			}).finally(() => {
-				loading = false;
-			});
+			await doSelectSource(lastForKind);
 			return;
 		}
 
 		setMultiMode();
 		const params = new URLSearchParams();
 		if (id === 'novel') params.set('kind', 'novel');
+		if (onBrowseNavigate) {
+			await navigate(params);
+			return;
+		}
+
+		loading = true;
 		goto(params.toString() ? `/?${params}` : '/', {
 			invalidateAll: true,
 			keepFocus: true,
@@ -310,21 +311,14 @@
 		setImpl(id);
 		selectedLang = 'all';
 		selectedType = 'all';
-		loading = true;
-		try {
-			const params = new URLSearchParams();
-			params.set('source', id);
-			if (selectedKind === 'novel' || isNovelSource(id)) {
-				params.set('kind', 'novel');
-				selectedKind = 'novel';
-			}
-			await goto(`/?${params}`, {
-				invalidateAll: true,
-				keepFocus: true
-			});
-		} finally {
-			loading = false;
+		if (selectedKind === 'novel' || isNovelSource(id)) {
+			selectedKind = 'novel';
 		}
+
+		const params = new URLSearchParams();
+		params.set('source', id);
+		if (selectedKind === 'novel') params.set('kind', 'novel');
+		await navigate(params);
 	}
 
 	function confirmAge() {
@@ -359,18 +353,20 @@
 		selectedLang = 'all';
 		selectedType = 'all';
 		setMultiMode();
-		loading = true;
-		try {
-			const params = new URLSearchParams();
-			if (selectedKind === 'novel') params.set('kind', 'novel');
-			await goto(params.toString() ? `/?${params}` : '/', {
-				invalidateAll: true,
-				keepFocus: true,
-				noScroll: false
-			});
-		} finally {
-			loading = false;
+		const params = new URLSearchParams();
+		if (selectedKind === 'novel') params.set('kind', 'novel');
+		if (onBrowseNavigate) {
+			await navigate(params);
+			return;
 		}
+		loading = true;
+		await goto(params.toString() ? `/?${params}` : '/', {
+			invalidateAll: true,
+			keepFocus: true,
+			noScroll: false
+		}).finally(() => {
+			loading = false;
+		});
 	}
 
 	function handleSearch(e: SubmitEvent) {
@@ -385,7 +381,7 @@
 		const params = new URLSearchParams();
 		if (!isMultiMode && currentSource) params.set('source', currentSource);
 		if (selectedKind === 'novel') params.set('kind', 'novel');
-		goto(params.toString() ? `/?${params}` : '/', { invalidateAll: true });
+		navigate(params);
 	}
 </script>
 

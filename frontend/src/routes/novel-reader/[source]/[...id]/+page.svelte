@@ -452,9 +452,15 @@ Nội dung:
 				readerSettings.background = 'default';
 			}
 			if (Number.isFinite(s.autoScrollSpeed)) {
-				readerSettings.autoScrollSpeed = Math.max(0.5, Math.min(3, Number(s.autoScrollSpeed)));
+				readerSettings.autoScrollSpeed = Math.max(
+					0.1,
+					Math.min(3, Number(s.autoScrollSpeed)),
+				);
 			} else if (Number.isFinite(s.scrollSpeed)) {
-				readerSettings.autoScrollSpeed = Math.max(0.5, Math.min(3, Number(s.scrollSpeed) / 40));
+				readerSettings.autoScrollSpeed = Math.max(
+					0.1,
+					Math.min(3, Number(s.scrollSpeed) / 40),
+				);
 			}
 			if (typeof s.continueNext === 'boolean') readerSettings.continueNext = s.continueNext;
 			if (Number.isFinite(s.brightness)) readerSettings.brightness = Math.max(50, Math.min(100, Number(s.brightness)));
@@ -1645,18 +1651,6 @@ onMount(() => {
 					type="button"
 					class="touch-manipulation flex h-11 w-11 items-center justify-center rounded-full active:scale-95 select-none
 						{isDark ? 'text-zinc-300 active:bg-white/10' : 'text-zinc-600 active:bg-zinc-100'}"
-					title="Reader Settings"
-					onclick={() => {
-						showTools = false;
-						showReaderSettings = true;
-					}}
-				>
-					<Settings class="h-5 w-5 pointer-events-none" />
-				</button>
-				<button
-					type="button"
-					class="touch-manipulation flex h-11 w-11 items-center justify-center rounded-full active:scale-95 select-none
-						{isDark ? 'text-zinc-300 active:bg-white/10' : 'text-zinc-600 active:bg-zinc-100'}"
 					title="Text, speech & translation settings"
 					onclick={() => {
 						showTools = false;
@@ -1685,6 +1679,18 @@ onMount(() => {
 			{:else}
 				<MoreVertical class="h-5 w-5 pointer-events-none" />
 			{/if}
+		</button>
+		<button
+			type="button"
+			class="reader-fab relative z-[510] touch-manipulation flex h-12 w-12 items-center justify-center rounded-full text-white shadow-lg active:scale-95 transition"
+			title="Reader Settings"
+			aria-label="Reader Settings"
+			onclick={() => {
+				showTools = false;
+				showReaderSettings = true;
+			}}
+		>
+			<Settings class="h-5 w-5 pointer-events-none" />
 		</button>
 	</div>
 
@@ -1927,7 +1933,7 @@ onMount(() => {
 				<input
 					id="scroll-speed"
 					type="range"
-					min="0.5"
+					min="0.1"
 					max="3"
 					step="0.1"
 					bind:value={readerSettings.autoScrollSpeed}
@@ -2006,13 +2012,6 @@ onMount(() => {
 						</div>
 					{/if}
 
-					<ReaderSettingsPanel
-						bind:open={showReaderSettings}
-						bind:settings={readerSettings}
-						kind="novel"
-						isDark={isDark}
-						onClose={() => (showReaderSettings = false)}
-					/>
 				</div>
 
 
@@ -2044,6 +2043,14 @@ onMount(() => {
 			</div>
 		</div>
 	{/if}
+
+	<ReaderSettingsPanel
+		bind:open={showReaderSettings}
+		bind:settings={readerSettings}
+		kind="novel"
+		isDark={isDark}
+		onClose={() => (showReaderSettings = false)}
+	/>
 </div>
 
 <style>

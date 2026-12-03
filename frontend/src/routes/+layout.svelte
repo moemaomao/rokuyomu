@@ -558,13 +558,15 @@
 		: 'bg-[#f5f5f7] text-zinc-900'}"
 >
 	<!-- ========== LEFT SIDEBAR ========== -->
-	{#if isSidebarOpen && (!isDesktop || isReaderPage)}
-		<div
-			class="fixed inset-0 z-40 {isDesktop
-				? 'bg-transparent'
-				: 'bg-black/50 backdrop-blur-sm'}"
-			aria-hidden="true"
-		></div>
+	{#if isSidebarOpen && !isDesktop}
+		<button
+			type="button"
+			class="fixed inset-0 z-40 border-0 bg-black/50 p-0 backdrop-blur-sm"
+			aria-label="Close sidebar"
+			onclick={toggleSidebar}
+		></button>
+	{:else if isSidebarOpen && isReaderPage}
+		<div class="fixed inset-0 z-40 bg-transparent" aria-hidden="true"></div>
 	{/if}
 
 	<aside
