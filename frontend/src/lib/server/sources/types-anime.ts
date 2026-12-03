@@ -34,11 +34,24 @@ export interface AnimeDetails extends Anime {
 	episodes: AnimeEpisode[];
 }
 
-export type AnimeStreamType = 'hls' | 'mp4' | 'embed';
+export type AnimeStreamType = 'hls' | 'mp4' | 'embed' | 'download';
 
 export interface AnimeStreamSource {
 	label: string;
 	url: string;
 	type: AnimeStreamType;
 	headers?: Record<string, string>;
+}
+
+export interface IAnimeSource {
+	id: string;
+	name: string;
+	baseUrl: string;
+	getLatestAnime(page: number, opts?: { type?: string }): Promise<Anime[]>;
+	searchAnime(
+		query: string,
+		opts?: { page?: number; type?: string }
+	): Promise<Anime[]>;
+	getAnimeDetails(animeId: string): Promise<AnimeDetails>;
+	getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]>;
 }

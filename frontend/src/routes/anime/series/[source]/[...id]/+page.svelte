@@ -50,9 +50,16 @@
 	let streamDropdownOpen = $state(false);
 	let streamDropdownElement = $state<HTMLDivElement>();
 	let streamDropdownTrigger = $state<HTMLButtonElement>();
+	let downloadDropdownOpen = $state(false);
+	let downloadDropdownElement = $state<HTMLDivElement>();
+	let downloadDropdownTrigger = $state<HTMLButtonElement>();
+	let activeDownload = $state<AnimeStreamSource | null>(null);
 	let streamsLoading = $state(false);
 	let streamsError = $state('');
 	let streamRequest = 0;
+
+	const playableStreams = $derived(streams.filter((s) => s.type !== 'download'));
+	const downloadStreams = $derived(streams.filter((s) => s.type === 'download'));
 	let bookmarked = $state(false);
 	let notified = $state(false);
 	let shareCopied = $state(false);
@@ -252,7 +259,9 @@
 		selectedEpisode = episode;
 		streams = [];
 		activeStream = null;
+		activeDownload = null;
 		streamDropdownOpen = false;
+		downloadDropdownOpen = false;
 		streamsError = '';
 		streamsLoading = true;
 		const request = ++streamRequest;
@@ -287,8 +296,13 @@
 			}
 			if (request !== streamRequest) return;
 			streams = Array.isArray(result.streams) ? result.streams : [];
-			activeStream = streams[0] || null;
-			if (!streams.length) streamsError = 'No streams were found for this episode.';
+			const playable = streams.filter((s) => s.type !== 'download');
+			const downloads = streams.filter((s) => s.type === 'download');
+			activeStream = playable[0] || null;
+			activeDownload = downloads[0] || null;
+			if (!playable.length && !downloads.length) {
+				streamsError = 'No streams were found for this episode.';
+			}
 		} catch (error) {
 			if (request !== streamRequest) return;
 			console.error(`[Anime Episode] ${data.source}${episode.id} failed:`, error);
@@ -299,9 +313,19 @@
 	}
 
 	function chooseStream(stream: AnimeStreamSource) {
+		if (stream.type === 'download') return;
 		activeStream = stream;
 		streamDropdownOpen = false;
 		streamDropdownTrigger?.focus();
+	}
+
+	function chooseDownload(stream: AnimeStreamSource) {
+		activeDownload = stream;
+		downloadDropdownOpen = false;
+		downloadDropdownTrigger?.focus();
+		if (stream.url) {
+			window.open(stream.url, '_blank', 'noopener,noreferrer');
+		}
 	}
 
 	function closeStreamDropdownOutside(event: MouseEvent) {
@@ -313,12 +337,23 @@
 		) {
 			streamDropdownOpen = false;
 		}
+		if (
+			downloadDropdownOpen &&
+			target instanceof Node &&
+			!downloadDropdownElement?.contains(target)
+		) {
+			downloadDropdownOpen = false;
+		}
 	}
 
 	function closeStreamDropdownOnEscape(event: KeyboardEvent) {
 		if (streamDropdownOpen && event.key === 'Escape') {
 			streamDropdownOpen = false;
 			streamDropdownTrigger?.focus();
+		}
+		if (downloadDropdownOpen && event.key === 'Escape') {
+			downloadDropdownOpen = false;
+			downloadDropdownTrigger?.focus();
 		}
 	}
 
@@ -747,77 +782,139 @@
 							</div>
 						{:else if streamsError}
 							<p class="py-8 text-center text-sm text-red-400">{streamsError}</p>
-						{:else if activeStream}
-							<div class="stream-dropdown mx-3 mb-3 md:mx-0" bind:this={streamDropdownElement}>
-								<p class="detail-muted mb-2 text-xs font-medium">Video server</p>
-								<button
-									bind:this={streamDropdownTrigger}
-									type="button"
-									class="stream-dropdown-trigger"
-									aria-expanded={streamDropdownOpen}
-									aria-controls="anime-stream-options"
-									onclick={() => (streamDropdownOpen = !streamDropdownOpen)}
-								>
-									<span class="truncate">
-										{activeStream.label} · {activeStream.type.toUpperCase()}
-									</span>
-									<ChevronDown
-										class={streamDropdownOpen
-											? 'h-4 w-4 shrink-0 rotate-180 transition-transform'
-											: 'h-4 w-4 shrink-0 transition-transform'}
-									/>
-								</button>
-								{#if streamDropdownOpen}
-									<div
-										id="anime-stream-options"
-										class="stream-dropdown-menu"
-										role="group"
-										aria-label="Available video servers"
-									>
-										{#each streams as stream, index (`${stream.url}-${index}`)}
-											<button
-												type="button"
-												class="stream-dropdown-option"
-												class:stream-dropdown-option-active={activeStream.url === stream.url}
-												aria-pressed={activeStream.url === stream.url}
-												onclick={() => chooseStream(stream)}
+						{:else if activeStream || downloadStreams.length}
+							<div
+								class="stream-toolbar mx-3 mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 md:mx-0"
+							>
+								{#if activeStream}
+									<div class="stream-dropdown" bind:this={streamDropdownElement}>
+										<p class="detail-muted mb-2 text-xs font-medium">Video server</p>
+										<button
+											bind:this={streamDropdownTrigger}
+											type="button"
+											class="stream-dropdown-trigger"
+											aria-expanded={streamDropdownOpen}
+											aria-controls="anime-stream-options"
+											onclick={() => {
+												streamDropdownOpen = !streamDropdownOpen;
+												downloadDropdownOpen = false;
+											}}
+										>
+											<span class="truncate">
+												{activeStream.label} · {activeStream.type.toUpperCase()}
+											</span>
+											<ChevronDown
+												class={streamDropdownOpen
+													? 'h-4 w-4 shrink-0 rotate-180 transition-transform'
+													: 'h-4 w-4 shrink-0 transition-transform'}
+											/>
+										</button>
+										{#if streamDropdownOpen}
+											<div
+												id="anime-stream-options"
+												class="stream-dropdown-menu"
+												role="group"
+												aria-label="Available video servers"
 											>
-												<span class="truncate">
-													{stream.label} · {stream.type.toUpperCase()}
-												</span>
-												{#if activeStream.url === stream.url}
-													<Check class="h-4 w-4 shrink-0" />
-												{/if}
-											</button>
-										{/each}
+												{#each playableStreams as stream, index (`play-${stream.url}-${index}`)}
+													<button
+														type="button"
+														class="stream-dropdown-option"
+														class:stream-dropdown-option-active={activeStream.url === stream.url}
+														aria-pressed={activeStream.url === stream.url}
+														onclick={() => chooseStream(stream)}
+													>
+														<span class="truncate">
+															{stream.label} · {stream.type.toUpperCase()}
+														</span>
+														{#if activeStream.url === stream.url}
+															<Check class="h-4 w-4 shrink-0" />
+														{/if}
+													</button>
+												{/each}
+											</div>
+										{/if}
+									</div>
+								{/if}
+
+								{#if downloadStreams.length}
+									<div class="stream-dropdown" bind:this={downloadDropdownElement}>
+										<p class="detail-muted mb-2 text-xs font-medium">Download</p>
+										<button
+											bind:this={downloadDropdownTrigger}
+											type="button"
+											class="stream-dropdown-trigger"
+											aria-expanded={downloadDropdownOpen}
+											aria-controls="anime-download-options"
+											onclick={() => {
+												downloadDropdownOpen = !downloadDropdownOpen;
+												streamDropdownOpen = false;
+											}}
+										>
+											<span class="truncate">
+												{activeDownload
+													? activeDownload.label
+													: `${downloadStreams.length} link tersedia`}
+											</span>
+											<ChevronDown
+												class={downloadDropdownOpen
+													? 'h-4 w-4 shrink-0 rotate-180 transition-transform'
+													: 'h-4 w-4 shrink-0 transition-transform'}
+											/>
+										</button>
+										{#if downloadDropdownOpen}
+											<div
+												id="anime-download-options"
+												class="stream-dropdown-menu"
+												role="group"
+												aria-label="Download links"
+											>
+												{#each downloadStreams as stream, index (`dl-${stream.url}-${index}`)}
+													<button
+														type="button"
+														class="stream-dropdown-option"
+														class:stream-dropdown-option-active={activeDownload?.url ===
+															stream.url}
+														aria-pressed={activeDownload?.url === stream.url}
+														onclick={() => chooseDownload(stream)}
+													>
+														<span class="truncate">{stream.label}</span>
+														<ExternalLink class="h-3.5 w-3.5 shrink-0 opacity-70" />
+													</button>
+												{/each}
+											</div>
+										{/if}
 									</div>
 								{/if}
 							</div>
-							{#if activeStream.type === 'embed'}
-								<iframe
-									src={activeStream.url}
-									title={`${selectedEpisode.title} - ${activeStream.label}`}
-									class="aspect-video w-full bg-black md:rounded-lg"
-									sandbox="allow-forms allow-scripts allow-same-origin allow-presentation"
-									allow="autoplay; fullscreen; picture-in-picture"
-									allowfullscreen
-								></iframe>
-							{:else}
-								<!-- svelte-ignore a11y_media_has_caption -->
-								<video
-									src={activeStream.url}
-									controls
-									playsinline
-									class="aspect-video w-full bg-black md:rounded-lg"
-								></video>
-								<a
-									href={activeStream.url}
-									target="_blank"
-									rel="noreferrer"
-									class="mx-3 mt-2 inline-flex items-center gap-2 text-xs text-[var(--accent)] hover:brightness-125 md:mx-0"
-								>
-									<ExternalLink class="h-3.5 w-3.5" /> Open stream in new tab
-								</a>
+
+							{#if activeStream}
+								{#if activeStream.type === 'embed'}
+									<iframe
+										src={activeStream.url}
+										title={`${selectedEpisode.title} - ${activeStream.label}`}
+										class="aspect-video w-full bg-black md:rounded-lg"
+										sandbox="allow-forms allow-scripts allow-same-origin allow-presentation"
+										allow="autoplay; fullscreen; picture-in-picture"
+										allowfullscreen
+									></iframe>
+								{:else}
+									<!-- svelte-ignore a11y_media_has_caption -->
+									<video
+										src={activeStream.url}
+										controls
+										playsinline
+										class="aspect-video w-full bg-black md:rounded-lg"
+									></video>
+									<a
+										href={activeStream.url}
+										target="_blank"
+										rel="noreferrer"
+										class="mx-3 mt-2 inline-flex items-center gap-2 text-xs text-[var(--accent)] hover:brightness-125 md:mx-0"
+									>
+										<ExternalLink class="h-3.5 w-3.5" /> Open stream in new tab
+									</a>
+								{/if}
 							{/if}
 						{/if}
 					</section>
