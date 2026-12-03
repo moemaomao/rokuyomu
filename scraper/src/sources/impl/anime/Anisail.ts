@@ -364,17 +364,32 @@ export class AnisailSource extends BaseAnimeSource {
 		};
 
 		const extractIframe = (content: string): string | null => {
-			const $response = cheerio.load(content);
+			let markup = content.trim();
+			try {
+				markup = atob(markup);
+			} catch {
+				// The player may already be returned as HTML.
+			}
+			const $response = cheerio.load(markup);
 			const iframe =
 				$response('iframe').first().attr('src') ||
-				$response('iframe').first().attr('data-src');
-			if (iframe) return iframe;
-
-			const match =
-				content.match(/<iframe[^>]+src=["']([^"']+)["']/i) ||
-				content.match(/src=["'](https?:\/\/[^"']+)["']/i);
-			return match?.[1] || null;
+				$response('iframe').first().attr('data-src') ||
+				$response('video').first().attr('src') ||
+				$response('source').first().attr('src');
+			return iframe || null;
 		};
+
+		$('.mirror option[data-em], select option[data-em], [data-em]').each((_, el) => {
+			const $option = $(el);
+			const src = extractIframe($option.attr('data-em') || '');
+			if (src) {
+				const label =
+					$option.text().replace(/\s+/g, ' ').trim() ||
+					$option.attr('data-label') ||
+					'Server';
+				push(label, src);
+			}
+		});
 
 		const failures: string[] = [];
 		const options = $(
@@ -451,6 +466,12 @@ export class AnisailSource extends BaseAnimeSource {
 
 		await Promise.all(tasks);
 
+		if (!streams.length) {
+			const defaultPlayer = $('#pembed').attr('data-default') || '';
+			const src = defaultPlayer ? extractIframe(defaultPlayer) : null;
+			if (src) push('Default server', src);
+		}
+
 		// Fallback for non-AJAX player values.
 		if (!streams.length) {
 			$(
@@ -469,7 +490,10 @@ export class AnisailSource extends BaseAnimeSource {
 					$element.attr('data-player') ||
 					$element.attr('data-src') ||
 					'';
-				push(label, value);
+				const src = $element.attr('data-em')
+					? extractIframe($element.attr('data-em') || '')
+					: value;
+				if (src) push(label, src);
 			});
 		}
 

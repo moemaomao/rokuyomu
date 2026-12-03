@@ -286,7 +286,11 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 				.trim() || slug;
 
 		const cover = this.absUrl(
-			this.imgSrc($('.infoanime img, .thumb img, .poster img, article img').first())
+			$('meta[property="og:image"]').attr('content') ||
+				$('meta[property="og:image:secure_url"]').attr('content') ||
+				$('meta[name="twitter:image"]').attr('content') ||
+				$('link[rel="image_src"]').attr('href') ||
+				this.imgSrc($('.infoanime img, .thumb img, .poster img, article img').first())
 		);
 
 		const description =

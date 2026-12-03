@@ -12,6 +12,7 @@
 		CalendarDays,
 		CalendarRange,
 		Check,
+		ChevronDown,
 		Clapperboard,
 		Clock3,
 		ExternalLink,
@@ -24,18 +25,31 @@
 		Play,
 		Rows3,
 		Share2,
-		Star
+		Star,
+		Download,
+		Trash2,
+		X
 	} from 'lucide-svelte';
 	import { toggleBookmark, isBookmarked } from '$lib/stores/bookmark.svelte';
 	import { toggleNotification, isNotified } from '$lib/stores/notification.svelte';
 	import coverNotFound from '$lib/assets/cover not found.jpg';
 	import type { AnimeEpisode, AnimeStreamSource } from '$lib/server/sources/types-anime';
+	import {
+		deleteOfflineAnimeEpisode,
+		getOfflineAnimeEpisode,
+		listOfflineAnimeEpisodes,
+		saveOfflineAnimeEpisode,
+		type OfflineAnimeEpisode
+	} from '$lib/utils/offlineChapter';
 
 	const { data }: { data: PageData } = $props();
 
 	let selectedEpisode = $state<AnimeEpisode | null>(null);
 	let streams = $state<AnimeStreamSource[]>([]);
 	let activeStream = $state<AnimeStreamSource | null>(null);
+	let streamDropdownOpen = $state(false);
+	let streamDropdownElement = $state<HTMLDivElement>();
+	let streamDropdownTrigger = $state<HTMLButtonElement>();
 	let streamsLoading = $state(false);
 	let streamsError = $state('');
 	let streamRequest = 0;
@@ -47,11 +61,32 @@
 	let viewMode = $state<'grid-text' | 'grid-thumb' | 'list'>('grid-text');
 	let showAllGenres = $state(false);
 	let showMobileSynopsis = $state(false);
+	let activeEpisodeTab = $state<'episodes' | 'offline'>('episodes');
+	let offlineEpisodes = $state<OfflineAnimeEpisode[]>([]);
+	let downloadingEpisodes = $state<Set<string>>(new Set());
+	let episodeDownloadError = $state('');
+	let offlineObjectUrl = '';
 
 	const sortedEpisodes = $derived(
 		[...data.anime.episodes].sort((left, right) =>
 			sortNewest ? right.number - left.number : left.number - right.number
 		)
+	);
+	const episodesForTab = $derived(
+		activeEpisodeTab === 'offline'
+			? [...offlineEpisodes]
+					.sort((left, right) =>
+						sortNewest
+							? right.episodeNumber - left.episodeNumber
+							: left.episodeNumber - right.episodeNumber
+					)
+					.map((episode) => ({
+						id: episode.episodeId,
+						title: episode.episodeTitle,
+						number: episode.episodeNumber,
+						date: episode.date
+					}))
+			: sortedEpisodes
 	);
 	const visibleGenres = $derived(showAllGenres ? data.anime.genres : data.anime.genres.slice(0, 8));
 	const firstEpisode = $derived(
@@ -64,6 +99,7 @@
 	onMount(() => {
 		bookmarked = isBookmarked(data.anime.id, data.source);
 		notified = isNotified(data.anime.id, data.source);
+		void refreshOfflineEpisodes();
 
 		const updateActions = () => {
 			bookmarked = isBookmarked(data.anime.id, data.source);
@@ -71,41 +107,166 @@
 		};
 		window.addEventListener('bookmarks-changed', updateActions);
 		window.addEventListener('notifications-changed', updateActions);
+		const updateOfflineEpisodes = () => void refreshOfflineEpisodes();
+		window.addEventListener('offline-anime-episodes-changed', updateOfflineEpisodes);
 		return () => {
 			window.removeEventListener('bookmarks-changed', updateActions);
 			window.removeEventListener('notifications-changed', updateActions);
+			window.removeEventListener('offline-anime-episodes-changed', updateOfflineEpisodes);
+			if (offlineObjectUrl) URL.revokeObjectURL(offlineObjectUrl);
 		};
 	});
 
-	function proxyImage(url: string, width = 300, height = 450): string {
+	async function refreshOfflineEpisodes() {
+			try {
+				offlineEpisodes = await listOfflineAnimeEpisodes(data.source, data.anime.id);
+			} catch (error) {
+				console.error('[offline anime episodes]', data.source, error);
+				episodeDownloadError = 'Unable to access offline episode storage.';
+			}
+	}
+
+	function episodeIsOffline(episodeId: string): boolean {
+		const normalized = episodeId.replace(/\/+$/, '');
+		return offlineEpisodes.some((episode) => episode.episodeId.replace(/\/+$/, '') === normalized);
+	}
+
+	function markEpisodeDownloading(episodeId: string, downloading: boolean) {
+		const next = new Set(downloadingEpisodes);
+		if (downloading) next.add(episodeId);
+		else next.delete(episodeId);
+		downloadingEpisodes = next;
+	}
+
+	async function downloadEpisode(episode: AnimeEpisode, event: MouseEvent) {
+		event.preventDefault();
+		event.stopPropagation();
+		if (downloadingEpisodes.has(episode.id) || episodeIsOffline(episode.id)) return;
+
+		episodeDownloadError = '';
+		markEpisodeDownloading(episode.id, true);
+		try {
+			const params = new URLSearchParams({ source: data.source, id: episode.id });
+			const streamResponse = await fetch(`/api/anime/episode-streams?${params}`);
+			const streamResult = (await streamResponse.json()) as {
+				streams?: AnimeStreamSource[];
+				error?: string;
+			};
+			if (!streamResponse.ok) {
+				throw new Error(streamResult.error || 'Could not load episode streams.');
+			}
+			const stream = streamResult.streams?.find((item) => item.type === 'mp4');
+			if (!stream) {
+				throw new Error('This source has no direct MP4 stream to save offline.');
+			}
+
+			let videoResponse: Response;
+			try {
+				videoResponse = await fetch(stream.url);
+			} catch (error) {
+				if (error instanceof TypeError) {
+					throw new Error('This video server blocks offline downloads (CORS).');
+				}
+				throw error;
+			}
+			if (!videoResponse.ok) {
+				throw new Error(`Video download failed (${videoResponse.status}).`);
+			}
+			const video = await videoResponse.blob();
+			if (!video.size) throw new Error('The downloaded video is empty.');
+
+			await saveOfflineAnimeEpisode({
+				sourceId: data.source,
+				animeId: data.anime.id,
+				episodeId: episode.id,
+				animeTitle: data.anime.title,
+				episodeTitle: episode.title || `Episode ${episode.number}`,
+				episodeNumber: episode.number,
+				date: episode.date,
+				streamLabel: stream.label,
+				mimeType: video.type || 'video/mp4',
+				video
+			});
+			await refreshOfflineEpisodes();
+		} catch (error) {
+			console.error('[download anime episode]', data.source, episode.id, error);
+			episodeDownloadError =
+				error instanceof Error
+					? error.message
+					: 'Unable to save this episode offline. The stream may block downloads.';
+		} finally {
+			markEpisodeDownloading(episode.id, false);
+		}
+	}
+
+	async function removeOfflineEpisode(episode: AnimeEpisode, event: MouseEvent) {
+		event.preventDefault();
+		event.stopPropagation();
+		try {
+			await deleteOfflineAnimeEpisode(data.source, episode.id);
+			await refreshOfflineEpisodes();
+		} catch (error) {
+			console.error('[remove offline anime episode]', data.source, episode.id, error);
+			episodeDownloadError = 'Unable to remove the offline episode.';
+		}
+	}
+
+	function proxyImage(url: string, width?: number, height?: number): string {
 		if (!url) return '';
-		return `/api/proxy?${new URLSearchParams({
-			url,
-			source: data.source,
-			w: String(width),
-			h: String(height)
-		})}`;
+		let imageUrl = String(url).trim();
+		if (imageUrl.startsWith('//')) imageUrl = `https:${imageUrl}`;
+		if (/wsrv\.nl|images\.weserv\.nl/i.test(imageUrl)) return imageUrl;
+
+		const params = new URLSearchParams({ url: imageUrl, source: data.source });
+		if (data.source !== 'samehadaku') {
+			if (width) params.set('w', String(width));
+			if (height) params.set('h', String(height));
+		}
+		return `/api/proxy?${params}`;
 	}
 
 	function onCoverError(event: Event) {
 		const image = event.currentTarget as HTMLImageElement;
-		if (image.dataset.fallback === '1') {
+		const original = image.dataset.original;
+		const source = image.dataset.source || data.source;
+		if (!original || image.dataset.fallback === '1') {
 			image.src = coverNotFound;
+			image.onerror = null;
 			return;
 		}
 		image.dataset.fallback = '1';
-		image.src = coverNotFound;
+		const params = new URLSearchParams({ url: original, source });
+		image.src = `/api/proxy?${params}`;
 	}
 
 	async function selectEpisode(episode: AnimeEpisode) {
 		selectedEpisode = episode;
 		streams = [];
 		activeStream = null;
+		streamDropdownOpen = false;
 		streamsError = '';
 		streamsLoading = true;
 		const request = ++streamRequest;
+		if (offlineObjectUrl) {
+			URL.revokeObjectURL(offlineObjectUrl);
+			offlineObjectUrl = '';
+		}
 
 		try {
+			const offlineEpisode = await getOfflineAnimeEpisode(data.source, episode.id);
+			if (offlineEpisode) {
+				if (request !== streamRequest) return;
+				offlineObjectUrl = URL.createObjectURL(offlineEpisode.video);
+				const offlineStream: AnimeStreamSource = {
+					label: 'Offline',
+					url: offlineObjectUrl,
+					type: 'mp4'
+				};
+				streams = [offlineStream];
+				activeStream = offlineStream;
+				return;
+			}
+
 			const params = new URLSearchParams({ source: data.source, id: episode.id });
 			const response = await fetch(`/api/anime/episode-streams?${params}`);
 			const result = (await response.json()) as {
@@ -125,6 +286,30 @@
 			streamsError = error instanceof Error ? error.message : 'Unable to load episode streams.';
 		} finally {
 			if (request === streamRequest) streamsLoading = false;
+		}
+	}
+
+	function chooseStream(stream: AnimeStreamSource) {
+		activeStream = stream;
+		streamDropdownOpen = false;
+		streamDropdownTrigger?.focus();
+	}
+
+	function closeStreamDropdownOutside(event: MouseEvent) {
+		const target = event.target;
+		if (
+			streamDropdownOpen &&
+			target instanceof Node &&
+			!streamDropdownElement?.contains(target)
+		) {
+			streamDropdownOpen = false;
+		}
+	}
+
+	function closeStreamDropdownOnEscape(event: KeyboardEvent) {
+		if (streamDropdownOpen && event.key === 'Escape') {
+			streamDropdownOpen = false;
+			streamDropdownTrigger?.focus();
 		}
 	}
 
@@ -176,6 +361,11 @@
 	}
 </script>
 
+<svelte:window
+	onclick={closeStreamDropdownOutside}
+	onkeydown={closeStreamDropdownOnEscape}
+/>
+
 <svelte:head>
 	<title>{data.anime.title} - RokuYomu</title>
 	<meta
@@ -198,7 +388,7 @@
 	{#if data.anime.cover}
 		<div
 			class="detail-bg pointer-events-none absolute inset-0 scale-[1.15] bg-cover bg-center"
-			style="background-image: url('{proxyImage(data.anime.cover, 120, 180)}');"
+			style="background-image: url('{proxyImage(data.anime.cover)}');"
 		></div>
 		<div class="detail-overlay absolute inset-0"></div>
 		<div
@@ -213,8 +403,9 @@
 					class="anime-cover-column aspect-[2/3] overflow-hidden rounded-xl bg-zinc-900 shadow-2xl ring-1 ring-white/15"
 				>
 					<img
-						src={data.anime.cover ? proxyImage(data.anime.cover) : coverNotFound}
+						src={data.anime.cover ? proxyImage(data.anime.cover, 300, 450) : coverNotFound}
 						data-original={data.anime.cover}
+						data-source={data.source}
 						alt="{data.anime.title} cover"
 						class="h-full w-full object-cover"
 						onerror={onCoverError}
@@ -439,6 +630,7 @@
 									aria-pressed={bookmarked}
 									aria-label={bookmarked ? 'Remove from library' : 'Add to library'}
 									class="series-action flex min-h-11 items-center justify-center gap-1 px-1 py-2.5 text-[10px] font-semibold transition md:text-[11px]"
+									class:series-action-library-active={bookmarked}
 								>
 									{#if bookmarked}
 										<Check class="h-3.5 w-3.5 shrink-0" />
@@ -450,13 +642,14 @@
 									</span>
 									<span class="md:hidden">{bookmarked ? 'Added' : 'Library'}</span>
 								</button>
-								<span aria-hidden="true"></span>
+								<span class="series-action-divider" aria-hidden="true"></span>
 								<button
 									type="button"
 									onclick={toggleFollow}
 									aria-pressed={notified}
 									aria-label={notified ? 'Unfollow series' : 'Follow series'}
 									class="series-action flex min-h-11 items-center justify-center gap-1 px-1 py-2.5 text-[10px] font-semibold transition md:text-[11px]"
+									class:series-action-follow-active={notified}
 								>
 									{#if notified}
 										<Bell class="h-3.5 w-3.5 shrink-0" />
@@ -466,7 +659,7 @@
 										<span>Follow</span>
 									{/if}
 								</button>
-								<span aria-hidden="true"></span>
+								<span class="series-action-divider" aria-hidden="true"></span>
 								<button
 									type="button"
 									onclick={shareSeries}
@@ -512,10 +705,12 @@
 
 				{#if selectedEpisode}
 					<section
-						class="anime-player rounded-xl border border-white/15 bg-black/40 p-3 md:p-4"
+						class="anime-player -mx-[14px] rounded-none p-0 md:mx-0 md:rounded-xl md:p-4"
 					>
-						<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-							<h2 class="detail-title font-semibold">{selectedEpisode.title}</h2>
+						<div
+							class="mb-3 flex min-w-0 items-start justify-between gap-2 px-3 pt-3 md:px-0 md:pt-0"
+						>
+							<h2 class="detail-title min-w-0 flex-1 font-semibold">{selectedEpisode.title}</h2>
 							<button
 								type="button"
 								onclick={() => {
@@ -523,10 +718,16 @@
 									activeStream = null;
 									streams = [];
 									streamRequest++;
+									if (offlineObjectUrl) {
+										URL.revokeObjectURL(offlineObjectUrl);
+										offlineObjectUrl = '';
+									}
 								}}
-								class="detail-muted text-xs hover:text-white"
+								class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-red-500 bg-red-500 text-white transition hover:bg-red-600"
+								aria-label="Close player"
+								title="Close player"
 							>
-								Close player
+								<X class="h-3.5 w-3.5" />
 							</button>
 						</div>
 						{#if streamsLoading}
@@ -538,23 +739,57 @@
 						{:else if streamsError}
 							<p class="py-8 text-center text-sm text-red-400">{streamsError}</p>
 						{:else if activeStream}
-							<div class="mb-3 flex flex-wrap gap-2">
-								{#each streams as stream, index (`${stream.url}-${index}`)}
-									<button
-										type="button"
-										onclick={() => (activeStream = stream)}
-										class="rounded-lg border px-3 py-2 text-xs transition"
-										class:stream-active={activeStream.url === stream.url}
+							<div class="stream-dropdown mx-3 mb-3 md:mx-0" bind:this={streamDropdownElement}>
+								<p class="detail-muted mb-2 text-xs font-medium">Video server</p>
+								<button
+									bind:this={streamDropdownTrigger}
+									type="button"
+									class="stream-dropdown-trigger"
+									aria-expanded={streamDropdownOpen}
+									aria-controls="anime-stream-options"
+									onclick={() => (streamDropdownOpen = !streamDropdownOpen)}
+								>
+									<span class="truncate">
+										{activeStream.label} · {activeStream.type.toUpperCase()}
+									</span>
+									<ChevronDown
+										class={streamDropdownOpen
+											? 'h-4 w-4 shrink-0 rotate-180 transition-transform'
+											: 'h-4 w-4 shrink-0 transition-transform'}
+									/>
+								</button>
+								{#if streamDropdownOpen}
+									<div
+										id="anime-stream-options"
+										class="stream-dropdown-menu"
+										role="group"
+										aria-label="Available video servers"
 									>
-										{stream.label} · {stream.type.toUpperCase()}
-									</button>
-								{/each}
+										{#each streams as stream, index (`${stream.url}-${index}`)}
+											<button
+												type="button"
+												class="stream-dropdown-option"
+												class:stream-dropdown-option-active={activeStream.url === stream.url}
+												aria-pressed={activeStream.url === stream.url}
+												onclick={() => chooseStream(stream)}
+											>
+												<span class="truncate">
+													{stream.label} · {stream.type.toUpperCase()}
+												</span>
+												{#if activeStream.url === stream.url}
+													<Check class="h-4 w-4 shrink-0" />
+												{/if}
+											</button>
+										{/each}
+									</div>
+								{/if}
 							</div>
 							{#if activeStream.type === 'embed'}
 								<iframe
 									src={activeStream.url}
 									title={`${selectedEpisode.title} - ${activeStream.label}`}
-									class="aspect-video w-full rounded-lg bg-black"
+									class="aspect-video w-full bg-black md:rounded-lg"
+									sandbox="allow-forms allow-scripts allow-same-origin allow-presentation"
 									allow="autoplay; fullscreen; picture-in-picture"
 									allowfullscreen
 								></iframe>
@@ -564,13 +799,13 @@
 									src={activeStream.url}
 									controls
 									playsinline
-									class="aspect-video w-full rounded-lg bg-black"
+									class="aspect-video w-full bg-black md:rounded-lg"
 								></video>
 								<a
 									href={activeStream.url}
 									target="_blank"
 									rel="noreferrer"
-									class="mt-2 inline-flex items-center gap-2 text-xs text-[var(--accent)] hover:brightness-125"
+									class="mx-3 mt-2 inline-flex items-center gap-2 text-xs text-[var(--accent)] hover:brightness-125 md:mx-0"
 								>
 									<ExternalLink class="h-3.5 w-3.5" /> Open stream in new tab
 								</a>
@@ -580,13 +815,30 @@
 				{/if}
 
 				<section id="anime-episodes" class="anime-episodes min-w-0">
-					<div class="series-tabs mb-2 flex items-center border-b">
-						<h2 class="series-tab series-tab-active px-4 py-3 text-sm font-semibold">
+					<div class="series-tabs mb-2 flex items-center border-b" role="tablist">
+						<button
+							type="button"
+							role="tab"
+							aria-selected={activeEpisodeTab === 'episodes'}
+							onclick={() => (activeEpisodeTab = 'episodes')}
+							class="series-tab px-4 py-3 text-sm font-semibold"
+							class:series-tab-active={activeEpisodeTab === 'episodes'}
+						>
 							Episodes <span class="ml-1 opacity-65">({sortedEpisodes.length})</span>
-						</h2>
+						</button>
+						<button
+							type="button"
+							role="tab"
+							aria-selected={activeEpisodeTab === 'offline'}
+							onclick={() => (activeEpisodeTab = 'offline')}
+							class="series-tab px-4 py-3 text-sm font-semibold"
+							class:series-tab-active={activeEpisodeTab === 'offline'}
+						>
+							Offline <span class="ml-1 opacity-65">({offlineEpisodes.length})</span>
+						</button>
 					</div>
 					<div class="flex flex-wrap items-center justify-between gap-2">
-						<span class="detail-muted text-xs">{sortedEpisodes.length} episodes available</span>
+						<span class="detail-muted text-xs">{episodesForTab.length} episodes available</span>
 						<div class="flex items-center gap-2">
 							<button
 								type="button"
@@ -631,33 +883,76 @@
 						</div>
 					</div>
 
-					{#if sortedEpisodes.length === 0}
-						<p class="detail-muted py-12 text-center text-sm">No episode yet</p>
+					{#if episodeDownloadError}
+						<p class="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+							{episodeDownloadError}
+						</p>
+					{/if}
+
+					{#if episodesForTab.length === 0}
+						<p class="detail-muted py-12 text-center text-sm">
+							{activeEpisodeTab === 'offline' ? 'No episodes saved offline' : 'No episode yet'}
+						</p>
 					{:else}
 						<div
 							class="series-episode-scroll mt-3"
 							class:episode-list={viewMode === 'list'}
 							class:episode-thumbs={viewMode === 'grid-thumb'}
 						>
-							{#each sortedEpisodes as episode (`${episode.id}-${episode.number}`)}
-								<button
-									type="button"
-									onclick={() => selectEpisode(episode)}
-									class="detail-chapter-text episode-card group relative flex min-h-[60px] min-w-0 flex-col justify-center rounded-[10px] border px-3 py-3 pr-9 text-left hover:border-blue-500/40"
-									class:episode-card-active={selectedEpisode?.id === episode.id}
-								>
-									<Play
-										class="absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-[var(--accent)] transition group-hover:scale-110"
-									/>
-									<span class="detail-title line-clamp-2 text-[12px] leading-tight font-bold">
-										Episode {episode.number}
-									</span>
-									{#if episode.date}
-										<span class="detail-muted mt-1 text-[10px]">{episode.date}</span>
+							{#each episodesForTab as episode (`${episode.id}-${episode.number}`)}
+								<div class="episode-entry relative min-w-0">
+									<button
+										type="button"
+										onclick={() => selectEpisode(episode)}
+										class="detail-chapter-text episode-card group relative flex min-h-[60px] w-full min-w-0 flex-col justify-center rounded-[10px] border px-3 py-3 pr-16 text-left hover:border-blue-500/40"
+										class:episode-card-active={selectedEpisode?.id === episode.id}
+									>
+										<Play
+											class="absolute top-1/2 right-9 h-4 w-4 -translate-y-1/2 text-[var(--accent)] transition group-hover:scale-110"
+										/>
+										<span class="detail-title line-clamp-2 text-[12px] leading-tight font-bold">
+											Episode {episode.number}
+										</span>
+										{#if episode.date}
+											<span class="detail-muted mt-1 text-[10px]">{episode.date}</span>
+										{/if}
+									</button>
+									{#if activeEpisodeTab === 'offline'}
+										<button
+											type="button"
+											onclick={(event) => removeOfflineEpisode(episode, event)}
+											class="episode-download-button absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md"
+											title="Remove offline episode"
+											aria-label="Remove episode {episode.number} from offline storage"
+										>
+											<Trash2 class="h-4 w-4" />
+										</button>
+									{:else}
+										<button
+											type="button"
+											onclick={(event) => downloadEpisode(episode, event)}
+											disabled={episodeIsOffline(episode.id) || downloadingEpisodes.has(episode.id)}
+											class="episode-download-button absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md disabled:opacity-70"
+											title={episodeIsOffline(episode.id) ? 'Saved offline' : 'Download episode for offline'}
+											aria-label={episodeIsOffline(episode.id) ? 'Episode already saved offline' : 'Download episode {episode.number}'}
+										>
+											{#if downloadingEpisodes.has(episode.id)}
+												<Loader2 class="h-4 w-4 animate-spin" />
+											{:else if episodeIsOffline(episode.id)}
+												<Check class="h-4 w-4" />
+											{:else}
+												<Download class="h-4 w-4" />
+											{/if}
+										</button>
 									{/if}
-								</button>
+								</div>
 							{/each}
 						</div>
+					{/if}
+					{#if activeEpisodeTab === 'episodes'}
+						<p class="detail-muted mt-2 text-[11px]">
+							Offline saving requires a direct MP4 stream. Embedded and HLS-only servers cannot be saved.
+						</p>
 					{/if}
 				</section>
 			</div>
@@ -819,6 +1114,9 @@
 	.detail-value {
 		color: #f4f4f5;
 	}
+	.anime-metadata-card {
+		color: #a1a1aa;
+	}
 	.detail-divider {
 		background: rgba(255, 255, 255, 0.35);
 	}
@@ -960,23 +1258,92 @@
 		right: 0.5rem;
 		transform: none;
 	}
-	.stream-active {
-		border-color: #0ea5e9;
-		background: rgba(14, 165, 233, 0.15);
-		color: #bae6fd;
+	.stream-dropdown {
+		position: relative;
+		min-width: 0;
+	}
+	.stream-dropdown-trigger {
+		display: flex;
+		width: 100%;
+		min-height: 2.75rem;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		border: 0;
+		border-radius: 0.75rem;
+		padding: 0.625rem 0.875rem;
+		background: color-mix(in srgb, var(--accent) 12%, rgba(0, 0, 0, 0.32));
+		color: #f4f4f5;
+		text-align: left;
+		transition: background-color 150ms ease;
+	}
+	.stream-dropdown-trigger:hover,
+	.stream-dropdown-trigger[aria-expanded='true'] {
+		background: color-mix(in srgb, var(--accent) 20%, rgba(0, 0, 0, 0.38));
+	}
+	.stream-dropdown-trigger:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+	.stream-dropdown-menu {
+		position: absolute;
+		z-index: 40;
+		top: calc(100% + 0.375rem);
+		right: 0;
+		left: 0;
+		max-height: min(55vh, 20rem);
+		overflow-y: auto;
+		border: 1px solid rgba(255, 255, 255, 0.14);
+		border-radius: 0.875rem;
+		padding: 0.375rem;
+		background: color-mix(in srgb, var(--accent) 10%, #18181b);
+		box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+		backdrop-filter: blur(18px);
+	}
+	.stream-dropdown-option {
+		display: flex;
+		width: 100%;
+		min-height: 2.5rem;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		border: 0;
+		border-radius: 0.625rem;
+		padding: 0.5rem 0.75rem;
+		background: transparent;
+		color: #f4f4f5;
+		text-align: left;
+		font-size: 0.75rem;
+		transition: background-color 120ms ease;
+	}
+	.stream-dropdown-option:hover,
+	.stream-dropdown-option-active {
+		background: color-mix(in srgb, var(--accent) 20%, transparent);
+	}
+	.stream-dropdown-option:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
 	}
 	:global(html.light) .detail-container {
 		background: rgba(255, 255, 255, 0.74);
 		color: #050000;
 	}
 	:global(html.light) .detail-bg {
-		opacity: 0.22;
+		opacity: 0.22 !important;
 	}
 	:global(html.light) .detail-overlay {
-		background: rgba(126, 125, 125, 0.103);
+		background: rgba(126, 125, 125, 0.103) !important;
+	}
+	:global(html.light) .detail-bg-bottom-gradient {
+		background: linear-gradient(
+			to top,
+			rgba(255, 255, 255, 0.92),
+			rgba(255, 255, 255, 0.58) 38%,
+			transparent
+		);
 	}
 	:global(html.light) .detail-title {
-		color: #111;
+		color: #111 !important;
 	}
 	:global(html.light) .detail-muted {
 		color: #52525b;
@@ -987,9 +1354,77 @@
 	:global(html.light) .detail-value {
 		color: #18181b;
 	}
-	:global(html.light) .episode-card {
-		background: rgba(255, 255, 255, 0.35);
+	:global(html.light) .anime-metadata-card {
+		color: #71717a;
+	}
+	:global(html.light) .detail-divider {
+		background: rgba(0, 0, 0, 0.12);
+	}
+	:global(html.light) .series-action-group {
+		background: rgba(0, 0, 0, 0.04);
+		border-color: rgba(0, 0, 0, 0.15);
+	}
+	:global(html.light) .series-action {
+		color: #18181b;
+	}
+	:global(html.light) .series-action:hover {
+		background: color-mix(in srgb, var(--accent) 12%, white);
+	}
+	:global(html.light) .series-action-divider {
+		background: rgba(0, 0, 0, 0.15);
+	}
+	:global(html.light) .series-tabs {
 		border-color: rgba(0, 0, 0, 0.14);
+	}
+	:global(html.light) .series-tab {
+		color: #71717a;
+	}
+	:global(html.light) .series-tab:hover,
+	:global(html.light) .series-tab-active {
+		color: #18181b;
+	}
+	:global(html.light) .detail-card {
+		background: color-mix(in srgb, var(--accent) 12%, transparent) !important;
+		background-color: color-mix(in srgb, var(--accent) 12%, transparent) !important;
+		background-image: none !important;
+		border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+		backdrop-filter: none !important;
+		-webkit-backdrop-filter: none !important;
+		box-shadow: none !important;
+	}
+	:global(html.light) .detail-view-btn:not(.detail-view-active) {
+		border-color: rgba(0, 0, 0, 0.12);
+		background: rgba(0, 0, 0, 0.04);
+		color: #3f3f46;
+	}
+	:global(html.light) .stream-dropdown-trigger {
+		background: color-mix(in srgb, var(--accent) 8%, white);
+		color: #18181b;
+	}
+	:global(html.light) .stream-dropdown-trigger:hover,
+	:global(html.light) .stream-dropdown-trigger[aria-expanded='true'] {
+		background: color-mix(in srgb, var(--accent) 14%, white);
+	}
+	:global(html.light) .stream-dropdown-menu {
+		border-color: rgba(0, 0, 0, 0.12);
+		background: color-mix(in srgb, var(--accent) 8%, white);
+		box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
+	}
+	:global(html.light) .stream-dropdown-option {
+		color: #18181b;
+	}
+	:global(html.light) .stream-dropdown-option:hover,
+	:global(html.light) .stream-dropdown-option-active {
+		background: color-mix(in srgb, var(--accent) 14%, white);
+	}
+	:global(html.light) .episode-card {
+		background: rgba(0, 0, 0, 0.1);
+		border-color: rgba(0, 0, 0, 0.14);
+		backdrop-filter: none;
+	}
+	:global(html.light) .episode-card-active {
+		background: color-mix(in srgb, var(--accent) 22%, white);
+		border-color: color-mix(in srgb, var(--accent) 70%, #18181b);
 	}
 	:global(html.light) .episode-thumbs .episode-card {
 		color: white;
@@ -1013,5 +1448,16 @@
 		.episode-list {
 			grid-template-columns: minmax(0, 1fr);
 		}
+	}
+
+	.series-action.series-action-library-active,
+	.series-action.series-action-library-active:hover {
+		background: #facc15;
+		color: #18181b;
+	}
+	.series-action.series-action-follow-active,
+	.series-action.series-action-follow-active:hover {
+		background: #ef4444;
+		color: #fff;
 	}
 </style>

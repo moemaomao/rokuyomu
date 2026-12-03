@@ -3,7 +3,7 @@ import { normalizeMangaId } from '$lib/stores/bookmark.svelte';
 import { chapterHref } from '$lib/utils/novelSources';
 
 const DB_NAME = 'rokuyomu-offline-chapters';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export type OfflineMangaPage = { blob: Blob; ext: string; descrambled?: boolean };
 
@@ -30,6 +30,21 @@ export type OfflineNovelChapter = {
 	savedAt: number;
 };
 
+export type OfflineAnimeEpisode = {
+	key: string;
+	sourceId: string;
+	animeId: string;
+	episodeId: string;
+	animeTitle: string;
+	episodeTitle: string;
+	episodeNumber: number;
+	date?: string;
+	streamLabel: string;
+	mimeType: string;
+	video: Blob;
+	savedAt: number;
+};
+
 interface OfflineDB extends DBSchema {
 	mangaChapters: {
 		key: string;
@@ -41,10 +56,21 @@ interface OfflineDB extends DBSchema {
 		value: OfflineNovelChapter;
 		indexes: { 'by-manga': string; 'by-savedAt': number };
 	};
+	animeEpisodes: {
+		key: string;
+		value: OfflineAnimeEpisode;
+		indexes: { 'by-anime': string; 'by-savedAt': number };
+	};
 }
 
 function chapterKey(sourceId: string, chapterId: string): string {
 	return `${String(sourceId)}::${normalizeMangaId(chapterId)}`;
+}
+
+function notifyOfflineAnimeEpisodesChanged(): void {
+	if (typeof window !== 'undefined') {
+		window.dispatchEvent(new CustomEvent('offline-anime-episodes-changed'));
+	}
 }
 
 const mangaChapterCache = new Map<string, OfflineMangaChapter | null>();
@@ -86,6 +112,11 @@ function getDB() {
 				if (!db.objectStoreNames.contains('novelChapters')) {
 					const s = db.createObjectStore('novelChapters', { keyPath: 'key' });
 					s.createIndex('by-manga', 'mangaId');
+					s.createIndex('by-savedAt', 'savedAt');
+				}
+				if (!db.objectStoreNames.contains('animeEpisodes')) {
+					const s = db.createObjectStore('animeEpisodes', { keyPath: 'key' });
+					s.createIndex('by-anime', 'animeId');
 					s.createIndex('by-savedAt', 'savedAt');
 				}
 			}
@@ -410,6 +441,74 @@ export async function listOfflineNovelChapters(
 		);
 }
 
+export async function saveOfflineAnimeEpisode(
+	episode: Omit<OfflineAnimeEpisode, 'key' | 'savedAt'>
+): Promise<void> {
+	if (!episode.video.size) throw new Error('No video data to save offline');
+	const db = await getDB();
+	const entry: OfflineAnimeEpisode = {
+		...episode,
+		key: chapterKey(episode.sourceId, episode.episodeId),
+		animeId: normalizeMangaId(episode.animeId),
+		episodeId: normalizeMangaId(episode.episodeId),
+		savedAt: Date.now()
+	};
+	await db.put('animeEpisodes', entry);
+	notifyOfflineAnimeEpisodesChanged();
+}
+
+export async function getOfflineAnimeEpisode(
+	sourceId: string,
+	episodeId: string
+): Promise<OfflineAnimeEpisode | null> {
+	const db = await getDB();
+	const raw = String(episodeId || '').trim();
+	if (!raw) return null;
+	const candidates = new Set([
+		raw,
+		normalizeMangaId(raw),
+		raw.replace(/^\/+/, '').replace(/\/+$/, '')
+	]);
+	const segment = raw.split('/').filter(Boolean).pop();
+	if (segment) candidates.add(segment);
+	for (const candidate of candidates) {
+		const item = await db.get('animeEpisodes', chapterKey(sourceId, candidate));
+		if (item) return item;
+	}
+	return null;
+}
+
+export async function listOfflineAnimeEpisodes(
+	sourceId: string,
+	animeId: string
+): Promise<OfflineAnimeEpisode[]> {
+	const db = await getDB();
+	const normalizedId = normalizeMangaId(animeId);
+	const items = await db.getAllFromIndex(
+		'animeEpisodes',
+		'by-anime',
+		IDBKeyRange.only(normalizedId)
+	);
+	return items
+		.filter(
+			(episode) => episode.sourceId === sourceId && sameManga(episode.animeId, normalizedId)
+		)
+		.sort((left, right) => left.episodeNumber - right.episodeNumber);
+}
+
+export async function deleteOfflineAnimeEpisode(
+	sourceId: string,
+	episodeId: string
+): Promise<void> {
+	const db = await getDB();
+	const candidates = new Set([chapterKey(sourceId, episodeId)]);
+	const segment = String(episodeId).split('/').filter(Boolean).pop();
+	if (segment) candidates.add(chapterKey(sourceId, segment));
+	await Promise.all(Array.from(candidates, (key) => db.delete('animeEpisodes', key)));
+	notifyOfflineAnimeEpisodesChanged();
+}
+
+
 export async function deleteOfflineChapter(
 	sourceId: string,
 	chapterId: string,
@@ -466,14 +565,16 @@ export async function deleteOfflineChaptersForManga(
 	]);
 	await tx.done;
 	clearOfflineChapterMemoryCache();
+	notifyOfflineAnimeEpisodesChanged();
 }
 
 export async function clearOfflineChapters(): Promise<void> {
 	const db = await getDB();
-	const tx = db.transaction(['mangaChapters', 'novelChapters'], 'readwrite');
+	const tx = db.transaction(['mangaChapters', 'novelChapters', 'animeEpisodes'], 'readwrite');
 	await Promise.all([
 		tx.objectStore('mangaChapters').clear(),
-		tx.objectStore('novelChapters').clear()
+		tx.objectStore('novelChapters').clear(),
+		tx.objectStore('animeEpisodes').clear()
 	]);
 	await tx.done;
 	clearOfflineChapterMemoryCache();
