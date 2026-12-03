@@ -7,7 +7,7 @@
 	import BrowseHeader from '$lib/components/BrowseHeader.svelte';
 	import { getSourceMeta } from '$lib/utils/sourceMeta';
 	import { isNsfwConfirmed, setNsfwConfirmed } from '$lib/utils/nsfw';
-	import { getImpl, isMultiMode, setImpl } from '$lib/stores/impl';
+	import { getImpl, isMultiMode, setImpl, type ContentKind } from '$lib/stores/impl';
 	import { isNovelSource } from '$lib/utils/novelSources';
 	import { browser } from '$app/environment';
 	import {
@@ -62,6 +62,14 @@
 	let mangas = $state<PageData['mangas']>([]);
 	let sections = $state<SectionItem[]>([]);
 	let currentSource = $state<string | null>(null);
+	let browseKind: ContentKind = $derived(
+		isAnimeBrowse
+			? 'anime'
+			: ($page.url.searchParams.get('kind') || '').toLowerCase() === 'novel' ||
+				  isNovelSource(currentSource)
+				? 'novel'
+				: 'comic'
+	);
 	let currentPage = $state(1);
 	let skipNextServerSync = $state(false);
 	let restoredStaleCache: {
@@ -974,6 +982,7 @@
 		{sources}
 		{animeSources}
 		currentSource={currentSource ?? ''}
+		contentKind={browseKind}
 		{searchQuery}
 		onBrowseNavigate={navigate}
 		bind:loading

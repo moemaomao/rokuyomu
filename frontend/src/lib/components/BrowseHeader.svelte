@@ -40,6 +40,7 @@
 		sources,
 		animeSources: initialAnimeSources = [],
 		currentSource = '',
+		contentKind = 'comic',
 		searchQuery = '',
 		loading = $bindable(false),
 		selectedLang = $bindable('all'),
@@ -49,6 +50,7 @@
 		sources: SourceItem[];
 		animeSources?: SourceItem[];
 		currentSource?: string;
+		contentKind?: ContentKind;
 		searchQuery?: string;
 		loading?: boolean;
 		selectedLang?: string;
@@ -140,8 +142,7 @@
 	let selectedKind = $state<ContentKind>(readKindFromUrl());
 
 	$effect(() => {
-		const fromUrl = readKindFromUrl();
-		if (fromUrl !== selectedKind) selectedKind = fromUrl;
+		selectedKind = contentKind;
 	});
 
 	// ── Derived ──────────────────────────────────────────────────────────────
