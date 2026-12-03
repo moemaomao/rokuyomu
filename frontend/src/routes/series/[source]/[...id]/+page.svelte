@@ -273,8 +273,11 @@
 			});
 		return chapters;
 	});
+	let firstChapterId = $derived(
+		String((data as any).firstChapterId || readingChapters[0]?.id || '')
+	);
 	let startReadingHref = $derived(
-		readingChapters[0] ? chapterHref(String(source), String(readingChapters[0].id)) : ''
+		firstChapterId ? chapterHref(String(source), firstChapterId) : ''
 	);
 	let latestReadingHref = $derived.by(() => {
 		const latestNumberedChapter = [...readingChapters]

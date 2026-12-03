@@ -487,7 +487,7 @@
 		restoredStaleCache = null;
 
 		if (browser && targetSource && !sp) {
-			loading = false;
+			loading = true;
 			const controller = new AbortController();
 			activeSourceRequest = controller;
 			const cacheOptions = {
@@ -1281,13 +1281,23 @@
 
 		<!-- Content -->
 		{#if loading}
-			<div class="flex min-h-[50vh] w-full items-center justify-center py-20">
-				<div class="flex flex-col items-center gap-3">
-					<Loader2 class="h-10 w-10 animate-spin text-red-500" />
-					<span class="text-sm font-medium {isDarkMode ? 'text-zinc-400' : 'text-zinc-600'}">
-						Loading manga...
-					</span>
-				</div>
+			<div
+				class={homepageGridClass(prefs.gridSize)}
+				aria-label="Loading manga cards"
+				aria-busy="true"
+			>
+				{#each Array.from({ length: 24 }) as _, i (i)}
+					<div
+						class="overflow-hidden rounded-md ring-1 ring-black/5 dark:ring-white/5"
+						aria-hidden="true"
+					>
+						<div class="relative aspect-[3/4] w-full animate-pulse bg-zinc-200 dark:bg-zinc-800">
+							<div
+								class="absolute inset-x-3 bottom-4 h-3 rounded bg-zinc-300/80 dark:bg-zinc-700"
+							></div>
+						</div>
+					</div>
+				{/each}
 			</div>
 		{:else if mangas.length === 0}
 			<div class="py-16 text-center {isDarkMode ? 'text-zinc-500' : 'text-zinc-400'}">

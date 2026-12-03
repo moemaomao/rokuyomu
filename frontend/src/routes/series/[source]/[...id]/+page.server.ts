@@ -113,6 +113,7 @@ export const load: PageServerLoad = async ({
       ),
     ].sort();
     const sorted = sortChapters(allChapters, true);
+    const firstChapter = sortChapters(allChapters, false)[0];
     const chapterTotal = sorted.length;
     const initial = sorted.slice(0, INITIAL_CHAPTERS);
 
@@ -125,6 +126,7 @@ export const load: PageServerLoad = async ({
         ...full,
         chapters: initial,
       },
+      firstChapterId: firstChapter?.id || '',
       chapterTotal,
       chapterOffset: initial.length,
       hasMoreChapters: chapterTotal > initial.length,
