@@ -86,39 +86,57 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 		return (m?.[2] || '').trim();
 	}
 
-	private extractCover($el: cheerio.Cheerio<any>): string {
-		const $img = $el.find('img').first();
-		const imgSrc = (
-			$img.attr('data-src') ||
-			$img.attr('data-lazy-src') ||
-			$img.attr('data-lazy') ||
-			$img.attr('src') ||
-			''
-		).trim();
-		if (imgSrc && !imgSrc.startsWith('data:')) return this.absUrl(imgSrc);
+	private isLikelyCoverUrl(url: string): boolean {
+		const u = url.toLowerCase();
+		if (!u || u.startsWith('data:')) return false;
+		if (/favicon|emoji|sprite|logo|icon|avatar|badge|wp-includes|gravatar/i.test(u)) return false;
+		if (/wp-content\/uploads/i.test(u)) return true;
+		if (/\.(jpe?g|png|webp|avif)(\?|$)/i.test(u)) return true;
+		return false;
+	}
 
+	private extractCover($el: cheerio.Cheerio<any>): string {
 		const styleSelectors = [
+			'.nk-series-poster',
 			'.nk-thumb-crop',
 			'.nk-post-thumb',
-			'.nk-series-poster',
 			'.nk-episode-card-thumb',
-			'.nk-player-series-thumb',
-			'[style*="background"]'
+			'.nk-player-series-thumb'
 		];
 		for (const sel of styleSelectors) {
-			const st = $el.find(sel).first().attr('style') || '';
+			const $node = $el.find(sel).first();
+			const st = $node.attr('style') || '';
 			const u = this.bgImageUrl(st);
-			if (u) return this.absUrl(u);
+			if (u && this.isLikelyCoverUrl(u)) return this.absUrl(u);
+			const innerImg = (
+				$node.find('img').attr('data-src') ||
+				$node.find('img').attr('src') ||
+				''
+			).trim();
+			if (innerImg && this.isLikelyCoverUrl(innerImg)) return this.absUrl(innerImg);
 		}
 
 		const rootStyle = $el.attr('style') || '';
-		const u2 = this.bgImageUrl(rootStyle);
-		if (u2) return this.absUrl(u2);
+		const uRoot = this.bgImageUrl(rootStyle);
+		if (uRoot && this.isLikelyCoverUrl(uRoot)) return this.absUrl(uRoot);
+
+		const imgs = $el.find('img').toArray();
+		for (let i = 0; i < imgs.length; i++) {
+			const attribs = (imgs[i] as any).attribs || {};
+			const imgSrc = (
+				attribs['data-src'] ||
+				attribs['data-lazy-src'] ||
+				attribs['data-lazy'] ||
+				attribs['src'] ||
+				''
+			).trim();
+			if (imgSrc && this.isLikelyCoverUrl(imgSrc)) return this.absUrl(imgSrc);
+		}
 
 		const html = $el.html() || '';
-		const m = html.match(
-			/background-image\s*:\s*url\((['"]?)(https?:\/\/[^'")]+|\/[^'")]+)\1\)/i
-		);
+		const re =
+			/background-image\s*:\s*url\((['"]?)(https?:\/\/[^'")]*wp-content\/uploads[^'")]+|\/wp-content\/uploads[^'")]+)\1\)/gi;
+		const m = re.exec(html);
 		if (m?.[2]) return this.absUrl(m[2]);
 
 		return '';
@@ -335,9 +353,13 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 					$('h1').first().text()
 			) || this.slugFromAnimeId(id).replace(/-/g, ' ');
 
+		const posterStyle = $('.nk-series-poster').first().attr('style') || '';
+		const posterBg = this.bgImageUrl(posterStyle);
 		const cover =
-			this.extractCover($('.nk-series-detail, .nk-series-info, body').first()) ||
-			this.absUrl(this.bgImageUrl($('.nk-series-poster').attr('style')));
+			(posterBg ? this.absUrl(posterBg) : '') ||
+			this.extractCover($('.nk-series-detail').first()) ||
+			this.extractCover($('.nk-series-info').first()) ||
+			'';
 
 		const synopsis = $('.nk-series-synopsis')
 			.clone()
@@ -436,7 +458,6 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 		};
 	}
 
-	/** Detail untuk post tunggal (tanpa halaman /hentai/). */
 	private detailsFromSinglePost($: cheerio.CheerioAPI, id: string): AnimeDetails {
 		const title = this.cleanTitle(
 			$('h1').first().text() ||
@@ -445,11 +466,15 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 				id.replace(/^\//, '').replace(/-/g, ' ')
 		);
 
+		const singlePoster =
+			this.bgImageUrl($('.nk-player-series-thumb').first().attr('style')) ||
+			this.bgImageUrl($('.nk-thumb-crop').first().attr('style')) ||
+			'';
 		const cover =
-			this.extractCover($('.nk-player-series, .nk-post-thumb, article, body').first()) ||
-			this.absUrl(
-				this.bgImageUrl($('.nk-player-series-thumb, .nk-thumb-crop').attr('style'))
-			);
+			(singlePoster ? this.absUrl(singlePoster) : '') ||
+			this.extractCover($('.nk-player-series').first()) ||
+			this.extractCover($('article').first()) ||
+			'';
 
 		const description = $('.entry-content p, .nk-series-synopsis, article p')
 			.first()
