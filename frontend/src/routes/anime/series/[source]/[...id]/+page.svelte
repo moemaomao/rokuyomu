@@ -138,6 +138,12 @@
 		downloadingEpisodes = next;
 	}
 
+	function toStreamProxy(url: string, referer?: string): string {
+		const params = new URLSearchParams({ url });
+		if (referer) params.set('referer', referer);
+		return `/api/stream-proxy?${params.toString()}`;
+	}
+
 	async function downloadEpisode(episode: AnimeEpisode, event: MouseEvent) {
 		event.preventDefault();
 		event.stopPropagation();
@@ -160,15 +166,13 @@
 				throw new Error('This source has no direct MP4 stream to save offline.');
 			}
 
-			let videoResponse: Response;
-			try {
-				videoResponse = await fetch(stream.url);
-			} catch (error) {
-				if (error instanceof TypeError) {
-					throw new Error('This video server blocks offline downloads (CORS).');
-				}
-				throw error;
-			}
+			const sourceReferers: Record<string, string> = {
+				anisail: 'https://anisail.com/',
+				samehadaku: 'https://v2.samehadaku.how/'
+			};
+			const referer =
+				stream.headers?.Referer || stream.headers?.referer || sourceReferers[data.source];
+			const videoResponse = await fetch(toStreamProxy(stream.url, referer));
 			if (!videoResponse.ok) {
 				throw new Error(`Video download failed (${videoResponse.status}).`);
 			}
