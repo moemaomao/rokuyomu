@@ -6,8 +6,7 @@
  * Detail  : /anime/{slug}/
  * Episode : /{slug}-episode-{n}/
  * Streams : .east_player_option → POST /wp-admin/admin-ajax.php (action=player_ajax)
- *           → returns iframe embed (Blogspot / Mega / dll) → type: embed
- *           + Download section: Pixeldrain diubah ke direct API → type: mp4
+ *           + Download section (direct MP4 links for offline, RAR/Mediafire di-skip)
  *
  * ID format:
  *   anime   : /anime/{slug}
@@ -74,37 +73,17 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		const u = url.toLowerCase();
 		if (u.includes('.m3u8') || u.includes('/hls')) return 'hls';
 		if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return 'mp4';
-		if (/pixeldrain\.com\/api\/file\//i.test(u)) return 'mp4';
 		return 'embed';
-	}
-
-	private resolvePixeldrain(url: string): string | null {
-		try {
-			const u = new URL(url.startsWith('http') ? url : `https://${url}`);
-			if (!/pixeldrain\.com$/i.test(u.hostname.replace(/^www\./, ''))) return null;
-
-			const m = u.pathname.match(/\/(?:u|api\/file)\/([a-zA-Z0-9_-]+)/i);
-			if (m?.[1]) {
-				return `https://pixeldrain.com/api/file/${m[1]}?download`;
-			}
-			return null;
-		} catch {
-			return null;
-		}
 	}
 
 	private extractIframeSrc(html: string): string | null {
 		const $ = cheerio.load(html);
-		const iframe =
-			$('iframe').first().attr('src') ||
-			$('iframe').first().attr('data-src') ||
-			$('iframe').first().attr('data-lazy-src') ||
-			'';
+		const iframe = $('iframe').first().attr('src') || $('iframe').first().attr('data-src') || '';
 		if (iframe) return this.absUrl(iframe);
 
 		const m =
-			html.match(/<iframe[^>]+(?:src|data-src)=["']([^"']+)["']/i) ||
-			html.match(/(?:src|data-src)=["'](https?:\/\/[^"']+)["']/i);
+			html.match(/<iframe[^>]+src=["']([^"']+)["']/i) ||
+			html.match(/src=["'](https?:\/\/[^"']+)["']/i);
 		return m?.[1] ? this.absUrl(m[1]) : null;
 	}
 
@@ -341,6 +320,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		const yearMatch = yearRaw.match(/(20\d{2}|19\d{2})/);
 		const year = yearMatch ? parseInt(yearMatch[1], 10) : undefined;
 
+		// Genres
 		const genres: string[] = [];
 		$('.genre-info a, .genres a, .genxed a, a[href*="/genre/"], .infoanime a[href*="genre"], a[rel="tag"]').each(
 			(_, el) => {
@@ -349,6 +329,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			}
 		);
 
+		// Episodes
 		const episodes: AnimeEpisode[] = [];
 		const seenEp = new Set<string>();
 
@@ -437,37 +418,33 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		const seen = new Set<string>();
 
 		const pushStream = (label: string, url: string, forceMp4 = false) => {
-			let finalUrl = this.absUrl(url);
-			if (!finalUrl) return;
+			const abs = this.absUrl(url);
+			if (!abs || seen.has(abs)) return;
+			seen.add(abs);
 
-			const pd = this.resolvePixeldrain(finalUrl);
-			if (pd) {
-				finalUrl = pd;
-				forceMp4 = true;
-			}
-
-			if (seen.has(finalUrl)) return;
-			seen.add(finalUrl);
-
-			const type: AnimeStreamType = forceMp4 ? 'mp4' : this.detectStreamType(finalUrl);
+			const type: AnimeStreamType = forceMp4 ? 'mp4' : this.detectStreamType(abs);
 
 			streams.push({
 				label: label || 'Server',
-				url: finalUrl,
+				url: abs,
 				type,
 				headers: { Referer: this.baseUrl }
 			});
 		};
 
-		const options = $('.east_player_option, .player-option, li.east_player_option, #server li, div#server ul li');
+		// ─────────────────────────────────────────────
+		// 1. Player options (Blogspot / Mega / Wibufile / dll) via AJAX
+		//    Ini yang muncul di web asli (sedikit & berfungsi)
+		// ─────────────────────────────────────────────
+		const options = $('.east_player_option, .player-option, li.east_player_option');
 		const ajaxUrl = this.absUrl('/wp-admin/admin-ajax.php');
 
 		const tasks: Promise<void>[] = [];
 		options.each((_, el) => {
 			const $opt = $(el);
-			const nume = $opt.attr('data-nume') || $opt.find('[data-nume]').attr('data-nume') || '';
-			const post = $opt.attr('data-post') || $opt.find('[data-post]').attr('data-post') || '';
-			const dtype = $opt.attr('data-type') || $opt.find('[data-type]').attr('data-type') || 'schtml';
+			const nume = $opt.attr('data-nume') || '';
+			const post = $opt.attr('data-post') || '';
+			const dtype = $opt.attr('data-type') || 'schtml';
 			const label =
 				$opt.find('span').first().text().trim() ||
 				$opt.text().replace(/\s+/g, ' ').trim() ||
@@ -504,7 +481,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 						}
 						if (src) pushStream(label, src);
 					} catch {
-						/* ignore */
+						/* ignore single player failure */
 					}
 				})()
 			);
@@ -512,6 +489,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 
 		await Promise.all(tasks);
 
+		// Fallback iframe kalau AJAX gagal total
 		if (!streams.length) {
 			$('iframe').each((_, el) => {
 				const src = $(el).attr('src') || $(el).attr('data-src') || '';
@@ -519,7 +497,15 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		}
 
+		// ─────────────────────────────────────────────
+		// 2. Download links (sangat ketat)
+		//    - Skip RAR / ZIP / archive
+		//    - Skip Mediafire landing (bukan direct)
+		//    - Hanya ambil yang jelas kualitas + hoster bagus
+		// ─────────────────────────────────────────────
 		const qualityRe = /(360|480|720|1080)p?/i;
+		const goodHostRe =
+			/(pixeldrain|krakenfiles|wibufile|gofile|gdrive|drive\.google|mega\.nz|acefile|racaty)/i;
 
 		const downloadSelectors = [
 			'.download-eps',
@@ -533,9 +519,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			'.downloady',
 			'.rld',
 			'.download-link',
-			'.dlbox',
-			'.download-area',
-			'div.links_table'
+			'.dlbox'
 		].join(', ');
 
 		$(downloadSelectors)
@@ -545,13 +529,13 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 				const href = ($a.attr('href') || '').trim();
 				if (!href || href === '#' || /^javascript:/i.test(href)) return;
 
-				if (/\.(rar|zip|7z)(\?|$)/i.test(href) || /mediafire\.com/i.test(href)) return;
-
 				const abs = this.absUrl(href);
-				const isPixeldrain = /pixeldrain\.com/i.test(abs);
-				const isDirectVideo = /\.(mp4|mkv|webm)(\?|$)/i.test(href);
+				if (seen.has(abs)) return;
 
-				if (!isPixeldrain && !isDirectVideo) return;
+				// Skip archive & Mediafire
+				if (/\.(rar|zip|7z)(\?|$)/i.test(href) || /mediafire\.com/i.test(href)) {
+					return;
+				}
 
 				let label =
 					$a.text().replace(/\s+/g, ' ').trim() ||
@@ -565,29 +549,43 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 					.trim();
 
 				const lower = (label + ' ' + href).toLowerCase();
+
+				const hasQuality = qualityRe.test(lower);
+				const hasGoodHost = goodHostRe.test(href);
+				const isDirectVideo = /\.(mp4|mkv|webm)(\?|$)/i.test(href);
+
+				if (!hasQuality && !hasGoodHost && !isDirectVideo) return;
+
 				const qMatch = lower.match(/(360|480|720|1080)p?/i);
 				const quality = qMatch ? qMatch[0].toUpperCase().replace(/P$/, 'p') : '';
 				const finalLabel = quality
-					? `DL Pixeldrain ${quality}`
-					: `DL Pixeldrain`;
+					? `DL ${quality}`
+					: `DL ${label.slice(0, 40) || 'MP4'}`;
 
 				pushStream(finalLabel, href, true);
 			});
 
+		// Extra pass: tabel / entry-content (masih ketat)
 		$('table a[href], .entry-content a[href]').each((_, el) => {
 			const $a = $(el);
 			const href = ($a.attr('href') || '').trim();
 			if (!href || seen.has(this.absUrl(href))) return;
+
 			if (/\.(rar|zip|7z)(\?|$)/i.test(href) || /mediafire\.com/i.test(href)) return;
 
-			const abs = this.absUrl(href);
-			if (!/pixeldrain\.com/i.test(abs) && !/\.(mp4|mkv)(\?|$)/i.test(href)) return;
-
 			const text = $a.text().replace(/\s+/g, ' ').trim().toLowerCase();
-			const qMatch = text.match(/(360|480|720|1080)p?/i);
-			const quality = qMatch ? qMatch[0].toUpperCase().replace(/P$/, 'p') : '';
-			const label = quality ? `DL Pixeldrain ${quality}` : `DL Pixeldrain`;
-			pushStream(label, href, true);
+			const isQuality = /(360p|480p|720p|1080p)/i.test(text);
+			const isDirect = /\.(mp4|mkv)(\?|$)/i.test(href);
+			const isGoodHost = goodHostRe.test(href);
+
+			if (isQuality || isDirect || isGoodHost) {
+				const qMatch = text.match(/(360|480|720|1080)p?/i);
+				const quality = qMatch ? qMatch[0].toUpperCase().replace(/P$/, 'p') : '';
+				const label = quality
+					? `DL ${quality}`
+					: `DL ${$a.text().trim().slice(0, 30) || 'Download'}`;
+				pushStream(label, href, true);
+			}
 		});
 
 		return streams;
