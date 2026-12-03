@@ -3,6 +3,11 @@ import { getDisabledSourceIds } from '$lib/server/sourceConfig';
 import { parseLastSourceFromCookie } from '$lib/stores/impl';
 import { fetchSourceList } from '$lib/server/browseList';
 import {
+	remoteAnimeSourceList,
+	remoteLatestAnime,
+	remoteSearchAnime
+} from '$lib/server/scraperClient';
+import {
 	parsePreferredFromCookie,
 	parseHomeLayoutFromCookie,
 	type HomeLayout
@@ -53,8 +58,9 @@ function parseSectionPages(raw: string | null): Record<string, number> {
 }
 
 export const load: PageServerLoad = async ({ url, request, setHeaders, depends, locals }) => {
+	const isAnime = (url.searchParams.get('kind') || '').toLowerCase() === 'anime';
 	let sourceParam = url.searchParams.get('source');
-	if (!sourceParam && !url.searchParams.get('q')?.trim()) {
+	if (!sourceParam && !isAnime && !url.searchParams.get('q')?.trim()) {
 		const last = parseLastSourceFromCookie(request.headers.get('cookie'));
 		if (last) sourceParam = last;
 	}
@@ -62,6 +68,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	const query = (url.searchParams.get('q') || '').trim();
 	const lang = (url.searchParams.get('lang') || 'all').toLowerCase();
 	const type = (url.searchParams.get('type') || 'all').toLowerCase();
+	const animeSources = isAnime ? await remoteAnimeSourceList() : [];
 	const sectionPages = parseSectionPages(url.searchParams.get('sp'));
 
 	const disabledIds = await getDisabledSourceIds(locals.kv);
@@ -80,7 +87,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	}> = [];
 
 	// ── Multi mode ───────────────────────────────────────────────────────────
-	if (!sourceParam) {
+	if (!sourceParam && !isAnime) {
 		const cookie = request.headers.get('cookie');
 		preferredSources = parsePreferredFromCookie(cookie);
 		homeLayout = parseHomeLayoutFromCookie(cookie);
@@ -179,17 +186,30 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 		}
 	}
 	// ── Single source mode ───────────────────────────────────────────────────
-	else {
+	else if (sourceParam) {
 		depends(`browse:${sourceParam}`);
-		mangas = await fetchSourceList(
-			sourceParam,
-			pageNum,
-			query,
-			lang,
-			type,
-			locals.kv,
-			MAX_MANGAS
-		);
+		if (isAnime) {
+			const anime = query
+				? await remoteSearchAnime(sourceParam, query, { page: pageNum, type })
+				: await remoteLatestAnime(sourceParam, pageNum, { type });
+			mangas = anime.slice(0, MAX_MANGAS).map((item) => ({
+				...item,
+				latestChapter: item.latestEpisode
+			}));
+		} else {
+			mangas = await fetchSourceList(
+				sourceParam,
+				pageNum,
+				query,
+				lang,
+				type,
+				locals.kv,
+				MAX_MANGAS
+			);
+		}
+	}
+	else {
+		mangas = [];
 	}
 
 	if (isMulti) {
@@ -221,6 +241,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	return {
 		mangas,
 		sources,
+		animeSources,
 		currentSource,
 		currentPage: pageNum,
 		searchQuery: query,

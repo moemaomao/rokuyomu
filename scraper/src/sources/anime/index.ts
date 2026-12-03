@@ -1,8 +1,10 @@
 import type { IAnimeSource } from '../types-anime';
 import { PilotAnimeSource } from '../impl/anime/PilotAnime';
+import { SamehadakuSource } from '../impl/anime/Samehadaku';
 
 const animeSources: Record<string, IAnimeSource> = {
-	pilotanime: new PilotAnimeSource()
+	pilotanime: new PilotAnimeSource(),
+	samehadaku: new SamehadakuSource()
 };
 
 export const ANIME_SOURCE_IDS = new Set(Object.keys(animeSources));

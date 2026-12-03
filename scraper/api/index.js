@@ -136797,9 +136797,292 @@ var PilotAnimeSource = class extends BaseAnimeSource {
   }
 };
 
+// src/sources/impl/anime/Samehadaku.ts
+var SamehadakuSource = class extends BaseAnimeSource {
+  id = "samehadaku";
+  name = "Samehadaku";
+  baseUrl = "https://v2.samehadaku.how";
+  absUrl(url) {
+    if (!url) return "";
+    if (url.startsWith("http")) return url;
+    if (url.startsWith("//")) return `https:${url}`;
+    return `${this.baseUrl}${url.startsWith("/") ? "" : "/"}${url}`;
+  }
+  cleanId(link) {
+    let id = (link || "").trim();
+    if (id.startsWith("http")) {
+      try {
+        id = new URL(id).pathname;
+      } catch {
+      }
+    }
+    if (!id.startsWith("/")) id = `/${id}`;
+    return id.replace(/\/+$/, "").split("?")[0] || "/";
+  }
+  slugFromAnimeId(animeId) {
+    const id = this.cleanId(animeId);
+    const m = id.match(/\/anime\/([^/]+)/i);
+    if (m?.[1]) return decodeURIComponent(m[1]);
+    return id.replace(/^\//, "");
+  }
+  imgSrc($el) {
+    return ($el.attr("data-src") || $el.attr("data-lazy-src") || $el.attr("src") || "").trim();
+  }
+  parseEpisodeNumber(text3, path = "") {
+    const fromPath = String(path).match(/episode[_-]?(\d+(?:\.\d+)?)/i);
+    if (fromPath) return parseFloat(fromPath[1]);
+    const fromText = String(text3).match(
+      /(?:episode|ep)\s*[#:]?\s*(\d+(?:\.\d+)?)/i
+    );
+    if (fromText) return parseFloat(fromText[1]);
+    const bare = String(text3).match(/\b(\d+(?:\.\d+)?)\b/);
+    return bare ? parseFloat(bare[1]) : 0;
+  }
+  detectStreamType(url) {
+    const u = url.toLowerCase();
+    if (u.includes(".m3u8") || u.includes("/hls")) return "hls";
+    if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return "mp4";
+    return "embed";
+  }
+  extractIframeSrc(html3) {
+    const $2 = load(html3);
+    const iframe = $2("iframe").first().attr("src") || $2("iframe").first().attr("data-src") || "";
+    if (iframe) return this.absUrl(iframe);
+    const m = html3.match(/<iframe[^>]+src=["']([^"']+)["']/i) || html3.match(/src=["'](https?:\/\/[^"']+)["']/i);
+    return m?.[1] ? this.absUrl(m[1]) : null;
+  }
+  speField($2, label) {
+    let value = "";
+    $2(".spe span, .infoanime .spe span, .infox .spe span").each((_, el) => {
+      const t = $2(el).text().replace(/\s+/g, " ").trim();
+      const re = new RegExp(`^${label}\\s*:?\\s*(.*)$`, "i");
+      const m = t.match(re);
+      if (m) value = (m[1] || "").trim();
+    });
+    return value;
+  }
+  /** Latest episode releases (not full series catalog). */
+  async getLatestAnime(page, _opts) {
+    const p = Math.max(1, Number(page) || 1);
+    const path = p <= 1 ? "/anime-terbaru/" : `/anime-terbaru/page/${p}/`;
+    const html3 = await this.fetchHtml(path);
+    const $2 = load(html3);
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    $2("div.post-show ul li, .post-show ul li").each((_, el) => {
+      const $li = $2(el);
+      const $a = $li.find("h2.entry-title a").first().length > 0 ? $li.find("h2.entry-title a").first() : $li.find("a").first();
+      const href = $a.attr("href") || "";
+      if (!href) return;
+      const episodePath = this.cleanId(href);
+      const id = episodePath;
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      const rawTitle = $a.text().trim() || $a.attr("title") || "";
+      const title = rawTitle.replace(/\s+/g, " ").replace(/\s*Episode\s*\d+.*$/i, "").trim();
+      const cover = this.absUrl(
+        this.imgSrc($li.find(".thumb img, img").first())
+      );
+      const epText = $li.find("span author, .dtla author").first().text().trim() || $li.find(".dtla span").first().text().trim();
+      const latestEpisode = this.parseEpisodeNumber(epText || rawTitle, id);
+      out.push({
+        id,
+        title: title || rawTitle || id,
+        cover,
+        sourceId: this.id,
+        latestEpisode: latestEpisode || void 0
+      });
+    });
+    return out;
+  }
+  async searchAnime(query, opts) {
+    const q = String(query || "").trim();
+    if (!q) return [];
+    const page = Math.max(1, Number(opts?.page) || 1);
+    const path = page <= 1 ? `/?s=${encodeURIComponent(q)}&post_type=anime` : `/?s=${encodeURIComponent(q)}&post_type=anime&paged=${page}`;
+    const html3 = await this.fetchHtml(path);
+    const $2 = load(html3);
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    $2("article.animpost, .animepost, article").each((_, el) => {
+      const $el = $2(el);
+      const $a = $el.find('.animposx > a, .animposx a, a[href*="/anime/"]').first();
+      const href = $a.attr("href") || "";
+      if (!href || !/\/anime\//i.test(href)) return;
+      const id = this.cleanId(href);
+      if (!id.startsWith("/anime/") || seen.has(id)) return;
+      seen.add(id);
+      const title = $a.find(".title h2, h2, .data .title").first().text().trim() || $a.attr("title") || $el.find("h2").first().text().trim();
+      const cover = this.absUrl(
+        this.imgSrc($a.find("img").first().length ? $a.find("img").first() : $el.find("img").first())
+      );
+      const type = $a.find(".type, div.type").first().text().trim() || $el.find(".type").first().text().trim() || void 0;
+      const status = $el.find(".data .type, .status").first().text().trim() || void 0;
+      if (!title) return;
+      out.push({
+        id,
+        title,
+        cover,
+        sourceId: this.id,
+        type,
+        status
+      });
+    });
+    return out;
+  }
+  async getAnimeDetails(animeId) {
+    const slug = this.slugFromAnimeId(animeId);
+    const path = `/anime/${slug}/`;
+    const html3 = await this.fetchHtml(path);
+    const $2 = load(html3);
+    const title = $2("header.info_episode h1.entry-title, h1.entry-title, h1").first().text().replace(/\s*Sub Indo\s*$/i, "").trim() || slug;
+    const cover = this.absUrl(
+      this.imgSrc(
+        $2(".infoanime img, .thumb img, .poster img, article img").first()
+      )
+    );
+    const description = $2(".infoanime .infox .desc .entry-content-single, .desc .entry-content-single, .entry-content p").first().text().replace(/\s+/g, " ").trim() || $2(".infoanime .desc, .infox .desc").first().text().replace(/\s+/g, " ").trim();
+    const status = this.speField($2, "Status") || void 0;
+    const type = this.speField($2, "Type") || void 0;
+    const studio = this.speField($2, "Studio") || void 0;
+    const yearRaw = this.speField($2, "Released") || this.speField($2, "Season");
+    const yearMatch = yearRaw.match(/(20\d{2}|19\d{2})/);
+    const year = yearMatch ? parseInt(yearMatch[1], 10) : void 0;
+    const genres = [];
+    $2('.genre-info a, .genres a, .genxed a, a[href*="/genre/"]').each((_, el) => {
+      const g = $2(el).text().trim();
+      if (g && !genres.includes(g)) genres.push(g);
+    });
+    const episodes = [];
+    const seenEp = /* @__PURE__ */ new Set();
+    $2(".lstepsiode.listeps ul li, .listeps ul li, ul.lcp_catlist li").each(
+      (_, el) => {
+        const $li = $2(el);
+        const $a = $li.find('.epsleft .lchx a, .lchx a, a[href*="episode"]').first();
+        const href = $a.attr("href") || "";
+        if (!href) return;
+        const id = this.cleanId(href);
+        if (seenEp.has(id)) return;
+        seenEp.add(id);
+        const epTitle = $a.text().trim() || `Episode ${id}`;
+        const number = this.parseEpisodeNumber(epTitle, id);
+        const date = $li.find(".date, .epsleft .date").first().text().trim();
+        episodes.push({
+          id,
+          title: epTitle,
+          number: number || episodes.length + 1,
+          date: date || void 0
+        });
+      }
+    );
+    if (!episodes.length) {
+      $2('a[href*="episode"]').each((_, el) => {
+        const href = $2(el).attr("href") || "";
+        if (!href || !/episode/i.test(href)) return;
+        const id = this.cleanId(href);
+        if (seenEp.has(id) || id.includes("/anime/")) return;
+        seenEp.add(id);
+        const epTitle = $2(el).text().trim() || id;
+        episodes.push({
+          id,
+          title: epTitle,
+          number: this.parseEpisodeNumber(epTitle, id) || episodes.length + 1
+        });
+      });
+    }
+    episodes.sort((a, b) => b.number - a.number);
+    const latestEpisode = episodes[0]?.number;
+    return {
+      id: `/anime/${slug}`,
+      title,
+      cover,
+      sourceId: this.id,
+      type,
+      status,
+      latestEpisode,
+      year,
+      description,
+      genres,
+      studios: studio ? [studio] : void 0,
+      episodes
+    };
+  }
+  async getEpisodeStreams(episodeId) {
+    const path = this.cleanId(episodeId);
+    const html3 = await this.fetchHtml(path.endsWith("/") ? path : `${path}/`);
+    const $2 = load(html3);
+    const streams = [];
+    const seen = /* @__PURE__ */ new Set();
+    const pushStream = (label, url) => {
+      const abs = this.absUrl(url);
+      if (!abs || seen.has(abs)) return;
+      seen.add(abs);
+      streams.push({
+        label: label || "Server",
+        url: abs,
+        type: this.detectStreamType(abs),
+        headers: { Referer: this.baseUrl }
+      });
+    };
+    const options = $2(".east_player_option, .player-option, li.east_player_option");
+    const ajaxUrl = this.absUrl("/wp-admin/admin-ajax.php");
+    const tasks = [];
+    options.each((_, el) => {
+      const $opt = $2(el);
+      const nume = $opt.attr("data-nume") || "";
+      const post = $opt.attr("data-post") || "";
+      const dtype = $opt.attr("data-type") || "schtml";
+      const label = $opt.find("span").first().text().trim() || $opt.text().replace(/\s+/g, " ").trim() || `Server ${nume}`;
+      if (!nume || !post) return;
+      tasks.push(
+        (async () => {
+          try {
+            const body = new URLSearchParams({
+              action: "player_ajax",
+              post,
+              nume,
+              type: dtype
+            });
+            const res = await fetch(ajaxUrl, {
+              method: "POST",
+              headers: {
+                ...this.headers,
+                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                Referer: this.absUrl(path),
+                "X-Requested-With": "XMLHttpRequest"
+              },
+              body
+            });
+            if (!res.ok) return;
+            const raw = await res.text();
+            let src = null;
+            try {
+              const json = JSON.parse(raw);
+              src = json.iframe || json.url || null;
+            } catch {
+              src = this.extractIframeSrc(raw);
+            }
+            if (src) pushStream(label, src);
+          } catch {
+          }
+        })()
+      );
+    });
+    await Promise.all(tasks);
+    if (!streams.length) {
+      $2("iframe").each((_, el) => {
+        const src = $2(el).attr("src") || $2(el).attr("data-src") || "";
+        if (src) pushStream("Default", src);
+      });
+    }
+    return streams;
+  }
+};
+
 // src/sources/anime/index.ts
 var animeSources = {
-  pilotanime: new PilotAnimeSource()
+  pilotanime: new PilotAnimeSource(),
+  samehadaku: new SamehadakuSource()
 };
 var ANIME_SOURCE_IDS = new Set(Object.keys(animeSources));
 function getAnimeSource(sourceId) {

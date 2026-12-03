@@ -2,8 +2,23 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 	import { onMount, tick } from 'svelte';
-	import { Search, Loader2, ChevronDown, Check, Layers, BookOpen, BookMarked } from 'lucide-svelte';
-    import { getImpl, setImpl, setMultiMode, getLastSourceForKind } from '$lib/stores/impl';
+	import {
+		Search,
+		Loader2,
+		ChevronDown,
+		Check,
+		Layers,
+		BookOpen,
+		BookMarked,
+		Clapperboard
+	} from 'lucide-svelte';
+	import {
+		getImpl,
+		setImpl,
+		setMultiMode,
+		getLastSourceForKind,
+		type ContentKind
+	} from '$lib/stores/impl';
 	import {
 		getSourceMeta,
 		groupSourcesByLang,
@@ -21,10 +36,9 @@
 	import { shouldHideR18Source } from '$lib/utils/preferencesUi';
 
 	type SourceItem = { id: string; name: string };
-	type ContentKind = 'comic' | 'novel';
-
 	let {
 		sources,
+		animeSources: initialAnimeSources = [],
 		currentSource = '',
 		searchQuery = '',
 		loading = $bindable(false),
@@ -33,6 +47,7 @@
 		onBrowseNavigate
 	}: {
 		sources: SourceItem[];
+		animeSources?: SourceItem[];
 		currentSource?: string;
 		searchQuery?: string;
 		loading?: boolean;
@@ -84,14 +99,27 @@
 		{ id: 'korean', name: 'Novel Korea', icon: 'kr' }
 	] as const;
 
-	const KIND_OPTIONS: { id: ContentKind; name: string; icon: 'comic' | 'novel' }[] = [
+	const ANIME_TYPES = [
+		{ id: 'all', name: 'All Types', icon: '✨' },
+		{ id: 'tv', name: 'TV', icon: '📺' },
+		{ id: 'movie', name: 'Movie', icon: '🎞️' },
+		{ id: 'ova', name: 'OVA', icon: '💿' },
+		{ id: 'ona', name: 'ONA', icon: '🌐' }
+	] as const;
+
+	const KIND_OPTIONS: { id: ContentKind; name: string; icon: 'comic' | 'novel' | 'anime' }[] = [
 		{ id: 'comic', name: 'Comic', icon: 'comic' },
-		{ id: 'novel', name: 'Novel', icon: 'novel' }
+		{ id: 'novel', name: 'Novel', icon: 'novel' },
+		{ id: 'anime', name: 'Anime', icon: 'anime' }
 	];
 
 	// ── State ────────────────────────────────────────────────────────────────
 	let searchInput = $state('');
 	let sourceSearch = $state('');
+	let animeSources = $state<SourceItem[]>([]);
+	let animeSourcesError = $state('');
+	let animeSourcesLoading = $state(false);
+	let animeSourcesPromise: Promise<SourceItem[]> | null = null;
 	let prefs = $state<AppPreferences>(getPreferences());
 	let activeDropdown = $state<'kind' | 'source' | 'lang' | 'type' | null>(null);
 	let sourceListEl = $state<HTMLDivElement | null>(null);
@@ -102,6 +130,7 @@
 
 	function readKindFromUrl(): ContentKind {
 		const k = ($page.url.searchParams.get('kind') || '').toLowerCase();
+		if (k === 'anime') return 'anime';
 		if (k === 'novel') return 'novel';
 		if (k === 'comic') return 'comic';
 		if (currentSource && isNovelSource(currentSource)) return 'novel';
@@ -116,12 +145,14 @@
 	});
 
 	// ── Derived ──────────────────────────────────────────────────────────────
-	let isMultiMode = $derived(!currentSource);
+	let isMultiMode = $derived(selectedKind !== 'anime' && !currentSource);
 
 	let filteredSources = $derived(
-		sources.filter((s) => {
+		(selectedKind === 'anime' ? animeSources : sources).filter((s) => {
 			const isNovel = isNovelSource(s.id);
-			const kindOk = selectedKind === 'novel' ? isNovel : !isNovel;
+			const kindOk =
+				selectedKind === 'anime' ||
+				(selectedKind === 'novel' ? isNovel : !isNovel);
 			if (!kindOk) return false;
 			// Hide R18 sources when preference is on
 			if (shouldHideR18Source(s.id, prefs)) return false;
@@ -139,7 +170,13 @@
 	});
 	let groupedSources = $derived(groupSourcesByLang(matchingSources));
 
-	let TYPES = $derived(selectedKind === 'novel' ? NOVEL_TYPES : COMIC_TYPES);
+	let TYPES = $derived(
+		selectedKind === 'novel'
+			? NOVEL_TYPES
+			: selectedKind === 'anime'
+				? ANIME_TYPES
+				: COMIC_TYPES
+	);
 
 	let currentSourceName = $derived(
 		isMultiMode
@@ -165,16 +202,61 @@
 		searchInput = searchQuery;
 	});
 
+	$effect(() => {
+		if (initialAnimeSources.length) animeSources = initialAnimeSources;
+	});
+
 	onMount(() => {
 		prefs = getPreferences();
 		const unsub = subscribePreferences((p) => {
 			prefs = p;
 		});
 		if (currentSource && currentSource !== getImpl()) {
-			setImpl(currentSource);
+			setImpl(currentSource, selectedKind);
+		}
+		if (selectedKind === 'anime' && animeSources.length === 0) {
+			void loadAnimeSources();
 		}
 		return () => unsub();
 	});
+
+	async function loadAnimeSources(): Promise<SourceItem[]> {
+		if (animeSources.length) return animeSources;
+		if (animeSourcesPromise) return animeSourcesPromise;
+		animeSourcesLoading = true;
+		animeSourcesError = '';
+		animeSourcesPromise = (async () => {
+			try {
+				const response = await fetch('/api/anime/sources');
+				if (!response.ok) throw new Error(`Anime source list failed (${response.status}).`);
+				const result: unknown = await response.json();
+				if (
+					!Array.isArray(result) ||
+					!result.every(
+						(item) =>
+							item &&
+							typeof item === 'object' &&
+							'id' in item &&
+							'name' in item &&
+							typeof item.id === 'string' &&
+							typeof item.name === 'string'
+					)
+				) {
+					throw new Error('Anime source response has an invalid format.');
+				}
+				animeSources = result as SourceItem[];
+				return animeSources;
+			} catch (error) {
+				console.error('[Browse] anime sources failed:', error);
+				animeSourcesError = 'Anime sources could not be loaded.';
+				return [];
+			} finally {
+				animeSourcesLoading = false;
+				animeSourcesPromise = null;
+			}
+		})();
+		return animeSourcesPromise;
+	}
 
 	// ── Helpers ──────────────────────────────────────────────────────────────
 	function saveSourceScroll() {
@@ -266,11 +348,16 @@
 		selectedType = 'all';
 		closeDropdown();
 
+		const kindSources = id === 'anime' ? await loadAnimeSources() : sources;
 		const lastForKind = getLastSourceForKind(id);
 		const validLast =
 			lastForKind &&
-			sources.some((s) => s.id.toLowerCase() === lastForKind.toLowerCase()) &&
-			(id === 'novel' ? isNovelSource(lastForKind) : !isNovelSource(lastForKind));
+			kindSources.some((s) => s.id.toLowerCase() === lastForKind.toLowerCase()) &&
+			(id === 'anime'
+				? true
+				: id === 'novel'
+					? isNovelSource(lastForKind)
+					: !isNovelSource(lastForKind));
 
 		if (validLast && lastForKind) {
 			await doSelectSource(lastForKind);
@@ -279,7 +366,7 @@
 
 		setMultiMode();
 		const params = new URLSearchParams();
-		if (id === 'novel') params.set('kind', 'novel');
+		if (id !== 'comic') params.set('kind', id);
 		if (onBrowseNavigate) {
 			await navigate(params);
 			return;
@@ -308,16 +395,18 @@
 	}
 
 	async function doSelectSource(id: string) {
-		setImpl(id);
-		selectedLang = 'all';
-		selectedType = 'all';
-		if (selectedKind === 'novel' || isNovelSource(id)) {
+		if (selectedKind === 'anime' || animeSources.some((source) => source.id === id)) {
+			selectedKind = 'anime';
+		} else if (selectedKind === 'novel' || isNovelSource(id)) {
 			selectedKind = 'novel';
 		}
+		setImpl(id, selectedKind);
+		selectedLang = 'all';
+		selectedType = 'all';
 
 		const params = new URLSearchParams();
 		params.set('source', id);
-		if (selectedKind === 'novel') params.set('kind', 'novel');
+		if (selectedKind !== 'comic') params.set('kind', selectedKind);
 		await navigate(params);
 	}
 
@@ -354,7 +443,7 @@
 		selectedType = 'all';
 		setMultiMode();
 		const params = new URLSearchParams();
-		if (selectedKind === 'novel') params.set('kind', 'novel');
+		if (selectedKind !== 'comic') params.set('kind', selectedKind);
 		if (onBrowseNavigate) {
 			await navigate(params);
 			return;
@@ -380,7 +469,7 @@
 		searchInput = '';
 		const params = new URLSearchParams();
 		if (!isMultiMode && currentSource) params.set('source', currentSource);
-		if (selectedKind === 'novel') params.set('kind', 'novel');
+		if (selectedKind !== 'comic') params.set('kind', selectedKind);
 		navigate(params);
 	}
 </script>
@@ -413,7 +502,9 @@
 			aria-expanded={activeDropdown === 'kind'}
 			class="filter-btn flex w-full min-w-0 items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-medium shadow-sm transition active:scale-[0.98] sm:w-auto sm:min-w-[120px]"
 		>
-			{#if selectedKind === 'novel'}
+			{#if selectedKind === 'anime'}
+				<Clapperboard class="h-4 w-4 shrink-0 text-rose-500" />
+			{:else if selectedKind === 'novel'}
 				<BookOpen class="h-4 w-4 shrink-0 text-amber-500" />
 			{:else}
 				<BookMarked class="h-4 w-4 shrink-0 text-violet-500" />
@@ -437,7 +528,9 @@
 								: ''}"
 						>
 							<span class="icon-wrapper flex h-9 w-9 shrink-0 items-center justify-center rounded-lg">
-								{#if k.id === 'novel'}
+								{#if k.id === 'anime'}
+									<Clapperboard class="h-4 w-4 text-rose-500" />
+								{:else if k.id === 'novel'}
 									<BookOpen class="h-4 w-4 text-amber-500" />
 								{:else}
 									<BookMarked class="h-4 w-4 text-violet-500" />
@@ -518,34 +611,45 @@
 					}}
 					class="max-h-[60vh] overflow-y-auto p-1.5"
 				>
-					<!-- Multi option -->
-					<button
-						type="button"
-						onclick={selectMulti}
-						class="dropdown-item flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition {isMultiMode
-							? 'active-item'
-							: ''}"
-					>
-						<span class="icon-wrapper flex h-9 w-9 shrink-0 items-center justify-center rounded-lg">
-							<Layers class="h-4 w-4 text-violet-500" />
-						</span>
-						<div class="min-w-0 flex-1">
-							<span class="truncate text-sm font-medium">Multi (Preferred)</span>
-							<p class="mt-0.5 text-[11px] opacity-60">From Settings</p>
+					{#if selectedKind !== 'anime'}
+						<!-- Multi option -->
+						<button
+							type="button"
+							onclick={selectMulti}
+							class="dropdown-item flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition {isMultiMode
+								? 'active-item'
+								: ''}"
+						>
+							<span class="icon-wrapper flex h-9 w-9 shrink-0 items-center justify-center rounded-lg">
+								<Layers class="h-4 w-4 text-violet-500" />
+							</span>
+							<div class="min-w-0 flex-1">
+								<span class="truncate text-sm font-medium">Multi (Preferred)</span>
+								<p class="mt-0.5 text-[11px] opacity-60">From Settings</p>
+							</div>
+							{#if isMultiMode}
+								<Check class="h-4 w-4 shrink-0 text-violet-500" />
+							{/if}
+						</button>
+
+						<div class="my-1.5 border-t border-zinc-600/40"></div>
+					{/if}
+
+					{#if animeSourcesLoading && selectedKind === 'anime' && matchingSources.length === 0}
+						<div class="flex items-center justify-center gap-2 px-3 py-5 text-xs opacity-70">
+							<Loader2 class="h-4 w-4 animate-spin" />
+							Loading anime sources...
 						</div>
-						{#if isMultiMode}
-							<Check class="h-4 w-4 shrink-0 text-violet-500" />
-						{/if}
-					</button>
-
-					<div class="my-1.5 border-t border-zinc-600/40"></div>
-
-					{#if matchingSources.length === 0}
+					{:else if animeSourcesError && selectedKind === 'anime' && matchingSources.length === 0}
+						<p class="px-3 py-4 text-center text-xs text-red-400">{animeSourcesError}</p>
+					{:else if matchingSources.length === 0}
 						<p class="px-3 py-4 text-center text-xs opacity-60">
 							{filteredSources.length === 0
 								? selectedKind === 'novel'
 									? 'Belum ada source novel terdaftar.'
-									: 'Tidak ada source comic.'
+									: selectedKind === 'anime'
+										? 'Belum ada source anime terdaftar.'
+										: 'Tidak ada source comic.'
 								: 'Source tidak ditemukan.'}
 						</p>
 					{:else}
@@ -721,7 +825,11 @@
 			<Search class="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 opacity-40" />
 			<input
 				type="text"
-				placeholder={selectedKind === 'novel' ? 'Search novel...' : 'Search manga...'}
+				placeholder={selectedKind === 'novel'
+					? 'Search novel...'
+					: selectedKind === 'anime'
+						? 'Search anime...'
+						: 'Search manga...'}
 				bind:value={searchInput}
 				class="filter-btn w-full rounded-full border py-2.5 pr-4 pl-9 text-sm transition-colors focus:ring-1 focus:ring-violet-500 focus:outline-none"
 			/>

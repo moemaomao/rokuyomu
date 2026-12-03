@@ -8,10 +8,11 @@ const COOKIE_MODE = 'browse_mode';
 
 const LAST_COMIC_KEY = 'mikoroku_last_comic';
 const LAST_NOVEL_KEY = 'mikoroku_last_novel';
+const LAST_ANIME_KEY = 'mikoroku_last_anime';
 const COOKIE_LAST_COMIC = 'last_source_comic';
 const COOKIE_LAST_NOVEL = 'last_source_novel';
 
-export type ContentKind = 'comic' | 'novel';
+export type ContentKind = 'comic' | 'novel' | 'anime';
 
 function writeCookie(name: string, value: string, maxAge = 31536000) {
 	if (!browser) return;
@@ -30,11 +31,12 @@ export function getImpl(): string | null {
 
 export function getLastSourceForKind(kind: ContentKind): string | null {
 	if (!browser) return null;
-	const key = kind === 'novel' ? LAST_NOVEL_KEY : LAST_COMIC_KEY;
+	const key =
+		kind === 'novel' ? LAST_NOVEL_KEY : kind === 'anime' ? LAST_ANIME_KEY : LAST_COMIC_KEY;
 	return localStorage.getItem(key);
 }
 
-export function setImpl(implId: string): void {
+export function setImpl(implId: string, kind?: ContentKind): void {
 	if (!browser) return;
 	const id = String(implId || '').trim();
 	if (!id) return;
@@ -44,7 +46,9 @@ export function setImpl(implId: string): void {
 	writeCookie(COOKIE_SOURCE, id);
 	writeCookie(COOKIE_MODE, 'single');
 
-	if (isNovelSource(id)) {
+	if (kind === 'anime') {
+		localStorage.setItem(LAST_ANIME_KEY, id);
+	} else if (isNovelSource(id)) {
 		localStorage.setItem(LAST_NOVEL_KEY, id);
 		writeCookie(COOKIE_LAST_NOVEL, id);
 	} else {

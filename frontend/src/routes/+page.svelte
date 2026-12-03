@@ -43,10 +43,15 @@
 			preferredSources?: string[];
 			homeLayout?: 'merged' | 'sectioned';
 			sections?: SectionItem[];
+			animeSources?: Array<{ id: string; name: string }>;
 		}
 	);
 
 	let sources = $derived(pageData.sources);
+	let animeSources = $derived(pageData.animeSources ?? []);
+	let isAnimeBrowse = $derived(
+		($page.url.searchParams.get('kind') || '').toLowerCase() === 'anime'
+	);
 	let searchQueryOverride = $state<string | null>(null);
 	let searchQuery = $derived(searchQueryOverride ?? pageData.searchQuery);
 	let isMultiOverride = $state<boolean | null>(null);
@@ -97,9 +102,16 @@
 		params: URLSearchParams,
 		signal: AbortSignal
 	): Promise<PageData['mangas']> {
-		const response = await fetch(`/api/browse?${params.toString()}`, { signal });
+		const endpoint =
+			params.get('kind') === 'anime' ? '/api/anime/browse' : '/api/browse';
+		const response = await fetch(`${endpoint}?${params.toString()}`, { signal });
 		if (!response.ok) {
-			throw new Error(`Browse request failed (${response.status}).`);
+			const result: unknown = await response.json().catch(() => null);
+			const message =
+				result && typeof result === 'object' && 'error' in result && typeof result.error === 'string'
+					? result.error
+					: `Browse request failed (${response.status}).`;
+			throw new Error(message);
 		}
 
 		const result: unknown = await response.json();
@@ -486,6 +498,20 @@
 		sourceLoadError = '';
 		restoredStaleCache = null;
 
+		if (browser && !targetSource && params.get('kind') === 'anime') {
+			mangas = [];
+			sections = [];
+			currentSource = null;
+			currentPage = pageNum;
+			searchQueryOverride = q;
+			selectedLang = lang;
+			selectedType = type;
+			isMultiOverride = false;
+			updateBrowseUrl(params);
+			loading = false;
+			return;
+		}
+
 		if (browser && targetSource && !sp) {
 			loading = true;
 			const controller = new AbortController();
@@ -536,7 +562,10 @@
 			} catch (error) {
 				if (!controller.signal.aborted && requestGeneration === sourceRequestGeneration) {
 					console.error('[Browse] source load failed:', error);
-					sourceLoadError = 'Could not load this source. Your previous list is still available.';
+					sourceLoadError =
+						error instanceof Error
+							? `${error.message} Your previous list is still available.`
+							: 'Could not load this source. Your previous list is still available.';
 				}
 			} finally {
 				if (requestGeneration === sourceRequestGeneration) {
@@ -938,6 +967,7 @@
 	<!-- HEADER / FILTER -->
 	<BrowseHeader
 		{sources}
+		{animeSources}
 		currentSource={currentSource ?? ''}
 		{searchQuery}
 		onBrowseNavigate={navigate}
@@ -1031,7 +1061,13 @@
 			</div>
 		{:else if sections.length === 0}
 			<div class="py-16 text-center {isDarkMode ? 'text-zinc-500' : 'text-zinc-400'}">
-				<p>No manga found matching the selected filters.</p>
+				<p>
+					{isAnimeBrowse
+						? currentSource
+							? 'No anime found matching the selected filters.'
+							: 'Select an anime source to browse its latest releases.'
+						: 'No manga found matching the selected filters.'}
+				</p>
 				<p class="mt-2 text-sm">
 					Please <a href="/source-preferences" class="text-red-500 hover:underline">update your preferred sources</a>
 					or select a specific source from the dropdown.
@@ -1274,7 +1310,7 @@
 					? 'border-zinc-700 bg-zinc-900 text-white'
 					: 'border-zinc-300 bg-white text-zinc-800 shadow-sm'}"
 			>
-				Latest Manga
+				{isAnimeBrowse ? 'Latest Anime' : 'Latest Manga'}
 			</span>
 			<div class="h-px flex-1 {isDarkMode ? 'bg-zinc-800' : 'bg-zinc-300'}"></div>
 		</div>
@@ -1283,7 +1319,7 @@
 		{#if loading}
 			<div
 				class={homepageGridClass(prefs.gridSize)}
-				aria-label="Loading manga cards"
+				aria-label={isAnimeBrowse ? 'Loading anime cards' : 'Loading manga cards'}
 				aria-busy="true"
 			>
 				{#each Array.from({ length: 24 }) as _, i (i)}
@@ -1301,7 +1337,13 @@
 			</div>
 		{:else if mangas.length === 0}
 			<div class="py-16 text-center {isDarkMode ? 'text-zinc-500' : 'text-zinc-400'}">
-				<p>No manga found matching the selected filters.</p>
+				<p>
+					{isAnimeBrowse
+						? currentSource
+							? 'No anime found matching the selected filters.'
+							: 'Select an anime source to browse its latest releases.'
+						: 'No manga found matching the selected filters.'}
+				</p>
 				{#if isMulti}
 					<p class="mt-2 text-sm">
 						Please <a href="/source-preferences" class="text-red-500 hover:underline">update your preferred sources</a>
@@ -1316,9 +1358,11 @@
 				>
 					{#each mangas as manga, i (`${manga.sourceId ?? 'x'}:${manga.id}:${i}`)}
 						<a
-							href="/series/{manga.sourceId}{manga.id}{selectedLang !== 'all'
-								? `?lang=${selectedLang}`
-								: ''}"
+							href={isAnimeBrowse
+								? undefined
+								: `/series/${manga.sourceId}${manga.id}${selectedLang !== 'all' ? `?lang=${selectedLang}` : ''}`}
+							aria-disabled={isAnimeBrowse}
+							title={isAnimeBrowse ? 'Anime details and playback are not available yet.' : undefined}
 							class="group block"
 						>
 							<div
