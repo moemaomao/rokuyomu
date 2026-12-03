@@ -76,40 +76,59 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		return 'embed';
 	}
 
-	private extractIframeSrc(html: string): string | null {
-		const $ = cheerio.load(html);
-		const iframe = $('iframe').first().attr('src') || $('iframe').first().attr('data-src') || '';
-		if (iframe) return this.absUrl(iframe);
-
-		const m =
-			html.match(/<iframe[^>]+src=["']([^"']+)["']/i) ||
-			html.match(/src=["'](https?:\/\/[^"']+)["']/i);
-		return m?.[1] ? this.absUrl(m[1]) : null;
-	}
-
 	private extractPlayerUrl(raw: string): string | null {
-		let value = raw;
-		try {
-			const parsed: unknown = JSON.parse(raw);
-			if (typeof parsed === 'string') {
-				value = parsed;
-			} else if (parsed && typeof parsed === 'object') {
-				const response = parsed as Record<string, unknown>;
-				const candidate =
-					typeof response.iframe === 'string'
-						? response.iframe
-						: typeof response.url === 'string'
-							? response.url
-							: '';
-				if (candidate) value = candidate;
+		const candidates = [raw.trim()];
+		const seen = new Set<string>();
+
+		while (candidates.length) {
+			const value = candidates.shift()?.trim() || '';
+			if (!value || seen.has(value)) continue;
+			seen.add(value);
+
+			try {
+				const parsed: unknown = JSON.parse(value);
+				if (typeof parsed === 'string') {
+					candidates.push(parsed);
+				} else if (parsed && typeof parsed === 'object') {
+					const response = parsed as Record<string, unknown>;
+					for (const key of ['iframe', 'url', 'embed', 'data', 'player', 'src']) {
+						if (typeof response[key] === 'string') candidates.push(response[key]);
+					}
+				}
+			} catch {
+				// AJAX may return JSON, encoded markup, or a direct player URL.
 			}
-		} catch {
-			// AJAX may return either JSON or iframe markup.
+
+			if (/^[a-z\d+/]+=*$/i.test(value) && value.length > 32) {
+				try {
+					const decoded = atob(value);
+					if (/<(?:iframe|video|source)\b|https?:\/\//i.test(decoded)) {
+						candidates.push(decoded);
+					}
+				} catch {
+					// Not valid base64.
+				}
+			}
+
+			if (/^https?:\/\//i.test(value) || value.startsWith('//')) {
+				return this.absUrl(value);
+			}
+
+			const $markup = cheerio.load(value);
+			const playerUrl =
+				$markup('iframe').first().attr('src') ||
+				$markup('iframe').first().attr('data-src') ||
+				$markup('video').first().attr('src') ||
+				$markup('video source').first().attr('src') ||
+				$markup('source').first().attr('src') ||
+				'';
+			if (playerUrl) return this.absUrl(playerUrl);
+
+			const dataEm = $markup('[data-em]').first().attr('data-em');
+			if (dataEm) candidates.push(dataEm);
 		}
 
-		const trimmed = value.trim();
-		if (/<iframe\b/i.test(trimmed)) return this.extractIframeSrc(trimmed);
-		return trimmed || null;
+		return null;
 	}
 
 	private extractMeta($: cheerio.CheerioAPI): Record<string, string> {
@@ -522,10 +541,6 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		//    - Skip Mediafire landing (bukan direct)
 		//    - Hanya ambil yang jelas kualitas + hoster bagus
 		// ─────────────────────────────────────────────
-		const qualityRe = /(360|480|720|1080)p?/i;
-		const goodHostRe =
-			/(pixeldrain|krakenfiles|wibufile|gofile|gdrive|drive\.google|mega\.nz|acefile|racaty)/i;
-
 		const downloadSelectors = [
 			'.download-eps',
 			'.download',
@@ -547,64 +562,20 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 				const $a = $(el);
 				const href = ($a.attr('href') || '').trim();
 				if (!href || href === '#' || /^javascript:/i.test(href)) return;
-
-				const abs = this.absUrl(href);
-				if (seen.has(abs)) return;
-
-				// Skip archive & Mediafire
-				if (/\.(rar|zip|7z)(\?|$)/i.test(href) || /mediafire\.com/i.test(href)) {
-					return;
-				}
-
-				let label =
-					$a.text().replace(/\s+/g, ' ').trim() ||
-					$a.attr('title') ||
-					$a.closest('li, tr, div, p').text().replace(/\s+/g, ' ').trim() ||
-					'Download';
-
-				label = label
-					.replace(/\s+/g, ' ')
-					.replace(/^(download|dl)\s*/i, '')
-					.trim();
-
-				const lower = (label + ' ' + href).toLowerCase();
-
-				const hasQuality = qualityRe.test(lower);
-				const hasGoodHost = goodHostRe.test(href);
 				const isDirectVideo = /\.(mp4|mkv|webm)(\?|$)/i.test(href);
-
-				if (!hasQuality && !hasGoodHost && !isDirectVideo) return;
-
-				const qMatch = lower.match(/(360|480|720|1080)p?/i);
-				const quality = qMatch ? qMatch[0].toUpperCase().replace(/P$/, 'p') : '';
-				const finalLabel = quality
-					? `DL ${quality}`
-					: `DL ${label.slice(0, 40) || 'MP4'}`;
-
-				pushStream(finalLabel, href, isDirectVideo);
+				const isHls = /\.m3u8(\?|$)/i.test(href);
+				if (!isDirectVideo && !isHls) return;
+				const label = $a.text().replace(/\s+/g, ' ').trim() || 'Direct video';
+				pushStream(label, href, isDirectVideo);
 			});
 
-		// Extra pass: tabel / entry-content (masih ketat)
 		$('table a[href], .entry-content a[href]').each((_, el) => {
 			const $a = $(el);
 			const href = ($a.attr('href') || '').trim();
-			if (!href || seen.has(this.absUrl(href))) return;
-
-			if (/\.(rar|zip|7z)(\?|$)/i.test(href) || /mediafire\.com/i.test(href)) return;
-
-			const text = $a.text().replace(/\s+/g, ' ').trim().toLowerCase();
-			const isQuality = /(360p|480p|720p|1080p)/i.test(text);
-			const isDirect = /\.(mp4|mkv)(\?|$)/i.test(href);
-			const isGoodHost = goodHostRe.test(href);
-
-			if (isQuality || isDirect || isGoodHost) {
-				const qMatch = text.match(/(360|480|720|1080)p?/i);
-				const quality = qMatch ? qMatch[0].toUpperCase().replace(/P$/, 'p') : '';
-				const label = quality
-					? `DL ${quality}`
-					: `DL ${$a.text().trim().slice(0, 30) || 'Download'}`;
-				pushStream(label, href, isDirect);
-			}
+			if (!href) return;
+			const isDirectVideo = /\.(mp4|mkv|webm)(\?|$)/i.test(href);
+			if (!isDirectVideo && !/\.m3u8(\?|$)/i.test(href)) return;
+			pushStream($a.text().trim() || 'Direct video', href, isDirectVideo);
 		});
 
 		return streams;
