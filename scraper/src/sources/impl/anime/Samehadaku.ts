@@ -5,16 +5,21 @@
  * Search  : /?s={q}&post_type=anime
  * Detail  : /anime/{slug}/
  * Episode : /{slug}-episode-{n}/
- * Streams : .east_player_option → POST /wp-admin/admin-ajax.php (action=player_ajax)
- *           + Download section (direct MP4 links for offline, RAR/Mediafire di-skip)
+ * Streams : player options (data-post/data-nume) → POST /wp-admin/admin-ajax.php
+ *           action=player_ajax  (+ CF session cookies dari fetchWithCf)
+ *           + Download section (direct MP4 only)
  *
  * ID format:
  *   anime   : /anime/{slug}
  *   episode : /{slug}-episode-{n}   (pathname only)
+ *
+ * Fix: semua server (Blogspot / VIP / Mega 480p–1080p) di-resolve via AJAX
+ * dengan cookie CF, bukan hanya fallback iframe tunggal.
  */
 
 import * as cheerio from 'cheerio';
 import { BaseAnimeSource } from '../../BaseAnimeSource';
+import { applyCfSessionHeaders, getCfSession } from '../../../lib/cfCookieJar';
 import type {
 	Anime,
 	AnimeDetails,
@@ -96,17 +101,17 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 					}
 				}
 			} catch {
-				// AJAX may return JSON, encoded markup, or a direct player URL.
+				/* not JSON */
 			}
 
 			if (/^[a-z\d+/]+=*$/i.test(value) && value.length > 32) {
 				try {
-					const decoded = atob(value);
+					const decoded = Buffer.from(value, 'base64').toString('utf8');
 					if (/<(?:iframe|video|source)\b|https?:\/\//i.test(decoded)) {
 						candidates.push(decoded);
 					}
 				} catch {
-					// Not valid base64.
+					/* not base64 */
 				}
 			}
 
@@ -131,82 +136,119 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		return null;
 	}
 
+	private normalizeMetaKey(raw: string): string | null {
+		const k = raw
+			.toLowerCase()
+			.replace(/[:\s]+$/g, '')
+			.replace(/\s+/g, ' ')
+			.trim();
+		if (!k) return null;
+
+		const map: Array<[RegExp, string]> = [
+			[/^japanese$/, 'japanese'],
+			[/^english$/, 'english'],
+			[/^synonyms?$/, 'synonyms'],
+			[/^status$/, 'status'],
+			[/^type$/, 'type'],
+			[/^source$/, 'source'],
+			[/^duration$/, 'duration'],
+			[/^total\s*episodes?$/, 'total episodes'],
+			[/^episodes?$/, 'total episodes'],
+			[/^season$/, 'season'],
+			[/^studios?$/, 'studio'],
+			[/^producers?$/, 'producers'],
+			[/^released?$/, 'released'],
+			[/^aired$/, 'released'],
+			[/^score$/, 'score'],
+			[/^rating$/, 'score']
+		];
+		for (const [re, key] of map) {
+			if (re.test(k)) return key;
+		}
+		return null;
+	}
+
 	private extractMeta($: cheerio.CheerioAPI): Record<string, string> {
 		const meta: Record<string, string> = {};
 
-		$('.spe span, .infoanime .spe span, .infox .spe span').each((_, el) => {
-			const t = $(el).text().replace(/\s+/g, ' ').trim();
-			const m = t.match(/^([^:]+)\s*:?\s*(.+)$/i);
-			if (m) {
-				const key = m[1].trim().toLowerCase();
-				meta[key] = m[2].trim();
-			}
-		});
+		const setMeta = (rawKey: string, value: string) => {
+			const key = this.normalizeMetaKey(rawKey);
+			if (!key) return;
+			const v = value.replace(/\s+/g, ' ').trim();
+			if (!v || v.length > 200) return;
+			if (meta[key] && meta[key].length <= v.length && meta[key].length < 40) return;
+			meta[key] = v;
+		};
 
-		const knownLabels = [
-			'Japanese',
-			'English',
-			'Synonyms',
-			'Status',
-			'Type',
-			'Source',
-			'Duration',
-			'Total Episode',
-			'Total Episodes',
-			'Season',
-			'Studio',
-			'Producers',
-			'Released',
-			'Score'
-		];
-
-		const $detail = $('.infoanime, .detail, .anime-info, .data, .spe, .infox, article');
-
-		$detail.find('span, div, p, li, td, th').each((_, el) => {
-			const $el = $(el);
-			const text = $el.text().replace(/\s+/g, ' ').trim();
-			if (!text || text.length > 150) return;
-
-			for (const label of knownLabels) {
-				const re = new RegExp(`^${label}\\s*:?\\s*(.+)$`, 'i');
-				const m = text.match(re);
-				if (m && m[1]) {
-					const key = label.toLowerCase();
-					if (!meta[key]) meta[key] = m[1].trim();
-				}
-			}
-		});
-
-		for (const label of knownLabels) {
-			const key = label.toLowerCase();
-			if (meta[key]) continue;
-
-			const $label = $detail
-				.find('*')
-				.filter((_, el) => {
-					const t = $(el).text().replace(/\s+/g, ' ').trim();
-					return t.toLowerCase() === label.toLowerCase() && $(el).children().length === 0;
-				})
-				.first();
-
-			if ($label.length) {
-				let value =
-					$label.next().text().trim() ||
-					$label
-						.parent()
+		$('.spe span, .infoanime .spe span, .infox .spe span, .anime-info .spe span').each(
+			(_, el) => {
+				const $el = $(el);
+				const $b = $el.find('b, strong').first();
+				if ($b.length) {
+					const label = $b.text().replace(/:/g, '').trim();
+					const value = $el
 						.clone()
-						.children()
+						.children('b, strong')
 						.remove()
 						.end()
 						.text()
-						.replace(new RegExp(label, 'i'), '')
 						.replace(/^[:\s]+/, '')
 						.trim();
+					if (label && value) setMeta(label, value);
+					return;
+				}
 
-				if (value && value.length < 120) {
-					meta[key] = value;
+				const t = $el.text().replace(/\s+/g, ' ').trim();
+				if (!t) return;
+
+				const colon = t.match(/^([A-Za-z][A-Za-z\s]{1,20}?)\s*:\s*(.+)$/);
+				if (colon) {
+					setMeta(colon[1], colon[2]);
+					return;
+				}
+
+				const parts = t.split(/\s+/);
+				if (parts[0]?.toLowerCase() === 'total' && /^episode/i.test(parts[1] || '')) {
+					setMeta('total episodes', parts.slice(2).join(' '));
+					return;
+				}
+				if (parts.length >= 2) {
+					setMeta(parts[0], parts.slice(1).join(' '));
 				}
 			}
+		);
+
+		$('.infoanime .infox span, .infox .spe span, .data-info span').each((_, el) => {
+			const t = $(el).text().replace(/\s+/g, ' ').trim();
+			const m = t.match(/^([A-Za-z][A-Za-z\s]{1,20}?)\s*:\s*(.+)$/);
+			if (m) setMeta(m[1], m[2]);
+		});
+
+		const score =
+			$('[itemprop="ratingValue"]').first().text().trim() ||
+			$('.ratingvalue, .score, .rtg').first().text().replace(/[^\d.]/g, '').trim();
+		if (score && /^\d+(\.\d+)?$/.test(score)) setMeta('score', score);
+
+		if (meta['season']) {
+			const s = meta['season'];
+			const ok =
+				/^(winter|spring|summer|fall|autumn)\s+\d{4}$/i.test(s) ||
+				/^s(?:eason)?\s*\d+$/i.test(s) ||
+				/^\d{4}$/.test(s);
+			if (!ok) delete meta['season'];
+		}
+
+		if (meta['status']) {
+			const st = meta['status'];
+			const m = st.match(/\b(ongoing|completed|complete|finished|hiatus|upcoming|tba)\b/i);
+			if (m) meta['status'] = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
+			else if (st.length > 30) delete meta['status'];
+		}
+
+		if (meta['type']) {
+			const m = meta['type'].match(/\b(TV|OVA|ONA|Movie|Special|ONA|Music)\b/i);
+			if (m) meta['type'] = m[1];
+			else if (meta['type'].length > 20) delete meta['type'];
 		}
 
 		return meta;
@@ -214,10 +256,137 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 
 	private splitMetaList(value?: string): string[] | undefined {
 		const items = value
-			?.split(/[,;]/)
+			?.split(/[,;/|]/)
 			.map((item) => item.trim())
-			.filter(Boolean);
+			.filter((item) => item && item.length < 60);
 		return items?.length ? items : undefined;
+	}
+
+	private extractGenres($: cheerio.CheerioAPI): string[] {
+		const genres: string[] = [];
+		const seen = new Set<string>();
+
+		const selectors = [
+			'.infoanime .genre-info a',
+			'.infox .genre-info a',
+			'.genre-info a',
+			'.genxed a',
+			'.genres a[href*="/genre/"]',
+			'a[href*="/genre/"]'
+		];
+
+		for (const sel of selectors) {
+			$(sel).each((_, el) => {
+				const $a = $(el);
+				const href = ($a.attr('href') || '').toLowerCase();
+				if (href && !/\/genre\//i.test(href) && !sel.includes('genre-info') && !sel.includes('genxed')) {
+					return;
+				}
+				const g = $a.text().replace(/\s+/g, ' ').trim();
+				if (!g || g.length > 28) return;
+				if (/^(more|genre|genres|\d+)$/i.test(g)) return;
+				const key = g.toLowerCase();
+				if (seen.has(key)) return;
+				seen.add(key);
+				genres.push(g);
+			});
+			if (genres.length) break;
+		}
+
+		return genres;
+	}
+
+	private collectPlayerOptions($: cheerio.CheerioAPI): Array<{
+		nume: string;
+		post: string;
+		dtype: string;
+		label: string;
+	}> {
+		const out: Array<{ nume: string; post: string; dtype: string; label: string }> = [];
+		const seen = new Set<string>();
+
+		const selectors = [
+			'.east_player_option',
+			'li.east_player_option',
+			'.player-option',
+			'.mirror li',
+			'.server ul li',
+			'#server ul li',
+			'.playeroption',
+			'[data-nume][data-post]',
+			'li[data-nume]',
+			'div[data-nume][data-post]',
+			'a[data-nume][data-post]',
+			'button[data-nume][data-post]'
+		].join(', ');
+
+		$(selectors).each((_, el) => {
+			const $opt = $(el);
+			const nume = ($opt.attr('data-nume') || '').trim();
+			const post = ($opt.attr('data-post') || '').trim();
+			const dtype = ($opt.attr('data-type') || 'schtml').trim();
+			if (!nume || !post) return;
+
+			const key = `${post}:${nume}:${dtype}`;
+			if (seen.has(key)) return;
+			seen.add(key);
+
+			const label =
+				$opt.find('span').first().text().replace(/\s+/g, ' ').trim() ||
+				$opt.text().replace(/\s+/g, ' ').trim() ||
+				`Server ${nume}`;
+
+			out.push({ nume, post, dtype, label });
+		});
+
+		return out;
+	}
+
+	private async resolvePlayerAjax(
+		post: string,
+		nume: string,
+		dtype: string,
+		refererPath: string
+	): Promise<string | null> {
+		const ajaxUrl = this.absUrl('/wp-admin/admin-ajax.php');
+		const body = new URLSearchParams({
+			action: 'player_ajax',
+			post,
+			nume,
+			type: dtype
+		});
+
+		const baseHeaders: Record<string, string> = {
+			...this.headers,
+			'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+			Accept: '*/*',
+			Referer: this.absUrl(refererPath),
+			Origin: this.baseUrl,
+			'X-Requested-With': 'XMLHttpRequest'
+		};
+
+		const headers = applyCfSessionHeaders(ajaxUrl, baseHeaders);
+		const session = getCfSession(ajaxUrl);
+		if (session?.userAgent) {
+			headers['User-Agent'] = session.userAgent;
+		}
+
+		try {
+			const res = await fetch(ajaxUrl, {
+				method: 'POST',
+				headers,
+				body,
+				redirect: 'follow'
+			});
+			if (!res.ok) return null;
+			const raw = await res.text();
+			if (!raw || /just a moment|cf-browser-verification|challenge-platform/i.test(raw)) {
+				return null;
+			}
+			return this.extractPlayerUrl(raw);
+		} catch {
+			return null;
+		}
 	}
 
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
@@ -346,57 +515,51 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 				.first()
 				.text()
 				.replace(/\s+/g, ' ')
-				.trim() || $('.infoanime .desc, .infox .desc').first().text().replace(/\s+/g, ' ').trim();
+				.trim() ||
+			$('.infoanime .desc, .infox .desc').first().text().replace(/\s+/g, ' ').trim();
 
 		const meta = this.extractMeta($);
 		const status = meta['status'] || undefined;
-		const type = meta['type'] || undefined;
+		const type = meta['type'] || 'Anime';
 		const studios = this.splitMetaList(meta['studio']);
 		const producers = this.splitMetaList(meta['producers']);
 		const synonyms = this.splitMetaList(meta['synonyms']);
 		const sourceMaterial = meta['source'] || undefined;
 		const duration = meta['duration'] || undefined;
-		const totalEpisodes = meta['total episodes'] || meta['total episode'] || undefined;
+		const totalEpisodes = meta['total episodes'] || undefined;
 		const season = meta['season'] || undefined;
 		const released = meta['released'] || undefined;
 		const score = meta['score'] || undefined;
 		const yearRaw = released || season || '';
 		const yearMatch = yearRaw.match(/(20\d{2}|19\d{2})/);
 		const year = yearMatch ? parseInt(yearMatch[1], 10) : undefined;
+		const genres = this.extractGenres($);
 
-		// Genres
-		const genres: string[] = [];
-		$('.genre-info a, .genres a, .genxed a, a[href*="/genre/"], .infoanime a[href*="genre"], a[rel="tag"]').each(
-			(_, el) => {
-				const g = $(el).text().trim();
-				if (g && g.length < 30 && !genres.includes(g)) genres.push(g);
-			}
-		);
-
-		// Episodes
 		const episodes: AnimeEpisode[] = [];
 		const seenEp = new Set<string>();
 
-		$('.lstepsiode.listeps ul li, .listeps ul li, ul.lcp_catlist li, .eps ul li').each((_, el) => {
-			const $li = $(el);
-			const $a = $li.find('.epsleft .lchx a, .lchx a, a[href*="episode"]').first();
-			const href = $a.attr('href') || '';
-			if (!href) return;
-			const id = this.cleanId(href);
-			if (seenEp.has(id)) return;
-			seenEp.add(id);
+		$('.lstepsiode.listeps ul li, .listeps ul li, ul.lcp_catlist li, .eps ul li').each(
+			(_, el) => {
+				const $li = $(el);
+				const $a = $li.find('.epsleft .lchx a, .lchx a, a[href*="episode"]').first();
+				const href = $a.attr('href') || '';
+				if (!href) return;
+				const id = this.cleanId(href);
+				if (seenEp.has(id)) return;
+				seenEp.add(id);
 
-			const epTitle = $a.text().trim() || `Episode ${id}`;
-			const number = this.parseEpisodeNumber(epTitle, id);
-			const date = $li.find('.date, .epsleft .date').first().text().trim();
+				const epTitle = $a.text().trim() || `Episode ${id}`;
+				const number = this.parseEpisodeNumber(epTitle, id);
+				const date = $li.find('.date, .epsleft .date').first().text().trim();
 
-			episodes.push({
-				id,
-				title: epTitle,
-				number: number || episodes.length + 1,
-				date: date || undefined
-			});
-		});
+				episodes.push({
+					id,
+					title: epTitle,
+					number: number || episodes.length + 1,
+					date: date || undefined
+				});
+			}
+		);
 
 		if (!episodes.length) {
 			$('a[href*="episode"]').each((_, el) => {
@@ -427,6 +590,9 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		episodes.sort((a, b) => b.number - a.number);
 
 		const latestEpisode = episodes[0]?.number;
+		const totalEpisodesFinal =
+			totalEpisodes ||
+			(episodes.length > 0 ? String(Math.max(...episodes.map((e) => e.number))) : undefined);
 
 		return {
 			id: `/anime/${slug}`,
@@ -445,7 +611,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			synonyms,
 			sourceMaterial,
 			duration,
-			totalEpisodes,
+			totalEpisodes: totalEpisodesFinal,
 			season,
 			producers,
 			released,
@@ -456,7 +622,8 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 
 	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
 		const path = this.cleanId(episodeId);
-		const html = await this.fetchHtml(path.endsWith('/') ? path : `${path}/`);
+		const pagePath = path.endsWith('/') ? path : `${path}/`;
+		const html = await this.fetchHtml(pagePath);
 		const $ = cheerio.load(html);
 		const streams: AnimeStreamSource[] = [];
 		const seen = new Set<string>();
@@ -464,83 +631,47 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		const pushStream = (label: string, url: string, forceMp4 = false) => {
 			const abs = this.absUrl(url);
 			if (!abs || seen.has(abs)) return;
+			if (/chatango|discord\.com|doubleclick|googlesyndication/i.test(abs)) return;
 			seen.add(abs);
 
 			const type: AnimeStreamType = forceMp4 ? 'mp4' : this.detectStreamType(abs);
-
 			streams.push({
 				label: label || 'Server',
 				url: abs,
 				type,
-				headers: { Referer: this.baseUrl }
+				headers: { Referer: this.baseUrl + '/' }
 			});
 		};
 
-		// ─────────────────────────────────────────────
-		// 1. Player options (Blogspot / Mega / Wibufile / dll) via AJAX
-		//    Ini yang muncul di web asli (sedikit & berfungsi)
-		// ─────────────────────────────────────────────
-		const options = $('.east_player_option, .player-option, li.east_player_option');
-		const ajaxUrl = this.absUrl('/wp-admin/admin-ajax.php');
-
-		const tasks: Promise<void>[] = [];
-		options.each((_, el) => {
-			const $opt = $(el);
-			const nume = $opt.attr('data-nume') || '';
-			const post = $opt.attr('data-post') || '';
-			const dtype = $opt.attr('data-type') || 'schtml';
-			const label =
-				$opt.find('span').first().text().trim() ||
-				$opt.text().replace(/\s+/g, ' ').trim() ||
-				`Server ${nume}`;
-			if (!nume || !post) return;
-
-			tasks.push(
-				(async () => {
-					try {
-						const body = new URLSearchParams({
-							action: 'player_ajax',
-							post,
-							nume,
-							type: dtype
-						});
-						const res = await fetch(ajaxUrl, {
-							method: 'POST',
-							headers: {
-								...this.headers,
-								'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-								Referer: this.absUrl(path),
-								'X-Requested-With': 'XMLHttpRequest'
-							},
-							body
-						});
-						if (!res.ok) return;
-						const raw = await res.text();
-						const src = this.extractPlayerUrl(raw);
-						if (src) pushStream(label, src);
-					} catch {
-						/* ignore single player failure */
-					}
-				})()
+		const options = this.collectPlayerOptions($);
+		if (options.length) {
+			const results = await Promise.all(
+				options.map(async (opt) => {
+					const src = await this.resolvePlayerAjax(
+						opt.post,
+						opt.nume,
+						opt.dtype,
+						pagePath
+					);
+					return src ? { label: opt.label, src } : null;
+				})
 			);
-		});
+			for (const r of results) {
+				if (r) pushStream(r.label, r.src);
+			}
+		}
 
-		await Promise.all(tasks);
-
-		// Fallback iframe kalau AJAX gagal total
 		if (!streams.length) {
-			$('iframe').each((_, el) => {
-				const src = $(el).attr('src') || $(el).attr('data-src') || '';
-				if (src) pushStream('Default', src);
+			$(
+				'#pembed iframe, .player-embed iframe, .playerarea iframe, #player-embed iframe, #embed_holder iframe, .video-content iframe, iframe'
+			).each((i, el) => {
+				const src = ($(el).attr('src') || $(el).attr('data-src') || '').trim();
+				if (!src) return;
+				if (/chatango|discord|ads|facebook/i.test(src)) return;
+				pushStream(`Default ${i + 1}`, src);
 			});
 		}
 
-		// ─────────────────────────────────────────────
-		// 2. Download links (sangat ketat)
-		//    - Skip RAR / ZIP / archive
-		//    - Skip Mediafire landing (bukan direct)
-		//    - Hanya ambil yang jelas kualitas + hoster bagus
-		// ─────────────────────────────────────────────
 		const downloadSelectors = [
 			'.download-eps',
 			'.download',
@@ -568,15 +699,6 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 				const label = $a.text().replace(/\s+/g, ' ').trim() || 'Direct video';
 				pushStream(label, href, isDirectVideo);
 			});
-
-		$('table a[href], .entry-content a[href]').each((_, el) => {
-			const $a = $(el);
-			const href = ($a.attr('href') || '').trim();
-			if (!href) return;
-			const isDirectVideo = /\.(mp4|mkv|webm)(\?|$)/i.test(href);
-			if (!isDirectVideo && !/\.m3u8(\?|$)/i.test(href)) return;
-			pushStream($a.text().trim() || 'Direct video', href, isDirectVideo);
-		});
 
 		return streams;
 	}
