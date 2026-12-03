@@ -1,8 +1,10 @@
 import type { IAnimeSource } from '../types-anime';
 import { SamehadakuSource } from '../impl/anime/Samehadaku';
 import { AnisailSource } from '../impl/anime/Anisail';
+import { NekoPoiSource } from '../impl/anime/NekoPoi';
 
 const animeSources: Record<string, IAnimeSource> = {
+	nekopoi: new NekoPoiSource(),
 	anisail: new AnisailSource(),
 	samehadaku: new SamehadakuSource()
 };
