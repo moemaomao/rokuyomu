@@ -267,12 +267,20 @@
 		e.preventDefault();
 		closeOverlays();
 
-		if (isMultiMode()) {
-			goto('/', { invalidateAll: true });
-			return;
+		const requestedKind = ($page.url.searchParams.get('kind') || '').toLowerCase();
+		let kind = requestedKind === 'anime' || requestedKind === 'novel' ? requestedKind : '';
+		const animeMatch = $page.url.pathname.match(/^\/anime\/series\/([^/]+)/);
+		let source = $page.url.searchParams.get('source');
+		if (animeMatch) {
+			kind = 'anime';
+			source = decodeURIComponent(animeMatch[1]);
 		}
 
-		let source = $page.url.searchParams.get('source');
+		if (isMultiMode()) {
+			const query = kind ? `?kind=${kind}` : '';
+			goto(`/${query}`, { invalidateAll: true });
+			return;
+		}
 
 		if (!source) {
 			const match = $page.url.pathname.match(/^\/(manga|reader)\/([^/]+)/);
@@ -283,11 +291,11 @@
 			source = getImpl();
 		}
 
-		if (source) {
-			goto(`/?source=${source}`, { invalidateAll: true });
-		} else {
-			goto('/', { invalidateAll: true });
-		}
+		const params = new URLSearchParams();
+		if (source) params.set('source', source);
+		if (kind) params.set('kind', kind);
+		const query = params.toString();
+		goto(query ? `/?${query}` : '/', { invalidateAll: true });
 	}
 
 	// ── Lifecycle ────────────────────────────────────────────────────────────
