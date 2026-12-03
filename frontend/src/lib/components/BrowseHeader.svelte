@@ -103,10 +103,11 @@
 
 	const ANIME_TYPES = [
 		{ id: 'all', name: 'All Types', icon: '✨' },
-		{ id: 'tv', name: 'TV', icon: '📺' },
+		{ id: 'tv', name: 'Anime', icon: '📺' },
 		{ id: 'movie', name: 'Movie', icon: '🎞️' },
 		{ id: 'ova', name: 'OVA', icon: '💿' },
-		{ id: 'ona', name: 'ONA', icon: '🌐' }
+		{ id: 'ona', name: 'ONA', icon: '🌐' },
+		{ id: 'donghua', name: 'Donghua', icon: '🐉' }
 	] as const;
 
 	const KIND_OPTIONS: { id: ContentKind; name: string; icon: 'comic' | 'novel' | 'anime' }[] = [

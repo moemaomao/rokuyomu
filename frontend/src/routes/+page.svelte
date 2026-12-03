@@ -773,12 +773,18 @@
 			gamecg: 'badge-type-gamecg',
 			imageset: 'badge-type-imageset',
 			anime: 'badge-type-anime',
+			donghua: 'badge-type-anime',
 			western: 'badge-type-western',
 			'non-h': 'badge-type-nonh',
 			manhwa: 'badge-type-manhwa',
 			manhua: 'badge-type-manhua'
 		};
 		return map[t] || 'badge-type-manga';
+	}
+
+	function cardTypeLabel(type?: string): string {
+		if (!type) return isAnimeBrowse ? 'anime' : 'manga';
+		return isAnimeBrowse && type.toLowerCase() === 'tv' ? 'anime' : type;
 	}
 
 	function listChapterFlag(lang?: string): string {
@@ -1206,8 +1212,8 @@
 											{/if}
 
 											{#if !shouldHideBadge('type', prefs)}
-												<span class="badge-stick badge-stick-bl absolute bottom-0 left-0 z-20 {typeBadgeClass(manga.type)}">
-												{manga.type || 'manga'}
+												<span class="badge-stick badge-stick-bl absolute bottom-0 left-0 z-20 {typeBadgeClass(cardTypeLabel(manga.type))}">
+												{cardTypeLabel(manga.type)}
 											</span>
 											{/if}
 
@@ -1443,8 +1449,8 @@
 									{/if}
 
 									{#if !shouldHideBadge('type', prefs)}
-										<span class="badge-stick badge-stick-bl absolute bottom-0 left-0 z-20 {typeBadgeClass(manga.type)}">
-										{manga.type || 'manga'}
+										<span class="badge-stick badge-stick-bl absolute bottom-0 left-0 z-20 {typeBadgeClass(cardTypeLabel(manga.type))}">
+										{cardTypeLabel(manga.type)}
 									</span>
 									{/if}
 

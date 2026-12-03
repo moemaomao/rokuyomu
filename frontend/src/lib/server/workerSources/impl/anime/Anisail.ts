@@ -103,22 +103,25 @@ export class AnisailSource extends BaseAnimeSource {
 	// ── Latest ──────────────────────────────────────────────────────────────
 	async getLatestAnime(
 		page: number,
-		_opts?: { type?: string }
+		opts?: { type?: string }
 	): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
-		const path =
-			p <= 1
-				? '/rilisan-anime-terbaru/'
-				: `/rilisan-anime-terbaru/page/${p}/`;
+		const type = (opts?.type || '').toLowerCase();
+		let basePath = '/rilisan-anime-terbaru/';
+		if (type === 'donghua' || type === 'chinese') {
+			basePath = '/rilisan-donghua-terbaru/';
+		} else if (type === 'all' || type === 'semua') {
+			basePath = '/';
+		}
+		const path = p <= 1 ? basePath : `${basePath.replace(/\/$/, '')}/page/${p}/`;
 
 		const html = await this.fetchHtml(path);
 		const $ = cheerio.load(html);
 		const out: Anime[] = [];
 		const seen = new Set<string>();
 
-		// Coba beberapa selector umum situs Indo
 		const cards = $(
-			'.episode-list .item, .anime-list .item, .post, .bs, .bsx, article, .card, .grid-item, .listupd .bs'
+			'.episode-list .item, .anime-list .item, .post, .bs, .bsx, article, .card, .grid-item, .listupd .bs, .listupd .bsx, .bixbox .bs, .bixbox .bsx'
 		);
 
 		cards.each((_, el) => {
@@ -147,6 +150,12 @@ export class AnisailSource extends BaseAnimeSource {
 				/-(?:episode|ep|eps?)-?(\d+(?:\.\d+)?)(?:-sub-indo)?$/i
 			) || sourcePath.match(/-(\d+(?:\.\d+)?)(?:-sub-indo)?$/i);
 			const latestEpisode = Number(episodeText?.[1] || episodePath?.[1]) || undefined;
+			let detectedType = 'TV';
+			if (/ONA/i.test(epText) || /ONA/i.test(title)) detectedType = 'ONA';
+			else if (/Movie|Film/i.test(epText) || /Movie|Film/i.test(title)) detectedType = 'Movie';
+			else if (/Donghua|Chinese|CN/i.test(epText) || type === 'donghua' || type === 'chinese') {
+				detectedType = 'Donghua';
+			}
 
 			out.push({
 				id,
@@ -154,16 +163,16 @@ export class AnisailSource extends BaseAnimeSource {
 				cover,
 				sourceId: this.id,
 				latestEpisode,
-				type: /ONA/i.test(epText) ? 'ONA' : /Movie/i.test(epText) ? 'Movie' : 'TV'
+				type: detectedType
 			});
 		});
 
-		// Fallback longgar
 		if (out.length === 0) {
-			$('a[href*="episode"], a[href*="/anime/"]').each((_, el) => {
-				const href = $(el).attr('href') || '';
+			$('a[href*="episode"], a[href*="/anime/"], a[href*="/donghua/"]').each((_, el) => {
+				const $a = $(el);
+				const href = $a.attr('href') || '';
 				const title = this.cleanTitle(
-					$(el).text().trim() || $(el).attr('title') || ''
+					$a.text().trim() || $a.attr('title') || ''
 				);
 				if (title.length < 3) return;
 				const id = this.animeSeriesId(href, true);
@@ -173,7 +182,8 @@ export class AnisailSource extends BaseAnimeSource {
 					id,
 					title,
 					cover: '',
-					sourceId: this.id
+					sourceId: this.id,
+					type: type === 'donghua' || type === 'chinese' ? 'Donghua' : 'TV'
 				});
 			});
 		}
