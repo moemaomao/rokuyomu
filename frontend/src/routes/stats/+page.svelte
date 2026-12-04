@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { getUser, isLoading } from '$lib/stores/auth.svelte';
 	import { getBookmarks } from '$lib/stores/bookmark.svelte';
 	import {
@@ -44,7 +45,8 @@
 		TrendingUp,
 		PieChart,
 		LogIn,
-		Activity
+		Activity,
+		Play
 	} from 'lucide-svelte';
 
 	let ready = $state(false);
@@ -55,26 +57,42 @@
 	let lifetimeXp = $state(0);
 	let permView = $state<ReturnType<typeof permanentStatsView> | null>(null);
 
-	let comicHistory = $derived(history.filter((h) => !isNovelSource(h.sourceId)));
-	let novelHistory = $derived(history.filter((h) => isNovelSource(h.sourceId)));
+	let animeHistory = $derived(history.filter((h) => h.contentType === 'anime'));
+	let comicHistory = $derived(
+		history.filter((h) => h.contentType !== 'anime' && !isNovelSource(h.sourceId))
+	);
+	let novelHistory = $derived(
+		history.filter((h) => h.contentType !== 'anime' && isNovelSource(h.sourceId))
+	);
 
 	let comicTitles = $derived(permView ? permView.comicTitles : comicHistory.length);
 	let novelTitles = $derived(permView ? permView.novelTitles : novelHistory.length);
+	let animeTitles = $derived(permView ? permView.animeTitles : animeHistory.length);
 	let totalTitles = $derived(permView ? permView.totalTitles : history.length);
 
 	let comicChapters = $derived(permView ? permView.comicProgress : sumChapterMarkers(comicHistory));
 	let novelChapters = $derived(permView ? permView.novelProgress : sumChapterMarkers(novelHistory));
-	let totalChapters = $derived(permView ? permView.totalProgress : comicChapters + novelChapters);
+	let animeChapters = $derived(permView ? permView.animeProgress : sumChapterMarkers(animeHistory));
+	let totalChapters = $derived(
+		permView ? permView.totalProgress : comicChapters + novelChapters + animeChapters
+	);
 
 	let sourceMap = $derived.by(() => {
 		if (permView?.topSources?.length) {
 			return permView.topSources;
 		}
-		const m = new Map<string, { count: number; isNovel: boolean }>();
+		const m = new Map<string, { count: number; isNovel: boolean; isAnime: boolean }>();
 		for (const h of history) {
 			const id = h.sourceId || 'unknown';
-			const cur = m.get(id) || { count: 0, isNovel: isNovelSource(id) };
+			const isAnime = h.contentType === 'anime';
+			const cur = m.get(id) || {
+				count: 0,
+				isNovel: !isAnime && isNovelSource(id),
+				isAnime
+			};
 			cur.count++;
+			cur.isAnime = isAnime;
+			cur.isNovel = !isAnime && isNovelSource(id);
 			m.set(id, cur);
 		}
 		return [...m.entries()]
@@ -197,22 +215,28 @@
 	let titlePie = $derived.by(() => {
 		const total = Math.max(1, totalTitles);
 		const comicAngle = (comicTitles / total) * 360;
+		const novelAngle = comicAngle + (novelTitles / total) * 360;
 		return {
 			comicPct: Math.round((comicTitles / total) * 100),
 			novelPct: Math.round((novelTitles / total) * 100),
+			animePct: Math.round((animeTitles / total) * 100),
 			comicPath: comicTitles > 0 ? arcPath(100, 100, 80, 0, comicAngle || 0.1) : '',
-			novelPath: novelTitles > 0 ? arcPath(100, 100, 80, comicAngle, 360) : ''
+			novelPath: novelTitles > 0 ? arcPath(100, 100, 80, comicAngle, novelAngle) : '',
+			animePath: animeTitles > 0 ? arcPath(100, 100, 80, novelAngle, 360) : ''
 		};
 	});
 
 	let chapterPie = $derived.by(() => {
 		const total = Math.max(1, totalChapters);
 		const comicAngle = (comicChapters / total) * 360;
+		const novelAngle = comicAngle + (novelChapters / total) * 360;
 		return {
 			comicPct: Math.round((comicChapters / total) * 100),
 			novelPct: Math.round((novelChapters / total) * 100),
+			animePct: Math.round((animeChapters / total) * 100),
 			comicPath: comicChapters > 0 ? arcPath(100, 100, 80, 0, comicAngle || 0.1) : '',
-			novelPath: novelChapters > 0 ? arcPath(100, 100, 80, comicAngle, 360) : ''
+			novelPath: novelChapters > 0 ? arcPath(100, 100, 80, comicAngle, novelAngle) : '',
+			animePath: animeChapters > 0 ? arcPath(100, 100, 80, novelAngle, 360) : ''
 		};
 	});
 
@@ -286,14 +310,18 @@
 		permView = permanentStatsView(getCachedPermanentStats());
 		try {
 			let doc = await loadPermanentStats();
+			const entries = history.map((h) => ({
+				mangaId: h.mangaId,
+				sourceId: h.sourceId,
+				chapterNumber: h.chapterNumber,
+				mangaTitle: h.mangaTitle,
+				contentType: h.contentType
+			}));
 			if (history.length > 0 && Object.keys(doc.titles || {}).length === 0) {
+				doc = await bootstrapPermanentFromHistory(entries);
+			} else if (animeHistory.length > 0) {
 				doc = await bootstrapPermanentFromHistory(
-					history.map((h) => ({
-						mangaId: h.mangaId,
-						sourceId: h.sourceId,
-						chapterNumber: h.chapterNumber,
-						mangaTitle: h.mangaTitle
-					}))
+					entries.filter((entry) => entry.contentType === 'anime')
 				);
 			}
 			permView = permanentStatsView(doc);
@@ -401,7 +429,7 @@
 			<Trophy class="h-6 w-6" />
 			My Stats
 		</h1>
-		<p class="mt-1 text-sm {textMuted}">Reading progress · Rank · Breakdown</p>
+		<p class="mt-1 text-sm {textMuted}">Reading and watching progress · Rank · Breakdown</p>
 	</div>
 
 	{#if !ready}
@@ -499,7 +527,7 @@
 			</div>
 		</div>
 
-		<div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+		<div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-7">
 			{#each [
 				{
 					icon: BookOpen,
@@ -566,8 +594,19 @@
 						? 'bg-gradient-to-br from-violet-500/20 via-[#141617] to-[#141617]'
 						: 'bg-gradient-to-br from-violet-50 to-white',
 					glow: 'bg-violet-400/25'
+				},
+				{
+					icon: Play,
+					label: 'Anime',
+					value: animeTitles,
+					color: 'text-cyan-300',
+					border: isDark ? 'border-cyan-500/35' : 'border-cyan-200',
+					bg: isDark
+						? 'bg-gradient-to-br from-cyan-500/20 via-[#141617] to-[#141617]'
+						: 'bg-gradient-to-br from-cyan-50 to-white',
+					glow: 'bg-cyan-400/25'
 				}
-			] as c}
+			] as c (c.label)}
 				<div
 					class="group relative overflow-hidden rounded-lg border p-3.5 transition-all duration-200
 						{c.border} {c.bg}
@@ -594,7 +633,7 @@
 			<div class="rounded-xl border p-5 {cardSoft}">
 				<h2 class="mb-4 flex items-center gap-2 text-sm font-semibold {textSub}">
 					<PieChart class="h-4 w-4 text-sky-400" />
-					Titles: Comic vs Novel
+					Titles: Comic vs Novel vs Anime
 				</h2>
 				<div class="flex flex-col items-center gap-4 sm:flex-row sm:justify-center">
 					<svg viewBox="0 0 200 200" class="h-44 w-44 shrink-0">
@@ -609,6 +648,9 @@
 							{/if}
 							{#if titlePie.novelPath}
 								<path d={titlePie.novelPath} fill="#a78bfa" />
+							{/if}
+							{#if titlePie.animePath}
+								<path d={titlePie.animePath} fill="#22d3ee" />
 							{/if}
 							<circle cx="100" cy="100" r="48" fill={pieHole} />
 							<text
@@ -641,6 +683,14 @@
 								<span class="{textMuted}">({titlePie.novelPct}%)</span></span
 							>
 						</div>
+						<div class="flex items-center gap-2">
+							<span class="h-3 w-3 shrink-0 rounded-full bg-cyan-400"></span>
+							<span class="{textMuted}">Anime</span>
+							<span class="ml-auto font-bold tabular-nums {textMain}"
+								>{animeTitles}
+								<span class="{textMuted}">({titlePie.animePct}%)</span></span
+							>
+						</div>
 					</div>
 				</div>
 			</div>
@@ -648,7 +698,7 @@
 			<div class="rounded-xl border p-5 {cardSoft}">
 				<h2 class="mb-4 flex items-center gap-2 text-sm font-semibold {textSub}">
 					<PieChart class="h-4 w-4 text-amber-400" />
-					Progress markers: Comic vs Novel
+					Progress markers: Comic vs Novel vs Anime
 				</h2>
 				<div class="flex flex-col items-center gap-4 sm:flex-row sm:justify-center">
 					<svg viewBox="0 0 200 200" class="h-44 w-44 shrink-0">
@@ -664,6 +714,9 @@
 							{#if chapterPie.novelPath}
 								<path d={chapterPie.novelPath} fill="#2dd4bf" />
 							{/if}
+							{#if chapterPie.animePath}
+								<path d={chapterPie.animePath} fill="#38bdf8" />
+							{/if}
 							<circle cx="100" cy="100" r="48" fill={pieHole} />
 							<text
 								x="100"
@@ -674,7 +727,7 @@
 								font-weight="700">{totalChapters}</text
 							>
 							<text x="100" y="114" text-anchor="middle" fill="#71717a" font-size="10"
-								>ch.</text
+								>ch./ep.</text
 							>
 						{/if}
 					</svg>
@@ -693,6 +746,14 @@
 							<span class="ml-auto font-bold tabular-nums {textMain}"
 								>{novelChapters}
 								<span class="{textMuted}">({chapterPie.novelPct}%)</span></span
+							>
+						</div>
+						<div class="flex items-center gap-2">
+							<span class="h-3 w-3 shrink-0 rounded-full bg-sky-400"></span>
+							<span class="{textMuted}">Anime episodes</span>
+							<span class="ml-auto font-bold tabular-nums {textMain}"
+								>{animeChapters}
+								<span class="{textMuted}">({chapterPie.animePct}%)</span></span
 							>
 						</div>
 					</div>
@@ -751,7 +812,7 @@
 							stroke-width="0.7"
 							vector-effect="non-scaling-stroke"
 						>
-							<title>{p.count} reads · {p.key}</title>
+							<title>{p.count} activities · {p.key}</title>
 						</circle>
 					{/each}
 
@@ -807,7 +868,11 @@
 								<span class="font-medium {textSub}">
 									{s.id}
 									<span
-										class="ml-1.5 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide {s.isNovel
+										class="ml-1.5 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide {s.isAnime
+											? isDark
+												? 'bg-cyan-500/15 text-cyan-300'
+												: 'bg-cyan-100 text-cyan-700'
+											: s.isNovel
 											? isDark
 												? 'bg-violet-500/15 text-violet-300'
 												: 'bg-violet-100 text-violet-700'
@@ -815,14 +880,16 @@
 												? 'bg-red-500/15 text-red-300'
 												: 'bg-red-100 text-red-700'}"
 									>
-										{s.isNovel ? 'novel' : 'comic'}
+										{s.isAnime ? 'anime' : s.isNovel ? 'novel' : 'comic'}
 									</span>
 								</span>
 								<span class="tabular-nums {textMuted}">{s.count} · {pct}%</span>
 							</div>
 							<div class="h-1.5 overflow-hidden rounded-full {barTrack}">
 								<div
-									class="h-full rounded-full {s.isNovel ? 'bg-violet-500' : 'bg-red-500'}"
+									class="h-full rounded-full {s.isAnime
+										? 'bg-cyan-500'
+										: s.isNovel ? 'bg-violet-500' : 'bg-red-500'}"
 									style="width: {pct}%"
 								></div>
 							</div>
@@ -835,7 +902,7 @@
 		<div class="rounded-xl border overflow-hidden {cardSoft}">
 			<div class="flex items-center justify-between px-5 pt-4 pb-3">
 				<h2 class="text-[11px] font-semibold uppercase tracking-[0.14em] text-sky-400/90">
-					Recent reads
+					Recent activity
 				</h2>
 				<a
 					href="/history"
@@ -846,27 +913,40 @@
 			</div>
 
 			{#if recent.length === 0}
-				<p class="px-5 pb-5 text-sm {textMuted}">Start reading to build your stats.</p>
+				<p class="px-5 pb-5 text-sm {textMuted}">Start reading or watching to build your stats.</p>
 			{:else}
 				<div class="divide-y {isDark ? 'divide-white/[0.04]' : 'divide-zinc-100'}">
-					{#each recent as item}
+					{#each recent as item (item.mangaId)}
 						{@const coverSrc = item.cover
 							? proxyImage(item.cover, item.sourceId, 120)
 							: ''}
 						{@const chTitle = (item.chapterTitle || '').trim()}
+						{@const isAnime = item.contentType === 'anime'}
 						{@const isGenericCh =
 							!chTitle ||
 							/^chapter\s*\d+/i.test(chTitle) ||
 							/^ch\.?\s*\d+/i.test(chTitle) ||
 							chTitle === String(item.chapterNumber)}
-						{@const primaryTitle = isGenericCh
+						{@const primaryTitle = isAnime
+							? item.mangaTitle || chTitle || 'Untitled'
+							: isGenericCh
 							? item.mangaTitle || chTitle || 'Untitled'
 							: chTitle}
-						{@const secondaryLine = isGenericCh
+						{@const secondaryLine = isAnime
+							? `${item.sourceId} · Episode ${item.chapterNumber || '?'}`
+							: isGenericCh
 							? `${item.sourceId} · Ch.${item.chapterNumber || '?'}`
 							: `${item.mangaTitle || item.sourceId} · Ch.${item.chapterNumber || '?'}`}
 						<a
-							href="/series/{item.sourceId}{item.mangaId}"
+							href={isAnime
+								? `${resolve('/anime/series/[source]/[...id]', {
+										source: item.sourceId,
+										id: item.mangaId.replace(/^\//, '')
+									})}?episode=${encodeURIComponent(item.chapterId)}`
+								: resolve('/series/[source]/[...id]', {
+										source: item.sourceId,
+										id: item.mangaId.replace(/^\//, '')
+									})}
 							class="group relative flex items-center gap-3.5 overflow-hidden px-4 py-3.5 transition-colors
 								{isDark ? 'bg-[#121415]' : 'bg-white'}"
 						>

@@ -50,6 +50,7 @@ export interface ActivityLogEntry {
 export interface PermanentTitleMeta {
 	maxChapter: number;
 	isNovel: boolean;
+	isAnime: boolean;
 	sourceId: string;
 	title: string;
 	lastRead: number;
@@ -57,10 +58,12 @@ export interface PermanentTitleMeta {
 
 export interface PermanentStatsDoc {
 	titles: Record<string, PermanentTitleMeta>;
-	sources: Record<string, { count: number; isNovel: boolean }>;
+	sources: Record<string, { count: number; isNovel: boolean; isAnime: boolean }>;
 	comicTitles: number;
 	novelTitles: number;
+	animeTitles: number;
 	totalProgress: number;
+	animeProgress: number;
 	chaptersReadEver: number;
 	updatedAt: number;
 }

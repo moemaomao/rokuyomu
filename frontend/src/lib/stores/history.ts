@@ -328,28 +328,26 @@ export async function saveReading(entry: Omit<ReadingEntry, 'timestamp'>) {
 			console.error('Failed to sync history to cloud', e);
 		}
 	}
+	try {
+		await grantReadingXp({
+			mangaId: full.mangaId,
+			sourceId: full.sourceId,
+			chapterNumber: full.chapterNumber
+		});
+	} catch (e) {
+		console.error('Failed to grant reading XP', e);
+	}
 
-	if (full.contentType !== 'anime') {
-		try {
-			await grantReadingXp({
-				mangaId: full.mangaId,
-				sourceId: full.sourceId,
-				chapterNumber: full.chapterNumber
-			});
-		} catch (e) {
-			console.error('Failed to grant reading XP', e);
-		}
-
-		try {
-			await recordPermanentReading({
-				mangaId: full.mangaId,
-				sourceId: full.sourceId,
-				chapterNumber: full.chapterNumber,
-				mangaTitle: full.mangaTitle
-			});
-		} catch (e) {
-			console.error('Failed to record permanent stats', e);
-		}
+	try {
+		await recordPermanentReading({
+			mangaId: full.mangaId,
+			sourceId: full.sourceId,
+			chapterNumber: full.chapterNumber,
+			mangaTitle: full.mangaTitle,
+			contentType: full.contentType
+		});
+	} catch (e) {
+		console.error('Failed to record permanent stats', e);
 	}
 }
 
