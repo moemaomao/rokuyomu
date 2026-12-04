@@ -1,10 +1,10 @@
 # Rokuyomu — Scraper
 
-**Node.js** microservice (**Express** + **Cheerio**) that scrapes external manga/comic **and** novel sites and returns normalized JSON.
+**Node.js** microservice (**Express** + **Cheerio**) that scrapes external **anime, manga/comic, and novel** sites and returns normalized JSON.
 
 The Cloudflare Worker frontend calls this service over HTTP so Worker CPU stays low on the free tier. Optional **Byparr** integration solves Cloudflare challenges.
 
-Monorepo: [moemaomao/rokuyomu](https://github.com/moemaomao/rokuyomu) · this package: `scraper/`
+Monorepo: [mikoroku/rokuyomu](https://github.com/mikoroku/rokuyomu) · this package: `scraper/`
 
 ---
 
@@ -13,7 +13,7 @@ Monorepo: [moemaomao/rokuyomu](https://github.com/moemaomao/rokuyomu) · this pa
 | Task | Detail |
 |------|--------|
 | HTML / API parsing | Per-site adapters under `src/sources/impl/` |
-| JSON API | Latest, search, detail, chapter pages, novel chapter body |
+| JSON API | Latest, search, detail, chapter pages, novel chapter body, anime episodes and streams |
 | CF bypass | `fetchWithCf` → Byparr + per-domain cookie jar |
 | Deploy | Vercel serverless (or Render / Koyeb / Fly / bare Node) |
 
@@ -21,7 +21,7 @@ Download storage is managed by the frontend (`/download`), which saves files und
 `Rokuyomu/Download` when local-folder downloads are enabled. The scraper only provides source data;
 it does not store downloaded chapters.
 
-The frontend does **not** import scraper adapters at runtime for normal sources. It calls:
+The frontend normally calls these APIs through `/api/...` routes and directly parses only sources registered as Worker sources. It calls:
 
 ```http
 GET /:sourceId/latest
@@ -35,7 +35,7 @@ GET /health
 
 Source IDs listed in the frontend’s `WORKER_SOURCE_IDS` are parsed **on the Worker** instead and never hit this service for those routes.
 
-Adapter scale (approximate, changes often): **~100+ manga**, **~80+ novel** TypeScript modules under `impl/manga` and `impl/novel`.
+Adapter scale changes as sources are added or removed. Each source has a dedicated TypeScript module under `impl/anime`, `impl/manga`, or `impl/novel`.
 
 ---
 
@@ -50,8 +50,13 @@ Adapter scale (approximate, changes often): **~100+ manga**, **~80+ novel** Type
 | `GET` | `/:sourceId/chapter/*` | Page image URL list |
 | `GET` | `/:sourceId/novel-chapter/*` | Novel chapter content |
 | `GET` | `/:sourceId/manga-from-chapter` | Resolve title from a chapter URL/id |
+| `GET` | `/anime/sources` | Registered anime sources |
+| `GET` | `/anime/:sourceId/latest?page=&type=` | Latest anime |
+| `GET` | `/anime/:sourceId/search?q=&page=&type=` | Search anime |
+| `GET` | `/anime/:sourceId/series/*` | Anime detail and episode list |
+| `GET` | `/anime/:sourceId/episode/*` | Episode stream sources (not cached) |
 
-Exact query parameters depend on the adapter (page, lang, q, chapter, …). Responses are JSON shaped for the frontend’s `Manga` / `MangaDetails` / `Chapter` types (`src/sources/types.ts`, `types-novel.ts`).
+Exact query parameters depend on the adapter (page, lang, q, type, chapter, …). Manga/novel responses use the normalized source types; anime uses `types-anime.ts`.
 
 Example health:
 
@@ -84,11 +89,14 @@ scraper/
 │   └── sources/
 │       ├── index.ts          # getAllMangaSources / getAllNovelSources / getAllSources
 │       ├── BaseSource.ts     # shared fetchHtml → fetchWithCf
-│       ├── types.ts          # manga interfaces
+│       ├── BaseAnimeSource.ts
+│       ├── types-manga.ts    # manga interfaces
 │       ├── types-novel.ts    # novel interfaces
+│       ├── types-anime.ts    # anime interfaces
 │       └── impl/
-│           ├── manga/        # one file per source adapter
-│           └── novel/
+│           ├── anime/        # anime source adapters
+│           ├── manga/        # manga source adapters
+│           └── novel/        # novel source adapters
 ├── api/index.js              # esbuild CJS bundle for Vercel (generated)
 ├── vercel.json
 ├── render.yaml               # optional alternate host
@@ -158,35 +166,31 @@ $env:BYPARR_URL="http://localhost:8191"
 npx tsx src/index.ts
 ```
 
-Useful `package.json` scripts:
+Available `package.json` scripts:
 
-```json
-{
-  "scripts": {
-    "dev": "tsx src/index.ts",
-    "start": "tsx src/index.ts",
-    "build": "esbuild src/index.ts --bundle --platform=node --target=node20 --format=cjs --outfile=api/index.js",
-    "vercel-build": "esbuild src/index.ts --bundle --platform=node --target=node20 --format=cjs --outfile=api/index.js"
-  }
-}
-```
+| Command | Purpose |
+|---------|---------|
+| `npm run build` | Build `api/index.js` with esbuild |
+| `npm run vercel-build` | Build the Vercel serverless entry |
 
 ---
 
-## Anime API (v1 foundation)
+## Anime API
 
-Anime adapters use their own `IAnimeSource` contract and registry; they are
-intentionally separate from the manga/novel `/sources` list and are not routed
-through frontend Worker sources. The pilot adapter is a compile-ready stub:
-latest/search return empty lists, while details/streams return `501 Not
-implemented` until a real public source is selected.
+Anime adapters use the separate `IAnimeSource` contract and registry.
+The built-in sources are `anisail`, `hanime`, `kuramanime`, `nekopoi`,
+and `samehadaku`. The frontend supports browsing, searching, details,
+episode streams, and direct-MP4 offline downloads.
+
+The five anime sources are registered as Worker sources, so the frontend can
+execute them on Cloudflare instead of routing them through the Node scraper.
 
 ```sh
 curl http://localhost:3000/anime/sources
-curl "http://localhost:3000/anime/pilotanime/latest?page=1"
-curl "http://localhost:3000/anime/pilotanime/search?q=sample&page=1"
-curl http://localhost:3000/anime/pilotanime/series/example-id
-curl http://localhost:3000/anime/pilotanime/episode/example-episode
+curl "http://localhost:3000/anime/kuramanime/latest?page=1"
+curl "http://localhost:3000/anime/kuramanime/search?q=naruto&page=1"
+curl http://localhost:3000/anime/kuramanime/series/anime/example-id
+curl http://localhost:3000/anime/kuramanime/episode/anime/example-id/episode/1
 ```
 
 Episode stream responses are not cached because stream URLs may expire quickly.
@@ -196,7 +200,7 @@ Episode stream responses are not cached because stream URLs may expire quickly.
 1. Create `src/sources/impl/manga/YourSource.ts` or `impl/novel/…` implementing `IMangaSource` / novel interface. For anime, implement `IAnimeSource` in `impl/anime/` and extend `BaseAnimeSource`.
 2. Register it in the manga or novel registry used by `getAllMangaSources` / `getAllNovelSources`, or the anime registry used by `getAllAnimeSources`.
 3. Test the corresponding manga/novel routes, or anime routes under `/anime/:sourceId/`.
-4. For manga only, if the site blocks the scraper host but not Cloudflare’s edge, add the id to **`frontend/scripts/worker-sources.json`** and run `pnpm sync-worker-sources` in `frontend/`. Anime adapters must remain on the Node scraper.
+4. For manga or novel sources, if the site blocks the scraper host but not Cloudflare’s edge, add the id to **`frontend/scripts/worker-sources.json`** and run `pnpm sync-worker-sources` in `frontend/`. Built-in anime sources are also Worker-compatible; keep the scraper and Worker implementations equivalent when changing them.
 5. Prefer resilient selectors; handle missing optional fields (`lang`, `cover`, …).
 
 `BaseSource` already routes HTML through `fetchWithCf` — do not bypass it unless you have a special case.

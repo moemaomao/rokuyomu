@@ -7,7 +7,7 @@ Repo ini adalah monorepo:
 | Folder | Fungsi | Runtime |
 |--------|--------|---------|
 | `frontend/` | UI SvelteKit, API Worker, cache KV, dan halaman aplikasi | Node.js 20+, pnpm, Cloudflare Workers |
-| `scraper/` | API Express untuk sumber yang diproses di Node.js | Node.js 20+, npm |
+| `scraper/` | API Express untuk sumber anime, manga, dan novel yang diproses di Node.js | Node.js 20+, npm |
 
 Frontend menggunakan scraper jarak jauh untuk sebagian sumber dan memproses sumber lain langsung di Cloudflare Worker. Karena itu, jalankan scraper saat pengembangan lokal atau arahkan frontend ke deployment scraper yang aktif.
 
@@ -20,6 +20,8 @@ Fitur berikut tersedia di aplikasi saat ini. Sumber dan filter yang muncul dapat
 - **Jelajah dan pencarian:** lihat update terbaru dari satu atau beberapa sumber pilihan; cari judul dan filter berdasarkan sumber, bahasa, jenis konten, serta tipe judul yang didukung sumber.
 - **Deep Search:** pencarian judul lintas sumber melalui halaman `/deep-search`.
 - **Baca manga/komik dan novel:** halaman detail menampilkan informasi dan daftar chapter; komik dibaca di image reader dan novel di text reader.
+- **Jelajahi dan nonton anime:** gunakan pilihan jenis Anime di header, pilih sumber, cari atau buka daftar episode, lalu putar stream yang tersedia.
+- **Episode anime offline:** episode dengan stream MP4 langsung dapat disimpan ke penyimpanan browser lalu diputar dari tab Offline pada halaman anime.
 - **Pilihan reader dan tampilan:** tema, tata letak halaman utama, mode baca komik, serta preferensi reader dapat diatur di Settings.
 - **Bookmark, riwayat, dan notifikasi:** simpan judul, lacak progres baca, tandai chapter yang sudah dibaca, dan lihat notifikasi update untuk judul yang diikuti.
 - **Download dan baca offline:** manga/komik dapat diunduh sebagai folder lokal atau ZIP; chapter novel dapat diunduh sebagai PDF atau EPUB. Halaman Download mengelola daftar unduhan dan chapter offline.
@@ -58,7 +60,7 @@ Fitur berikut tersedia di aplikasi saat ini. Sumber dan filter yang muncul dapat
 ## 1. Clone repo
 
 ```bash
-git clone https://github.com/moemaomao/rokuyomu.git
+git clone https://github.com/mikoroku/rokuyomu.git
 cd rokuyomu
 ```
 
@@ -133,10 +135,15 @@ Jalankan dari `frontend/`:
 | Perintah | Fungsi |
 |----------|--------|
 | `pnpm dev` | Menjalankan server development |
+| `pnpm preview` | Membuat build, lalu menjalankan preview dengan Wrangler |
 | `pnpm check` | Menjalankan pemeriksaan TypeScript dan Svelte |
+| `pnpm check:watch` | Pemeriksaan TypeScript dan Svelte dalam mode watch |
 | `pnpm build` | Membuat build production |
+| `pnpm format` | Memformat file dengan Prettier |
+| `pnpm lint` | Memeriksa format dengan Prettier dan ESLint |
 | `pnpm sync-worker-sources` | Menyinkronkan adapter sumber untuk Worker |
 | `pnpm deploy` | Menyinkronkan adapter, build, lalu deploy dengan Wrangler |
+| `pnpm cf-typegen` | Memperbarui tipe konfigurasi Cloudflare Worker |
 
 ---
 
@@ -260,6 +267,7 @@ Jika menghubungkan repositori GitHub langsung ke Cloudflare Workers (**Workers &
 | Beranda kosong atau request sumber gagal | Cek `SCRAPER_BASE_URL`, pastikan host scraper aktif dan dapat dijangkau Worker, lalu cek `GET /health`. Beberapa sumber berjalan langsung di Worker dan tidak membutuhkan scraper. |
 | Sumber tertentu gagal karena challenge | Sumber tersebut mungkin memerlukan Byparr; cek `BYPARR_URL` dan keterjangkauan layanan Byparr dari scraper. |
 | Folder offline tidak tersedia | Gunakan Chrome/Edge, hubungkan folder, lalu berikan izin akses. ZIP/file browser tetap dapat digunakan sebagai mode download alternatif. |
+| Anime tidak dapat diputar atau diunduh | Cek daftar sumber `/api/anime/sources`, coba sumber lain, dan pastikan episode menyediakan stream HLS, MP4, atau embed. MP4 langsung diperlukan untuk fitur episode offline. |
 | Riwayat hanya menampilkan paling banyak 80 judul | Halaman History masih menggunakan Browser cache. Ganti ke Local disk untuk menaikkan batas internal menjadi sekitar 10.000 judul. |
 | KV gagal saat deploy | Pastikan binding bernama `MIKOROKU_CACHE` dan ID namespace di `wrangler.jsonc` milik akun Cloudflare-mu. |
 | Check gagal setelah perubahan dependency | Dari `frontend/`, jalankan `pnpm install`, lalu `pnpm check`. |

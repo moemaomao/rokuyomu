@@ -1,9 +1,8 @@
 # Rokuyomu — Frontend
 
-SvelteKit app deployed as a **Cloudflare Worker**. UI, KV cache, hybrid scrape routing, and offline client (Download / Bookmark / History).
+SvelteKit app deployed as a **Cloudflare Worker**. UI, KV cache, hybrid scrape routing, and offline client (anime episodes, Download, Bookmark, History).
 
-Monorepo: [moemaomao/rokuyomu](https://github.com/moemaomao/rokuyomu) · package: `frontend/`  
-**Live:** [rokuyomu.mikoroku.workers.dev](https://rokuyomu.mikoroku.workers.dev)
+Monorepo: [mikoroku/rokuyomu](https://github.com/mikoroku/rokuyomu) · package: `frontend/`
 
 ---
 
@@ -65,6 +64,7 @@ frontend/
 │       ├── series/[source]/[...id]/  # Title detail  → /series/weloma/m/00oDS
 │       ├── manga-reader/[source]/[...id]/  # Image reader
 │       ├── novel-reader/[source]/[...id]/
+│       ├── anime/series/[source]/[...id]/  # Anime detail + episode player
 │       ├── download/             # Download manager UI
 │       ├── bookmark/
 │       ├── history/              # History + storage mode toggle
@@ -98,8 +98,9 @@ frontend/
 |------------------|-------------|------|
 | `/` | `/` | Home browse |
 | `/series/[source]/[...id]` | `/series/weloma/m/00oDS` | Title detail + chapters |
-| `/manga-reader/[source]/[...id]` | `/manga-reader/weloma/...` | Manga reader |
+| `/manga-reader/[source]/[...id]` | `/manga-reader/hitomi/...` | Manga reader |
 | `/novel-reader/[source]/[...id]` | `/novel-reader/...` | Novel reader |
+| `/anime/series/[source]/[...id]` | `/anime/series/hanime/...` | Anime detail, episode player, and offline episodes |
 | `/download` | `/download` | Download manager |
 | `/bookmark` · `/history` · `/notification` | | User lists |
 | `/settings` | `/settings` | Preferences & privacy |
@@ -159,9 +160,14 @@ Point `SCRAPER_BASE_URL` at the scraper (env / `wrangler.jsonc`).
 |---------|---------|
 | `pnpm dev` | Dev server |
 | `pnpm build` | Production build |
+| `pnpm preview` | Build, then run locally with Wrangler |
 | `pnpm check` | Type / svelte-check |
+| `pnpm check:watch` | Svelte check in watch mode |
+| `pnpm format` | Format files with Prettier |
+| `pnpm lint` | Prettier check and ESLint |
 | `pnpm deploy` | Sync worker sources → build → Wrangler |
 | `pnpm sync-worker-sources` | Regenerate Worker adapters |
+| `pnpm cf-typegen` | Regenerate Cloudflare Worker types |
 
 ---
 
@@ -185,9 +191,9 @@ To add a manga, novel, or anime adapter to the Cloudflare Worker:
 
 The script copies the listed adapters, rewrites manga/novel imports for the Worker, syncs shared
 `family/` files, and regenerates `workerSources/index.ts`. Anime adapters are copied to
-`src/lib/server/workerSources/impl/anime/`. The four existing built-in anime adapters
-(`anisail`, `hanime`, `nekopoi`, and `samehadaku`) retain their Worker-specific implementations
-and are not overwritten by the sync. The Worker-specific MangaDex adapter is preserved the same
+`src/lib/server/workerSources/impl/anime/`. The built-in anime adapters
+(`anisail`, `hanime`, `kuramanime`, `nekopoi`, and `samehadaku`) retain their
+Worker-specific implementations and are not overwritten by the sync. The Worker-specific MangaDex adapter is preserved the same
 way because the scraper version depends on Byparr and a cookie jar. The anime source picker also
 adds Worker-registered sources missing from the scraper's source list, so a newly synced Worker
 adapter can appear before the scraper service's catalogue is updated.

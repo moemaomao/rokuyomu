@@ -1,10 +1,10 @@
 # Rokuyomu (Mikoroku v2)
 
-Multi-source **manga, comics & light novel** reader built with **SvelteKit** on **Cloudflare Workers**, with a **Node scraper microservice** and optional **Byparr** Cloudflare bypass.
+Multi-source **anime, manga, comics & light novel** reader built with **SvelteKit** on **Cloudflare Workers**, with a **Node scraper microservice** and optional **Byparr** Cloudflare bypass.
 
-Browse latest updates and search across many sources (manga, manhwa, manhua, doujin, adult titles, light novels, and more) in one UI.
+Browse latest releases and search across many sources (anime, manga, manhwa, manhua, doujin, adult titles, light novels, and more) in one UI.
 
-**Live:** [rokuyomu.mikoroku.workers.dev](https://rokuyomu.rokuyomu.workers.dev) · **Repo:** [moemaomao/rokuyomu](https://github.com/moemaomao/rokuyomu)
+**Repo:** [mikoroku/rokuyomu](https://github.com/mikoroku/rokuyomu)
 
 ---
 
@@ -13,10 +13,11 @@ Browse latest updates and search across many sources (manga, manhwa, manhua, dou
 ### Browse & read
 
 - Browse recent updates from one source or combine preferred sources on the home page.
-- Search and filter by content kind (comic or novel), source, language, and supported title types.
+- Search and filter by content kind (anime, comic, or novel), source, language, and supported title types.
 - **Deep Search** searches titles across sources.
-- View title details including covers, descriptions, genres, and chapter lists.
+- View title details including covers, descriptions, genres, and chapter or episode lists.
 - Read comic chapters in the image reader and text chapters in the novel reader.
+- Watch supported anime streams and save direct MP4 episodes in browser storage for offline playback where the source provides them.
 - Choose light, dark, system, or Vocaloid themes; customize homepage layout and reader preferences.
 - Source availability and supported filters depend on each external source.
 
@@ -37,6 +38,7 @@ Rokuyomu/
 ├── Download/
 │   ├── Manga/<Title>/…
 │   └── Novel/<Title>/…
+├── Offline anime episodes (IndexedDB)
 ├── Bookmark/
 │   ├── bookmarks.json
 │   └── covers/
@@ -75,9 +77,10 @@ Browser
        ├─ Client: IndexedDB + File System Access
        │    ├─ Download chapters / covers
        │    ├─ Bookmark JSON + covers
-       │    └─ History JSON + covers (disk mode)
+       │    ├─ History JSON + covers (disk mode)
+       │    └─ Offline anime MP4 episodes
        └─ scraperClient (hybrid)
-            ├─ source ∈ WORKER_SOURCE_IDS  → Cheerio on Worker
+            ├─ manga/novel/anime source registered as Worker source → Cheerio on Worker
             └─ other sources               → HTTP JSON → Node scraper
                  └─ fetchWithCf → Byparr (optional)
 ```
@@ -85,7 +88,7 @@ Browser
 | Layer | Role | Deploy |
 |-------|------|--------|
 | **frontend/** | UI, KV, hybrid Worker sources, cron, offline client | Cloudflare Workers |
-| **scraper/** | Express + Cheerio, adapters (manga + novel), Byparr client | Vercel / Render / Fly / Node |
+| **scraper/** | Express + Cheerio, adapters (anime + manga + novel), Byparr client | Vercel / Render / Fly / Node |
 | **Byparr** (optional) | CF challenge solver | Docker `:8191` |
 
 ---
@@ -111,7 +114,7 @@ rokuyomu/
     └── src/
         ├── index.ts
         ├── lib/              # byparr, cfCookieJar, fetchWithCf
-        └── sources/          # registry + impl/manga + impl/novel
+        └── sources/          # registry + impl/anime + impl/manga + impl/novel
 ```
 
 ---
