@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { PageData } from './$types';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import {
 		ArrowDownWideNarrow,
 		Bookmark,
@@ -270,6 +270,14 @@
 			offlineObjectUrl = '';
 		}
 
+		if (window.matchMedia('(max-width: 767px)').matches) {
+			await tick();
+			document.getElementById('anime-player')?.scrollIntoView({
+				behavior: 'smooth',
+				block: 'start'
+			});
+		}
+
 		try {
 			const offlineEpisode = await getOfflineAnimeEpisode(data.source, episode.id);
 			if (offlineEpisode) {
@@ -309,6 +317,27 @@
 			streamsError = error instanceof Error ? error.message : 'Unable to load episode streams.';
 		} finally {
 			if (request === streamRequest) streamsLoading = false;
+		}
+	}
+
+	async function closePlayer() {
+		selectedEpisode = null;
+		activeStream = null;
+		activeDownload = null;
+		streams = [];
+		streamsLoading = false;
+		streamsError = '';
+		streamDropdownOpen = false;
+		downloadDropdownOpen = false;
+		streamRequest++;
+		if (offlineObjectUrl) {
+			URL.revokeObjectURL(offlineObjectUrl);
+			offlineObjectUrl = '';
+		}
+
+		if (window.matchMedia('(max-width: 767px)').matches) {
+			await tick();
+			window.scrollTo({ top: 0, behavior: 'smooth' });
 		}
 	}
 
@@ -441,7 +470,7 @@
 	{/if}
 
 	<div class="relative z-10 p-[18px_14px_14px] md:p-[28px_24px_20px] lg:p-[32px_28px_24px]">
-		<div class="anime-hero-grid">
+		<div class="anime-hero-grid" class:anime-player-active={selectedEpisode !== null}>
 			<aside class="anime-left-column">
 				<div
 					class="anime-cover-column aspect-[2/3] overflow-hidden rounded-xl bg-zinc-900 shadow-2xl ring-1 ring-white/15"
@@ -749,6 +778,7 @@
 
 				{#if selectedEpisode}
 					<section
+						id="anime-player"
 						class="anime-player -mx-[14px] rounded-none p-0 md:mx-0 md:rounded-xl md:p-4"
 					>
 						<div
@@ -757,16 +787,7 @@
 							<h2 class="detail-title min-w-0 flex-1 font-semibold">{selectedEpisodeHeading}</h2>
 							<button
 								type="button"
-								onclick={() => {
-									selectedEpisode = null;
-									activeStream = null;
-									streams = [];
-									streamRequest++;
-									if (offlineObjectUrl) {
-										URL.revokeObjectURL(offlineObjectUrl);
-										offlineObjectUrl = '';
-									}
-								}}
+								onclick={closePlayer}
 								class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-red-500 bg-red-500 text-white transition hover:bg-red-600"
 								aria-label="Close player"
 								title="Close player"
@@ -1135,6 +1156,18 @@
 		display: none;
 	}
 	@media (max-width: 767px) {
+		.anime-hero-grid.anime-player-active {
+			grid-template-areas:
+				'player'
+				'panel';
+		}
+		.anime-player-active .anime-cover-column,
+		.anime-player-active .anime-heading,
+		.anime-player-active .anime-actions,
+		.anime-player-active .anime-meta-column,
+		.anime-player-active .anime-genres {
+			display: none;
+		}
 		.anime-synopsis-header {
 			margin-bottom: 0;
 		}
