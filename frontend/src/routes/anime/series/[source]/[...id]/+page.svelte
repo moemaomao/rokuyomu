@@ -295,13 +295,11 @@
 			offlineObjectUrl = '';
 		}
 
-		if (window.matchMedia('(max-width: 767px)').matches) {
-			await tick();
-			document.getElementById('anime-player')?.scrollIntoView({
-				behavior: 'smooth',
-				block: 'start'
-			});
-		}
+		await tick();
+		document.getElementById('anime-player')?.scrollIntoView({
+			behavior: 'smooth',
+			block: 'start'
+		});
 
 		try {
 			const offlineEpisode = await getOfflineAnimeEpisode(data.source, episode.id);
@@ -830,7 +828,7 @@
 							<p class="py-8 text-center text-sm text-red-400">{streamsError}</p>
 						{:else if activeStream || downloadStreams.length}
 							<div
-								class="stream-toolbar mx-3 mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 md:mx-0"
+								class="stream-toolbar mx-3 mb-3 grid grid-cols-2 gap-3 md:mx-0"
 							>
 								{#if activeStream}
 									<div class="stream-dropdown" bind:this={streamDropdownElement}>
