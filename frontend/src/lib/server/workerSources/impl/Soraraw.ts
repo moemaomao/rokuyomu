@@ -1,13 +1,12 @@
 /**
  * Soraraw (soraraw.com) — Japanese manga raw
  *
- * - Homepage latest: __NEXT_DATA__ → data.results (slice to 24)
- * - Pagination: /page/{n}
- * - Detail: /manga/{slug} → chapters (clean titles, lock badge support)
- * - Chapter pages: api.mangarawgo.site/{mangaId}/{chapterId}.json (XOR /fuCkYou!!!)
+ * - Homepage latest: __NEXT_DATA__ → data.results
+ * - Pagination: /newest/page/{n}
+ * - Detail: /manga/{slug}
+ * - Chapter pages: {apiImage}/{mangaId}/{chapterId}.json  (XOR /fuCkYou!!!)
  * - Image path: AES-256-CTR decrypt of item.b with chapter.uuid as key
- *   → `${chapter._b}/${decryptedPath}` (e.g. lh4.rawcontent.top/c928143/001_….jpg)
- * - Search: client index mangas_1.json … mangas_18.json
+ * - Search: client index mangas_1.json … mangas_N.json (N dari config.json)
  *
  * Uses fetchWithCf via BaseSource.fetchHtml.
  */
@@ -20,11 +19,16 @@ import { tagSoraScrambleUrl } from '../../../utils/canva2Descramble';
 
 const PER_PAGE = 24;
 const THUMB_BASE = 'https://i.mangaraw.lat';
-const IMAGE_CDN = 'https://lh2.rawcontent.top';
-const API_IMAGE = 'https://api.mangarawgo.site';
+const DEFAULT_IMAGE_CDN = 'https://lh2.rawcontent.top';
+const DEFAULT_API_IMAGE = 'https://api.mangarawgo.site';
 const XOR_KEY = '/fuCkYou!!!';
 const AES_SALT = '202508055d0db38bae2e86cc41649f90';
-const SEARCH_INDEX_MAX = 18;
+const DEFAULT_SEARCH_INDEX_MAX = 25;
+
+type SiteConfig = {
+	apiImage?: string;
+	catalogPages?: number;
+};
 
 type RawListItem = {
 	id: number;
@@ -118,6 +122,10 @@ export class SorarawSource extends BaseSource {
 
 	private readonly DEFAULT_LANG = 'ja';
 
+	private siteConfig: SiteConfig | null = null;
+	private apiImage = DEFAULT_API_IMAGE;
+	private searchIndexMax = DEFAULT_SEARCH_INDEX_MAX;
+
 	private absThumb(img?: string | null, thumbnail?: string | null): string {
 		if (thumbnail && /^https?:\/\//i.test(thumbnail)) return thumbnail;
 		if (img && /^https?:\/\//i.test(img)) return img;
@@ -128,8 +136,7 @@ export class SorarawSource extends BaseSource {
 
 	private statusFromType(t?: string | null): string {
 		const u = String(t || '').toLowerCase();
-		if (u === 'complete' || u === 'completed' || u === '完結')
-			return 'Completed';
+		if (u === 'complete' || u === 'completed' || u === '完結') return 'Completed';
 		if (u === 'hiatus') return 'Hiatus';
 		return 'Ongoing';
 	}
@@ -248,9 +255,7 @@ export class SorarawSource extends BaseSource {
 		const iv = xored.subarray(0, 16);
 		const ct = xored.subarray(16);
 		const decipher = createDecipheriv('aes-256-ctr', key, iv);
-		return Buffer.concat([decipher.update(ct), decipher.final()]).toString(
-			'utf8'
-		);
+		return Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
 	}
 
 	private async fetchJsonUrl<T>(url: string): Promise<T> {
@@ -264,6 +269,22 @@ export class SorarawSource extends BaseSource {
 		return JSON.parse(html) as T;
 	}
 
+	/** Ambil config.json (apiImage + catalogPages) */
+	private async ensureSiteConfig(): Promise<void> {
+		if (this.siteConfig) return;
+		try {
+			const cfg = await this.fetchJsonUrl<SiteConfig>(`${this.baseUrl}/config.json`);
+			this.siteConfig = cfg || {};
+			if (cfg?.apiImage) this.apiImage = cfg.apiImage.replace(/\/+$/, '');
+			if (typeof cfg?.catalogPages === 'number' && cfg.catalogPages > 0) {
+				this.searchIndexMax = Math.min(cfg.catalogPages, 40);
+			}
+		} catch {
+			// fallback ke nilai default
+			this.siteConfig = {};
+		}
+	}
+
 	private latestMergedCache: RawListItem[] | null = null;
 
 	private itemUpdatedTs(it: RawListItem): number {
@@ -275,8 +296,11 @@ export class SorarawSource extends BaseSource {
 	private async buildLatestMerged(): Promise<RawListItem[]> {
 		if (this.latestMergedCache) return this.latestMergedCache;
 
+		await this.ensureSiteConfig();
+
 		const bySlug = new Map<string, RawListItem>();
 
+		// 1. Coba ambil dari /newest (lebih fresh)
 		for (let sitePage = 1; sitePage <= 5; sitePage++) {
 			const path = sitePage <= 1 ? '/newest' : `/newest/page/${sitePage}`;
 			try {
@@ -328,8 +352,11 @@ export class SorarawSource extends BaseSource {
 
 	private async loadSearchIndex(): Promise<RawListItem[]> {
 		if (this.searchIndexCache) return this.searchIndexCache;
+
+		await this.ensureSiteConfig();
+
 		const all: RawListItem[] = [];
-		for (let i = 1; i <= SEARCH_INDEX_MAX; i++) {
+		for (let i = 1; i <= this.searchIndexMax; i++) {
 			try {
 				const data = await this.fetchJsonUrl<{ list?: RawListItem[] }>(
 					`${this.baseUrl}/mangas_${i}.json`
@@ -437,8 +464,7 @@ export class SorarawSource extends BaseSource {
 				id,
 				title: this.cleanChapterTitle(ch, num),
 				number: num,
-				date:
-					(ch.published_at || ch.updated_at || '').slice(0, 10) || undefined,
+				date: (ch.published_at || ch.updated_at || '').slice(0, 10) || undefined,
 				lang: this.DEFAULT_LANG,
 				isLocked: locked || undefined
 			});
@@ -457,17 +483,12 @@ export class SorarawSource extends BaseSource {
 			genres,
 			chapters,
 			...(altTitles.length ? ({ altTitles } as object) : {}),
-			...(m.published_at
-				? { release: String(m.published_at).slice(0, 10) }
-				: {}),
+			...(m.published_at ? { release: String(m.published_at).slice(0, 10) } : {}),
 			...(authors[1] ? ({ artists: [authors[1]] } as object) : {})
 		} as MangaDetails;
 	}
 
-	private parseChapterParts(chapterId: string): {
-		slug: string;
-		chKey: string;
-	} {
+	private parseChapterParts(chapterId: string): { slug: string; chKey: string } {
 		const id = chapterId.replace(/^\/+/, '');
 		const m = id.match(/^(?:manga\/)?([^/]+)\/ch-(.+)$/i);
 		if (m) return { slug: m[1], chKey: m[2] };
@@ -481,6 +502,8 @@ export class SorarawSource extends BaseSource {
 		if (!slug || !chKey) {
 			throw new Error(`Soraraw: invalid chapter id ${chapterId}`);
 		}
+
+		await this.ensureSiteConfig();
 
 		const path = `/manga/${slug}/ch-${chKey}`;
 		const html = await this.fetchHtml(path);
@@ -500,10 +523,8 @@ export class SorarawSource extends BaseSource {
 			throw new Error(`Soraraw: missing/invalid chapter uuid for ${path}`);
 		}
 
-		const t = ch.updated_at
-			? Date.parse(ch.updated_at) || Date.now()
-			: Date.now();
-		const apiUrl = `${API_IMAGE}/${mangaId}/${chapterNumericId}.json?t=${t}`;
+		const t = ch.updated_at ? Date.parse(ch.updated_at) || Date.now() : Date.now();
+		const apiUrl = `${this.apiImage}/${mangaId}/${chapterNumericId}.json?t=${t}`;
 
 		let payload: { d?: string };
 		try {
@@ -519,13 +540,7 @@ export class SorarawSource extends BaseSource {
 		}
 
 		const decrypted = this.xorDecryptBase64(payload.d, XOR_KEY);
-		let images: {
-			id?: number;
-			order?: number;
-			b?: string;
-			d?: string;
-			t?: string;
-		}[];
+		let images: { id?: number; order?: number; b?: string; d?: string; t?: string }[];
 		try {
 			images = JSON.parse(decrypted);
 		} catch {
@@ -536,7 +551,7 @@ export class SorarawSource extends BaseSource {
 			return [];
 		}
 
-		const cdn = (ch._b || IMAGE_CDN).replace(/\/+$/, '');
+		const cdn = (ch._b || DEFAULT_IMAGE_CDN).replace(/\/+$/, '');
 		const sorted = images
 			.slice()
 			.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
@@ -557,6 +572,7 @@ export class SorarawSource extends BaseSource {
 				}
 			}
 		}
+
 		const mode = ch.mode;
 		if (mode === 'canva' || mode === 'canva2') {
 			const token = String(ch.token || '').trim();
