@@ -3,7 +3,7 @@
 </script>
 
 <footer
-	class="border-t py-6 text-center text-sm
+	class="border-t bg-[var(--page-bg)] py-6 text-center text-sm
 		{isDarkMode ? 'border-zinc-800/50 text-zinc-400' : 'border-zinc-200 text-zinc-600'}"
 >
 	<div class="mx-auto max-w-2xl space-y-2 px-4">

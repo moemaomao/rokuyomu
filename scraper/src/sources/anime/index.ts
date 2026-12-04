@@ -4,8 +4,10 @@ import { AnisailSource } from '../impl/anime/Anisail';
 import { NekoPoiSource } from '../impl/anime/NekoPoi';
 import { HanimeSource } from '../impl/anime/Hanime';
 import { KuramanimeSource } from '../impl/anime/Kuramanime';
+import { HentaiTvSource } from '../impl/anime/HentaiTv';
 
 const animeSources: Record<string, IAnimeSource> = {
+	hentaitv: new HentaiTvSource(),
 	kuramanime: new KuramanimeSource(),
 	hanime: new HanimeSource(),
 	nekopoi: new NekoPoiSource(),
