@@ -23,7 +23,7 @@ import * as cheerio from 'cheerio';
 export class RyukomikSource extends BaseSource {
 	id = 'ryukomik';
 	name = 'Ryukomik';
-	baseUrl = 'https://ryukomik.my.id';
+	baseUrl = 'https://ryukomik.com';
 
 	private readonly PER_PAGE = 24;
 	private readonly DEFAULT_LANG = 'id';
