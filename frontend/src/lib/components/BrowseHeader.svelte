@@ -366,7 +366,7 @@
 			return;
 		}
 
-		setMultiMode();
+		setMultiMode(id);
 		const params = new URLSearchParams();
 		if (id !== 'comic') params.set('kind', id);
 		if (onBrowseNavigate) {
@@ -443,7 +443,7 @@
 		closeDropdown();
 		selectedLang = 'all';
 		selectedType = 'all';
-		setMultiMode();
+		setMultiMode(selectedKind);
 		const params = new URLSearchParams();
 		if (selectedKind !== 'comic') params.set('kind', selectedKind);
 		if (onBrowseNavigate) {

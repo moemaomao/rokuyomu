@@ -52,6 +52,7 @@ export const WORKER_SOURCE_IDS = new Set([
 	'lovelyblossoms',
 	'lumos',
 	'luvyaa',
+	'mangadex',
 	'manhuarmtl',
 	'manhwadesu',
 	'manhwaindo',
@@ -88,6 +89,7 @@ export const WORKER_SOURCE_IDS = new Set([
 export const WORKER_ANIME_SOURCE_IDS = new Set([
 	'anisail',
 	'hanime',
+	'kuramanime',
 	'nekopoi',
 	'samehadaku'
 ]);
@@ -130,6 +132,7 @@ const loaders: Record<string, () => Promise<IMangaSource>> = {
 	lovelyblossoms: async () => new (await import('./impl/LovelyBlossoms')).LovelyBlossomsSource(),
 	lumos: async () => new (await import('./impl/Lumos')).LumosSource(),
 	luvyaa: async () => new (await import('./impl/Luvyaa')).LuvyaaSource(),
+	mangadex: async () => new (await import('./impl/MangaDex')).MangaDexSource(),
 	manhuarmtl: async () => new (await import('./impl/Manhuarmtl')).ManhuarmtlSource(),
 	manhwadesu: async () => new (await import('./impl/ManhwaDesu')).ManhwaDesuSource(),
 	manhwaindo: async () => new (await import('./impl/ManhwaIndo')).ManhwaIndoSource(),
@@ -166,11 +169,11 @@ const loaders: Record<string, () => Promise<IMangaSource>> = {
 const animeInstanceCache = new Map<string, IAnimeSource>();
 
 const animeLoaders: Record<string, () => Promise<IAnimeSource>> = {
-	hanime: async () => new (await import('./impl/anime/Hanime')).HanimeSource(),
 	anisail: async () => new (await import('./impl/anime/Anisail')).AnisailSource(),
+	hanime: async () => new (await import('./impl/anime/Hanime')).HanimeSource(),
+	kuramanime: async () => new (await import('./impl/anime/Kuramanime')).KuramanimeSource(),
 	nekopoi: async () => new (await import('./impl/anime/NekoPoi')).NekoPoiSource(),
-	samehadaku: async () =>
-		new (await import('./impl/anime/Samehadaku')).SamehadakuSource()
+	samehadaku: async () => new (await import('./impl/anime/Samehadaku')).SamehadakuSource(),
 };
 
 export function isWorkerSource(sourceId: string): boolean {

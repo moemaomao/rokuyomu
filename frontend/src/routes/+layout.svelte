@@ -8,7 +8,13 @@
 	import { goto, beforeNavigate, afterNavigate } from '$app/navigation';
 	import NProgress from 'nprogress';
 	import 'nprogress/nprogress.css';
-	import { isMultiMode } from '$lib/stores/impl';
+	import {
+		getImpl,
+		getLastKind,
+		getLastSourceForKind,
+		isMultiMode,
+		type ContentKind
+	} from '$lib/stores/impl';
 	import { untrack } from 'svelte';
 	import { collection, query, where, getDocs, limit } from 'firebase/firestore';
 	import { db } from '$lib/firebase';
@@ -78,7 +84,6 @@
 		getUnreadCount,
 		checkForNewChapters
 	} from '$lib/stores/notification.svelte';
-	import { getImpl } from '$lib/stores/impl';
 
 	// ── Progress bar ─────────────────────────────────────────────────────────
 	NProgress.configure({
@@ -268,7 +273,10 @@
 		closeOverlays();
 
 		const requestedKind = ($page.url.searchParams.get('kind') || '').toLowerCase();
-		let kind = requestedKind === 'anime' || requestedKind === 'novel' ? requestedKind : '';
+		let kind: ContentKind | '' =
+			requestedKind === 'anime' || requestedKind === 'novel' || requestedKind === 'comic'
+				? requestedKind
+				: getLastKind() || '';
 		const animeMatch = $page.url.pathname.match(/^\/anime\/series\/([^/]+)/);
 		let source = $page.url.searchParams.get('source');
 		if (animeMatch) {
@@ -288,7 +296,7 @@
 		}
 
 		if (!source && browser) {
-			source = getImpl();
+			source = getLastSourceForKind(kind || 'comic') || getImpl();
 		}
 
 		const params = new URLSearchParams();
@@ -369,18 +377,30 @@
 			const path = window.location.pathname;
 			if (path === '/' || path === '') {
 				const url = new URL(window.location.href);
-				if (!url.searchParams.get('source') && !url.searchParams.get('q')?.trim()) {
-					if (!isMultiMode()) {
-						const last = getImpl();
-						if (last) {
-							const p = new URLSearchParams(url.searchParams);
-							p.set('source', last);
-							goto(`/?${p.toString()}`, {
-								replaceState: true,
-								invalidateAll: true,
-								noScroll: true
-							});
-						}
+				const source = url.searchParams.get('source');
+				const kind = url.searchParams.get('kind');
+				const lastAnime = getLastSourceForKind('anime');
+				if (!kind && source && lastAnime?.toLowerCase() === source.toLowerCase()) {
+					const params = new URLSearchParams(url.searchParams);
+					params.set('kind', 'anime');
+					goto(`/?${params.toString()}`, {
+						replaceState: true,
+						invalidateAll: true,
+						noScroll: true
+					});
+				} else if (!source && !url.searchParams.get('q')?.trim() && !isMultiMode()) {
+					const lastKind = getLastKind();
+					const last =
+						(lastKind && getLastSourceForKind(lastKind)) || getImpl();
+					if (last) {
+						const params = new URLSearchParams(url.searchParams);
+						params.set('source', last);
+						if (lastKind && lastKind !== 'comic') params.set('kind', lastKind);
+						goto(`/?${params.toString()}`, {
+							replaceState: true,
+							invalidateAll: true,
+							noScroll: true
+						});
 					}
 				}
 			}

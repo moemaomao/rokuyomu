@@ -3,8 +3,10 @@ import { SamehadakuSource } from '../impl/anime/Samehadaku';
 import { AnisailSource } from '../impl/anime/Anisail';
 import { NekoPoiSource } from '../impl/anime/NekoPoi';
 import { HanimeSource } from '../impl/anime/Hanime';
+import { KuramanimeSource } from '../impl/anime/Kuramanime';
 
 const animeSources: Record<string, IAnimeSource> = {
+	kuramanime: new KuramanimeSource(),
 	hanime: new HanimeSource(),
 	nekopoi: new NekoPoiSource(),
 	anisail: new AnisailSource(),

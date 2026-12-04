@@ -1,3 +1,9 @@
+import {
+	clearCfSession,
+	getCfSession,
+	storeCfResponseCookies
+} from './cfCookieJar';
+
 type CloudflareFetchInit = RequestInit & {
 	cf?: Record<string, unknown>;
 };
@@ -6,14 +12,26 @@ export async function fetchWithCf(
 	url: string,
 	init?: CloudflareFetchInit
 ): Promise<string> {
+	const headers = new Headers(init?.headers);
+	const session = getCfSession(url);
+	if (session) {
+		if (!headers.has('cookie')) headers.set('Cookie', session.cookieHeader);
+		if (!headers.has('user-agent') && session.userAgent) {
+			headers.set('User-Agent', session.userAgent);
+		}
+	}
+
 	const res = await fetch(url, {
 		...init,
+		headers,
 		cf: { cacheTtl: 0, cacheEverything: false, ...(init?.cf ?? {}) }
 	} as RequestInit & { cf?: Record<string, unknown> });
+	storeCfResponseCookies(url, res.headers, headers.get('user-agent') || '');
 
 	const text = await res.text();
 
 	if (isCloudflareChallenge(res, text)) {
+		clearCfSession(url);
 		throw new Error(
 			`Cloudflare challenge detected on ${url} (status ${res.status})`
 		);

@@ -32,6 +32,7 @@
 	} from 'lucide-svelte';
 	import { toggleBookmark, isBookmarked } from '$lib/stores/bookmark.svelte';
 	import { toggleNotification, isNotified } from '$lib/stores/notification.svelte';
+	import { saveReading } from '$lib/stores/history';
 	import coverNotFound from '$lib/assets/cover not found.jpg';
 	import type { AnimeEpisode, AnimeStreamSource } from '$lib/server/sources/types-anime';
 	import {
@@ -102,16 +103,27 @@
 	const latestEpisode = $derived(
 		[...data.anime.episodes].sort((left, right) => right.number - left.number)[0] || null
 	);
-	const selectedEpisodeHeading = $derived(
-		selectedEpisode && data.source.toLowerCase() === 'samehadaku'
-			? `${data.anime.title} - Episode ${selectedEpisode.number}`
-			: selectedEpisode?.title
-	);
+	const selectedEpisodeHeading = $derived.by(() => {
+		if (!selectedEpisode) return null;
+
+		const episodeTitle = selectedEpisode.title?.trim() || '';
+		const hasGenericEpisodeTitle =
+			/^(?:ep(?:isode)?\.?\s*#?\s*)?\d+(?:\.\d+)?$/i.test(episodeTitle);
+		if (data.source.toLowerCase() === 'samehadaku' || hasGenericEpisodeTitle || !episodeTitle) {
+			return `${data.anime.title} - Episode ${selectedEpisode.number}`;
+		}
+		return episodeTitle;
+	});
 
 	onMount(() => {
 		bookmarked = isBookmarked(data.anime.id, data.source);
 		notified = isNotified(data.anime.id, data.source);
 		void refreshOfflineEpisodes();
+		const episodeToResume = new URLSearchParams(window.location.search).get('episode');
+		if (episodeToResume) {
+			const episode = data.anime.episodes.find((item) => item.id === episodeToResume);
+			if (episode) void selectEpisode(episode);
+		}
 
 		const updateActions = () => {
 			bookmarked = isBookmarked(data.anime.id, data.source);
@@ -257,6 +269,19 @@
 
 	async function selectEpisode(episode: AnimeEpisode) {
 		selectedEpisode = episode;
+		void saveReading({
+			mangaId: data.anime.id,
+			mangaSlug: data.anime.id,
+			mangaTitle: data.anime.title,
+			cover: data.anime.cover || '',
+			chapterId: episode.id,
+			chapterTitle: episode.title || `Episode ${episode.number}`,
+			chapterNumber: episode.number,
+			sourceId: data.source,
+			contentType: 'anime'
+		}).catch((error) => {
+			console.error('[anime history]', data.source, episode.id, error);
+		});
 		streams = [];
 		activeStream = null;
 		activeDownload = null;

@@ -184,6 +184,7 @@ function lightEntry(entry: ReadingEntry): ReadingEntry {
 		chapterNumber: entry.chapterNumber,
 		sourceId: entry.sourceId,
 		timestamp: entry.timestamp,
+		...(entry.contentType === 'anime' ? { contentType: entry.contentType } : {}),
 		...(scrollProgress !== undefined ? { scrollProgress } : {})
 	};
 }
@@ -328,25 +329,27 @@ export async function saveReading(entry: Omit<ReadingEntry, 'timestamp'>) {
 		}
 	}
 
-	try {
-		await grantReadingXp({
-			mangaId: full.mangaId,
-			sourceId: full.sourceId,
-			chapterNumber: full.chapterNumber
-		});
-	} catch (e) {
-		console.error('Failed to grant reading XP', e);
-	}
+	if (full.contentType !== 'anime') {
+		try {
+			await grantReadingXp({
+				mangaId: full.mangaId,
+				sourceId: full.sourceId,
+				chapterNumber: full.chapterNumber
+			});
+		} catch (e) {
+			console.error('Failed to grant reading XP', e);
+		}
 
-	try {
-		await recordPermanentReading({
-			mangaId: full.mangaId,
-			sourceId: full.sourceId,
-			chapterNumber: full.chapterNumber,
-			mangaTitle: full.mangaTitle
-		});
-	} catch (e) {
-		console.error('Failed to record permanent stats', e);
+		try {
+			await recordPermanentReading({
+				mangaId: full.mangaId,
+				sourceId: full.sourceId,
+				chapterNumber: full.chapterNumber,
+				mangaTitle: full.mangaTitle
+			});
+		} catch (e) {
+			console.error('Failed to record permanent stats', e);
+		}
 	}
 }
 

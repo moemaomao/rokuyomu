@@ -3,11 +3,11 @@
  * Sync worker sources from scraper → frontend
  *
  * - Baca daftar ID dari scripts/worker-sources.json
- * - Scan scraper/src/sources/impl/manga/*.ts + impl/novel/*.ts
+ * - Scan scraper/src/sources/impl/{manga,novel,anime}/*.ts
  * - Match berdasarkan `id = '...'` di dalam file
  * - Copy folder family/ (MadaraSource, ThemesiaSource, …) ke workerSources/family/
  * - Copy + rewrite import path ke frontend/src/lib/server/workerSources/impl/
- * - Generate ulang index.ts (WORKER_SOURCE_IDS + loaders)
+ * - Generate ulang index.ts (source IDs + loaders)
  *
  * Usage:
  *   node scripts/sync-worker-sources.mjs
@@ -27,12 +27,21 @@ const ROOT = path.resolve(__dirname, '../..'); // rokuyomu/
 const FRONTEND = path.resolve(__dirname, '..'); // frontend/
 const SCRAPER_MANGA = path.join(ROOT, 'scraper/src/sources/impl/manga');
 const SCRAPER_NOVEL = path.join(ROOT, 'scraper/src/sources/impl/novel');
+const SCRAPER_ANIME = path.join(ROOT, 'scraper/src/sources/impl/anime');
 const SCRAPER_FAMILY = path.join(ROOT, 'scraper/src/sources/family');
 const WORKER_ROOT = path.join(FRONTEND, 'src/lib/server/workerSources');
 const WORKER_IMPL = path.join(WORKER_ROOT, 'impl');
+const WORKER_ANIME_IMPL = path.join(WORKER_IMPL, 'anime');
 const WORKER_FAMILY = path.join(WORKER_ROOT, 'family');
 const WORKER_INDEX = path.join(WORKER_ROOT, 'index.ts');
 const IDS_FILE = path.join(__dirname, 'worker-sources.json');
+const BUILTIN_MANGA_SOURCES = [{ id: 'mangadex', filename: 'MangaDex.ts' }];
+const BUILTIN_ANIME_SOURCES = [
+	{ id: 'anisail', filename: 'Anisail.ts', className: 'AnisailSource' },
+	{ id: 'hanime', filename: 'Hanime.ts', className: 'HanimeSource' },
+	{ id: 'nekopoi', filename: 'NekoPoi.ts', className: 'NekoPoiSource' },
+	{ id: 'samehadaku', filename: 'Samehadaku.ts', className: 'SamehadakuSource' }
+];
 
 // ---------- helpers ----------
 
@@ -69,7 +78,8 @@ function scanScraperSources() {
 	const map = new Map();
 	const dirs = [
 		{ dir: SCRAPER_MANGA, label: 'manga' },
-		{ dir: SCRAPER_NOVEL, label: 'novel' }
+		{ dir: SCRAPER_NOVEL, label: 'novel' },
+		{ dir: SCRAPER_ANIME, label: 'anime' }
 	];
 
 	for (const { dir, label } of dirs) {
@@ -225,7 +235,21 @@ function syncFamilyFolder() {
 }
 
 function generateIndex(ids, sourceMap) {
-	const sortedIds = [...ids].sort();
+	const sortedIds = ids.filter((id) => sourceMap.get(id).kind !== 'anime').sort();
+	const animeSources = new Map(BUILTIN_ANIME_SOURCES.map((source) => [source.id, source]));
+	for (const id of ids) {
+		const info = sourceMap.get(id);
+		if (info.kind === 'anime' && !animeSources.has(id)) {
+			animeSources.set(id, {
+				id,
+				filename: info.filename,
+				className: info.className
+			});
+		}
+	}
+	const sortedAnimeSources = [...animeSources.values()].sort((left, right) =>
+		left.id.localeCompare(right.id)
+	);
 
 	const loadersLines = sortedIds
 		.map((id) => {
@@ -238,6 +262,13 @@ function generateIndex(ids, sourceMap) {
 		.join('\n');
 
 	const idsLiteral = sortedIds.map((id) => `\t'${id}'`).join(',\n');
+	const animeIdsLiteral = sortedAnimeSources.map((source) => `\t'${source.id}'`).join(',\n');
+	const animeLoadersLines = sortedAnimeSources
+		.map((source) => {
+			const moduleName = source.filename.replace(/\.ts$/, '');
+			return `\t${source.id}: async () => new (await import('./impl/anime/${moduleName}')).${source.className}(),`;
+		})
+		.join('\n');
 
 	const header = `/**
  * Worker-local sources — HANYA source yang diblokir outbound IP Vercel.
@@ -262,10 +293,7 @@ ${idsLiteral}
 ]);
 
 export const WORKER_ANIME_SOURCE_IDS = new Set([
-	'anisail',
-	'hanime',
-	'nekopoi',
-	'samehadaku'
+${animeIdsLiteral}
 ]);
 
 const instanceCache = new Map<string, IMangaSource>();
@@ -277,10 +305,7 @@ ${loadersLines}
 const animeInstanceCache = new Map<string, IAnimeSource>();
 
 const animeLoaders: Record<string, () => Promise<IAnimeSource>> = {
-	hanime: async () => new (await import('./impl/anime/Hanime')).HanimeSource(),
-	anisail: async () => new (await import('./impl/anime/Anisail')).AnisailSource(),
-	nekopoi: async () => new (await import('./impl/anime/NekoPoi')).NekoPoiSource(),
-	samehadaku: async () => new (await import('./impl/anime/Samehadaku')).SamehadakuSource()
+${animeLoadersLines}
 };
 
 export function isWorkerSource(sourceId: string): boolean {
@@ -338,10 +363,15 @@ function main() {
 		process.exit(1);
 	}
 
-	if (!fs.existsSync(SCRAPER_MANGA) && !fs.existsSync(SCRAPER_NOVEL)) {
+	if (
+		!fs.existsSync(SCRAPER_MANGA) &&
+		!fs.existsSync(SCRAPER_NOVEL) &&
+		!fs.existsSync(SCRAPER_ANIME)
+	) {
 		console.error(`❌ Folder scraper impl tidak ditemukan:`);
 		console.error(`   ${SCRAPER_MANGA}`);
 		console.error(`   ${SCRAPER_NOVEL}`);
+		console.error(`   ${SCRAPER_ANIME}`);
 		process.exit(1);
 	}
 
@@ -355,7 +385,7 @@ function main() {
 	console.log('   ' + requestedIds.join(', ') + '\n');
 
 	const sourceMap = scanScraperSources();
-	console.log(`🔍 Ditemukan ${sourceMap.size} source di scraper (manga + novel)\n`);
+	console.log(`🔍 Ditemukan ${sourceMap.size} source di scraper (manga + novel + anime)\n`);
 
 	const missing = [];
 	const found = [];
@@ -372,7 +402,7 @@ function main() {
 		console.error('❌ Source berikut TIDAK ditemukan di scraper:');
 		missing.forEach((id) => console.error(`   - ${id}`));
 		console.error(
-			'\nPastikan adapter ada di scraper/src/sources/impl/manga/ atau impl/novel/ dan punya `id = \'...\'`'
+			'\nPastikan adapter ada di scraper/src/sources/impl/manga/, impl/novel/, atau impl/anime/ dan punya `id = \'...\'`'
 		);
 		process.exit(1);
 	}
@@ -380,9 +410,16 @@ function main() {
 	syncFamilyFolder();
 
 	ensureDir(WORKER_IMPL);
+	ensureDir(WORKER_ANIME_IMPL);
 
+	const mangaNovelSources = found
+		.map((id) => sourceMap.get(id))
+		.filter((source) => source.kind !== 'anime');
+	const animeSources = found
+		.map((id) => sourceMap.get(id))
+		.filter((source) => source.kind === 'anime');
 	const existingFiles = fs.readdirSync(WORKER_IMPL).filter((f) => f.endsWith('.ts'));
-	const neededFilenames = new Set(found.map((id) => sourceMap.get(id).filename));
+	const neededFilenames = new Set(mangaNovelSources.map((source) => source.filename));
 
 	for (const file of existingFiles) {
 		if (!neededFilenames.has(file)) {
@@ -391,11 +428,31 @@ function main() {
 		}
 	}
 
+	const protectedAnimeFilenames = new Set(BUILTIN_ANIME_SOURCES.map((source) => source.filename));
+	const neededAnimeFilenames = new Set([
+		...protectedAnimeFilenames,
+		...animeSources.map((source) => source.filename)
+	]);
+	for (const file of fs.readdirSync(WORKER_ANIME_IMPL).filter((f) => f.endsWith('.ts'))) {
+		if (!neededAnimeFilenames.has(file)) {
+			fs.unlinkSync(path.join(WORKER_ANIME_IMPL, file));
+			console.log(`🗑  Anime dihapus (tidak lagi di list): ${file}`);
+		}
+	}
+
 	console.log('\n📦 Copying adapter files:');
 	for (const id of found) {
 		const info = sourceMap.get(id);
-		const dest = path.join(WORKER_IMPL, info.filename);
-		copyAndRewrite(info.absPath, dest, rewriteImportsForWorker);
+		const hasWorkerSpecificAdapter =
+			info.kind === 'anime'
+				? BUILTIN_ANIME_SOURCES.some((source) => source.id === id)
+				: BUILTIN_MANGA_SOURCES.some((source) => source.id === id);
+		if (hasWorkerSpecificAdapter) {
+			continue;
+		}
+		const isAnime = info.kind === 'anime';
+		const dest = path.join(isAnime ? WORKER_ANIME_IMPL : WORKER_IMPL, info.filename);
+		copyAndRewrite(info.absPath, dest, isAnime ? (content) => content : rewriteImportsForWorker);
 		console.log(`   ✓ ${info.filename}  (${id} → ${info.className}) [${info.kind}]`);
 	}
 
@@ -405,7 +462,11 @@ function main() {
 	console.log(`\n📝 Generated: ${path.relative(FRONTEND, WORKER_INDEX)}`);
 
 	console.log('\n✅ Sync selesai!');
-	console.log(`   Total worker sources: ${found.length}`);
+	const totalSourceIds = new Set([
+		...found,
+		...BUILTIN_ANIME_SOURCES.map((source) => source.id)
+	]);
+	console.log(`   Total worker sources: ${totalSourceIds.size}`);
 	console.log('\nLanjut deploy dengan: pnpm deploy');
 }
 

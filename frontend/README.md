@@ -165,6 +165,44 @@ Point `SCRAPER_BASE_URL` at the scraper (env / `wrangler.jsonc`).
 
 ---
 
+## Syncing Worker source adapters
+
+Run the sync command from `frontend/`:
+
+```bash
+pnpm sync-worker-sources
+```
+
+To add a manga, novel, or anime adapter to the Cloudflare Worker:
+
+1. Make sure its adapter exists under `scraper/src/sources/impl/manga/`,
+   `scraper/src/sources/impl/novel/`, or `scraper/src/sources/impl/anime/`, with an
+   `id = '...'` and an exported source class.
+2. Add that ID to [`scripts/worker-sources.json`](./scripts/worker-sources.json).
+3. Run `pnpm sync-worker-sources`.
+4. Review the generated changes under `src/lib/server/workerSources/`, then run
+   `pnpm check` and `pnpm build`.
+
+The script copies the listed adapters, rewrites manga/novel imports for the Worker, syncs shared
+`family/` files, and regenerates `workerSources/index.ts`. Anime adapters are copied to
+`src/lib/server/workerSources/impl/anime/`. The four existing built-in anime adapters
+(`anisail`, `hanime`, `nekopoi`, and `samehadaku`) retain their Worker-specific implementations
+and are not overwritten by the sync. The Worker-specific MangaDex adapter is preserved the same
+way because the scraper version depends on Byparr and a cookie jar. The anime source picker also
+adds Worker-registered sources missing from the scraper's source list, so a newly synced Worker
+adapter can appear before the scraper service's catalogue is updated.
+
+The Worker `cfCookieJar` keeps cookies received from source responses in isolate memory for up to
+20 minutes and reuses them on later requests to that host. It does not solve Cloudflare challenges;
+those are detected and reported by `fetchWithCf`.
+
+The script also removes generated adapters and family files that are no longer in the manifest or
+source directories, so review the diff before committing. Except for the Worker-specific adapters
+listed above, do not edit generated files directly; update the scraper source or manifest and rerun
+the script.
+
+---
+
 ## Deploy
 
 1. KV binding `MIKOROKU_CACHE` + vars in `wrangler.jsonc`

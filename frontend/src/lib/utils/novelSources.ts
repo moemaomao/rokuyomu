@@ -104,3 +104,23 @@ export function chapterHref(sourceId: string, chapterId: string): string {
 	const id = chapterId.startsWith('/') ? chapterId : `/${chapterId}`;
 	return `${base}/${sourceId}${id}`;
 }
+
+type HistoryLinkEntry = {
+	sourceId: string;
+	mangaId: string;
+	chapterId: string;
+	contentType?: 'anime';
+};
+
+export function historyTitleHref(entry: Pick<HistoryLinkEntry, 'sourceId' | 'mangaId' | 'contentType'>): string {
+	const base = entry.contentType === 'anime' ? '/anime/series' : '/series';
+	const id = entry.mangaId.startsWith('/') ? entry.mangaId : `/${entry.mangaId}`;
+	return `${base}/${encodeURIComponent(entry.sourceId)}${id}`;
+}
+
+export function historyEntryHref(entry: HistoryLinkEntry): string {
+	if (entry.contentType === 'anime') {
+		return `${historyTitleHref(entry)}?episode=${encodeURIComponent(entry.chapterId)}`;
+	}
+	return chapterHref(entry.sourceId, entry.chapterId);
+}

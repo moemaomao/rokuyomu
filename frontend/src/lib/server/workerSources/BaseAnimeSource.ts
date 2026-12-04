@@ -4,6 +4,7 @@ import type {
   AnimeStreamSource,
   IAnimeSource,
 } from "./types-anime";
+import { fetchWithCf } from "../fetchWithCf";
 
 export abstract class BaseAnimeSource implements IAnimeSource {
   abstract id: string;
@@ -13,8 +14,7 @@ export abstract class BaseAnimeSource implements IAnimeSource {
   protected headers: Record<string, string> = {
     "User-Agent":
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-    Accept:
-      "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9,id;q=0.8",
   };
 
@@ -22,15 +22,9 @@ export abstract class BaseAnimeSource implements IAnimeSource {
     const url = /^https?:\/\//i.test(path)
       ? path
       : `${this.baseUrl.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
-    const response = await fetch(url, {
+    return fetchWithCf(url, {
       headers: { ...this.headers, Referer: this.baseUrl },
     });
-    if (!response.ok) {
-      throw new Error(
-        `Failed to fetch ${url}: ${response.status} ${response.statusText}`,
-      );
-    }
-    return response.text();
   }
 
   abstract getLatestAnime(

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { chapterHref, isNovelSource } from '$lib/utils/novelSources';
+	import { historyEntryHref, historyTitleHref, isNovelSource } from '$lib/utils/novelSources';
 	import {
 		History,
 		Trash2,
@@ -116,6 +116,10 @@
 		const isNovel = isNovelSource(entry.sourceId);
 		const hasScroll =
 			spRaw !== undefined && spRaw !== null && Number.isFinite(sp) && sp >= 0;
+
+		if (entry.contentType === 'anime') {
+			return ch > 0 ? `Episode ${ch}` : entry.chapterTitle || 'Watched';
+		}
 
 		if (isNovel) {
 			const pct = hasScroll ? Math.round(sp) : 0;
@@ -389,8 +393,8 @@
 	{:else}
 		<ul class="grid grid-cols-1 gap-2 lg:grid-cols-2 lg:gap-3">
 			{#each history as entry (entry.mangaId + '-' + entry.timestamp)}
-				{@const mangaHref = `/series/${entry.sourceId}${entry.mangaId}`}
-				{@const readHref = chapterHref(entry.sourceId, entry.chapterId)}
+			{@const mangaHref = historyTitleHref(entry)}
+			{@const readHref = historyEntryHref(entry)}
 				{@const pct = progressPct(entry)}
 				<li
 					class="history-row group flex gap-3 rounded-xl border border-[var(--border-color)]
@@ -453,27 +457,33 @@
 							</button>
 						</div>
 
-						<!-- Progress bar -->
-						<div class="mt-2.5">
-							<div class="mb-1 flex items-center justify-between gap-2 text-[10px]">
-								<span class="font-medium tabular-nums text-zinc-700 dark:text-zinc-300">
-									{progressLabel(entry)}
-								</span>
-								<span class="history-progress-pct tabular-nums font-semibold">{pct}%</span>
-							</div>
-							<div
-								class="history-progress-track h-1 w-full overflow-hidden rounded-full"
-								role="progressbar"
-								aria-valuenow={pct}
-								aria-valuemin={0}
-								aria-valuemax={100}
-							>
+						{#if entry.contentType === 'anime'}
+							<p class="mt-2.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+								{progressLabel(entry)}
+							</p>
+						{:else}
+							<!-- Progress bar -->
+							<div class="mt-2.5">
+								<div class="mb-1 flex items-center justify-between gap-2 text-[10px]">
+									<span class="font-medium tabular-nums text-zinc-700 dark:text-zinc-300">
+										{progressLabel(entry)}
+									</span>
+									<span class="history-progress-pct tabular-nums font-semibold">{pct}%</span>
+								</div>
 								<div
-									class="history-progress-fill h-full rounded-full transition-[width] duration-500 ease-out"
-									style="width: {pct}%"
-								></div>
+									class="history-progress-track h-1 w-full overflow-hidden rounded-full"
+									role="progressbar"
+									aria-valuenow={pct}
+									aria-valuemin={0}
+									aria-valuemax={100}
+								>
+									<div
+										class="history-progress-fill h-full rounded-full transition-[width] duration-500 ease-out"
+										style="width: {pct}%"
+									></div>
+								</div>
 							</div>
-						</div>
+						{/if}
 
 						<div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-zinc-500">
 							<span
@@ -490,7 +500,7 @@
 								onclick={(e) => handleNavigate(e, readHref)}
 								class="font-medium text-violet-600 hover:underline dark:text-violet-400"
 							>
-								Continue reading →
+								{entry.contentType === 'anime' ? 'Continue watching →' : 'Continue reading →'}
 							</a>
 						</div>
 					</div>

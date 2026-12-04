@@ -7,7 +7,7 @@
 	import BrowseHeader from '$lib/components/BrowseHeader.svelte';
 	import { getSourceMeta } from '$lib/utils/sourceMeta';
 	import { isNsfwConfirmed, setNsfwConfirmed } from '$lib/utils/nsfw';
-	import { getImpl, isMultiMode, setImpl, type ContentKind } from '$lib/stores/impl';
+	import { getLastSourceForKind, setImpl, type ContentKind } from '$lib/stores/impl';
 	import { isNovelSource } from '$lib/utils/novelSources';
 	import { browser } from '$app/environment';
 	import {
@@ -44,13 +44,16 @@
 			homeLayout?: 'merged' | 'sectioned';
 			sections?: SectionItem[];
 			animeSources?: Array<{ id: string; name: string }>;
+			browseKind?: ContentKind;
 		}
 	);
 
 	let sources = $derived(pageData.sources);
 	let animeSources = $derived(pageData.animeSources ?? []);
 	let isAnimeBrowse = $derived(
-		($page.url.searchParams.get('kind') || '').toLowerCase() === 'anime'
+		$page.url.searchParams.has('kind')
+			? ($page.url.searchParams.get('kind') || '').toLowerCase() === 'anime'
+			: pageData.browseKind === 'anime'
 	);
 	let searchQueryOverride = $state<string | null>(null);
 	let searchQuery = $derived(searchQueryOverride ?? pageData.searchQuery);
@@ -412,34 +415,18 @@
 
 		try {
 			const url = new URL(window.location.href);
-			const hasSource = !!url.searchParams.get('source');
-			const hasQuery = !!url.searchParams.get('q')?.trim();
+			const source = url.searchParams.get('source');
+			const hasSource = !!source;
+			const needsAnimeKind =
+				!url.searchParams.has('kind') &&
+				!!source &&
+				getLastSourceForKind('anime')?.toLowerCase() === source.toLowerCase();
 
-			if (hasSource) {
+			if (hasSource && !needsAnimeKind) {
 				void tryRestoreFromClientCache(
 					url.pathname + url.search,
 					navGeneration
 				);
-			} else if (!hasQuery && !isMultiMode()) {
-				const last = getImpl();
-				if (last) {
-					const ok = (sources ?? []).some(
-						(s) => s.id.toLowerCase() === last.toLowerCase()
-					);
-					if (ok) {
-						const p = new URLSearchParams();
-						p.set('source', last);
-						if (isNovelSource(last) || url.searchParams.get('kind') === 'novel') {
-							p.set('kind', 'novel');
-						}
-
-						goto(`/?${p.toString()}`, {
-							replaceState: true,
-							invalidateAll: true,
-							noScroll: true
-						});
-					}
-				}
 			}
 		} catch (e) {
 			console.warn('[restore source]', e);
@@ -1140,10 +1127,10 @@
 									return;
 								}
 								event.preventDefault();
-								setImpl(section.sourceId);
+								setImpl(section.sourceId, browseKind);
 								const params = new URLSearchParams();
 								params.set('source', section.sourceId);
-								if (isNovelSource(section.sourceId)) params.set('kind', 'novel');
+								if (browseKind !== 'comic') params.set('kind', browseKind);
 								void navigate(params);
 							}}
 							class="mx-3 inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-[12px] font-semibold transition-colors sm:text-[13px]

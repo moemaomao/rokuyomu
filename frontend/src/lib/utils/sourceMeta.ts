@@ -224,6 +224,7 @@ export const SOURCE_META: Record<string, SourceMeta> = {
 	jmanga: { flag: 'jp', lang: 'JP', isR18: false, color: 'bg-violet-600' },
 	nekopoi: { flag: 'id', lang: 'ID', isR18: true, color: 'bg-pink-600' },
 	hanime: { flag: 'gb', lang: 'EN', isR18: true, color: 'bg-rose-600' },
+	kuramanime: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' },
 };
 
 export const DEFAULT_META: SourceMeta = {

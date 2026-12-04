@@ -9,7 +9,8 @@ import {
 	getWorkerAnimeSource,
 	getWorkerSource,
 	isWorkerAnimeSource,
-	isWorkerSource
+	isWorkerSource,
+	WORKER_ANIME_SOURCE_IDS
 } from '$lib/server/workerSources';
 
 function baseUrl(): string {
@@ -56,7 +57,19 @@ export async function remoteSourceList(): Promise<Array<{ id: string; name: stri
 }
 
 export async function remoteAnimeSourceList(): Promise<Array<{ id: string; name: string }>> {
-	return scraperFetch('/anime/sources');
+	const sources = await scraperFetch<Array<{ id: string; name: string }>>(
+		'/anime/sources'
+	);
+	const knownIds = new Set(sources.map((source) => source.id.toLowerCase()));
+	const workerOnlySources = await Promise.all(
+		[...WORKER_ANIME_SOURCE_IDS]
+			.filter((id) => !knownIds.has(id.toLowerCase()))
+			.map(async (id) => {
+				const source = await getWorkerAnimeSource(id);
+				return { id, name: source.name };
+			})
+	);
+	return [...sources, ...workerOnlySources];
 }
 
 export async function remoteLatestAnime(

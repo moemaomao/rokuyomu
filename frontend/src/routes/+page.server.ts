@@ -1,6 +1,11 @@
 import { getSourceList, filterEnabledSources } from '$lib/server/sources';
 import { getDisabledSourceIds } from '$lib/server/sourceConfig';
-import { parseLastSourceFromCookie } from '$lib/stores/impl';
+import {
+	parseLastAnimeSourceFromCookie,
+	parseLastKindFromCookie,
+	parseLastSourceFromCookie
+} from '$lib/stores/impl';
+import { isNovelSource } from '$lib/utils/novelSources';
 import { fetchSourceList } from '$lib/server/browseList';
 import {
 	remoteAnimeSourceList,
@@ -90,12 +95,28 @@ async function fetchAnimeSourceList(
 }
 
 export const load: PageServerLoad = async ({ url, request, setHeaders, depends, locals }) => {
-	const isAnime = (url.searchParams.get('kind') || '').toLowerCase() === 'anime';
-	let sourceParam = url.searchParams.get('source');
-	if (!sourceParam && !isAnime && !url.searchParams.get('q')?.trim()) {
-		const last = parseLastSourceFromCookie(request.headers.get('cookie'));
+	const cookieHeader = request.headers.get('cookie');
+	const requestedKind = (url.searchParams.get('kind') || '').toLowerCase();
+	const lastKind = parseLastKindFromCookie(cookieHeader);
+	const lastAnimeSource = parseLastAnimeSourceFromCookie(cookieHeader);
+	const explicitSource = url.searchParams.get('source');
+	let sourceParam = explicitSource;
+	if (
+		!sourceParam &&
+		!url.searchParams.get('q')?.trim() &&
+		(!requestedKind || requestedKind === lastKind)
+	) {
+		const last = parseLastSourceFromCookie(cookieHeader);
 		if (last) sourceParam = last;
 	}
+	const restoredFromCookie = !explicitSource && !!sourceParam;
+	const isAnime =
+		requestedKind === 'anime' ||
+		(!requestedKind &&
+			((!!sourceParam &&
+				!!lastAnimeSource &&
+				sourceParam.toLowerCase() === lastAnimeSource.toLowerCase()) ||
+				(!explicitSource && lastKind === 'anime')));
 	const pageNum = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
 	const query = (url.searchParams.get('q') || '').trim();
 	const lang = (url.searchParams.get('lang') || 'all').toLowerCase();
@@ -264,7 +285,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 		mangas = [];
 	}
 
-	if (isMulti) {
+	if (isMulti || restoredFromCookie) {
 		setHeaders({
 			'Cache-Control': 'private, max-age=60, stale-while-revalidate=300'
 		});
@@ -294,6 +315,17 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 		mangas,
 		sources,
 		animeSources,
+		browseKind: isAnime
+			? 'anime'
+			: requestedKind === 'novel'
+				? 'novel'
+				: requestedKind === 'comic'
+					? 'comic'
+					: sourceParam && isNovelSource(sourceParam)
+						? 'novel'
+						: explicitSource
+							? 'comic'
+						: lastKind || 'comic',
 		currentSource,
 		currentPage: pageNum,
 		searchQuery: query,
