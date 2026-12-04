@@ -74,6 +74,7 @@
 	let downloadingEpisodes = $state<Set<string>>(new Set());
 	let episodeDownloadError = $state('');
 	let offlineObjectUrl = '';
+	let scrollBeforePlayer: number | null = null;
 
 	const sortedEpisodes = $derived(
 		[...data.anime.episodes].sort((left, right) =>
@@ -268,6 +269,7 @@
 	}
 
 	async function selectEpisode(episode: AnimeEpisode) {
+		if (!selectedEpisode) scrollBeforePlayer = window.scrollY;
 		selectedEpisode = episode;
 		void saveReading({
 			mangaId: data.anime.id,
@@ -298,7 +300,7 @@
 		await tick();
 		document.getElementById('anime-player')?.scrollIntoView({
 			behavior: 'smooth',
-			block: 'start'
+			block: window.matchMedia('(max-width: 767px)').matches ? 'start' : 'center'
 		});
 
 		try {
@@ -358,10 +360,9 @@
 			offlineObjectUrl = '';
 		}
 
-		if (window.matchMedia('(max-width: 767px)').matches) {
-			await tick();
-			window.scrollTo({ top: 0, behavior: 'smooth' });
-		}
+		await tick();
+		window.scrollTo({ top: scrollBeforePlayer ?? 0, behavior: 'smooth' });
+		scrollBeforePlayer = null;
 	}
 
 	function chooseStream(stream: AnimeStreamSource) {
@@ -480,7 +481,7 @@
 	<link rel="canonical" href={data.canonicalUrl} />
 </svelte:head>
 
-<div class="detail-container relative min-h-screen w-full overflow-hidden">
+<div class="detail-container relative min-h-screen w-full overflow-x-clip">
 	{#if data.anime.cover}
 		<div
 			class="detail-bg pointer-events-none absolute inset-0 scale-[1.15] bg-cover bg-center"
