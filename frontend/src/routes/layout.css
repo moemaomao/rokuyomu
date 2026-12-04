@@ -12,6 +12,28 @@ html.dark {
     --accent: #a57eff; --page-bg: #09090b; --sidebar-bg: #0c0a14;
 }
 body { background-color: inherit; color: inherit; }
+
+/* Keep application footers opaque across every theme and layout state. */
+html footer,
+body footer {
+    background-color: var(--page-bg) !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    isolation: isolate;
+}
+
+html.dark footer,
+html[data-theme="dark"] footer,
+html[data-theme="system"].dark footer {
+    background-color: #09090b !important;
+}
+
+html.light footer,
+html[data-theme="light"] footer,
+html[data-theme="system"].light footer {
+    background-color: #ffffff !important;
+}
+
 ::-webkit-scrollbar { width: 6px; background-color: #111; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
@@ -611,14 +633,28 @@ html[data-theme="system"] .detail-card {
 }
 
 html[data-theme] main .anime-metadata-card,
+html[data-theme] main .anime-synopsis-panel,
+main .anime-synopsis-panel,
 main .anime-metadata-card {
-	background: color-mix(in srgb, var(--accent, #a57eff) 28%, transparent) !important;
-	background-color: color-mix(in srgb, var(--accent, #a57eff) 28%, transparent) !important;
+	background: color-mix(in srgb, var(--accent, #a57eff) 8%, transparent) !important;
+	background-color: color-mix(in srgb, var(--accent, #a57eff) 8%, transparent) !important;
 	background-image: none !important;
-	border-color: color-mix(in srgb, var(--accent, #a57eff) 42%, transparent) !important;
+	border-color: color-mix(in srgb, var(--accent, #a57eff) 18%, transparent) !important;
 	backdrop-filter: none !important;
 	-webkit-backdrop-filter: none !important;
 	box-shadow: none !important;
+}
+
+html main .anime-metadata-card .detail-label {
+	color: var(--text-muted, #a1a1aa) !important;
+}
+
+html main .anime-metadata-card .detail-value {
+	color: color-mix(
+		in srgb,
+		var(--text-color, #f4f4f5) 82%,
+		var(--text-muted, #a1a1aa)
+	) !important;
 }
 
 html[data-theme]:not([data-theme="dark"]):not([data-theme="light"]):not([data-theme="system"]) main section.series-synopsis-panel,

@@ -373,74 +373,97 @@ export class HentaiTvSource extends BaseAnimeSource implements IAnimeSource {
     }
 
     async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
-        const slug = this.parseEpisodeSlug(episodeId);
-        if (!slug) {
-            throw new Error(`Hentai.tv: invalid episode id ${episodeId}`);
-        }
+    const slug = this.parseEpisodeSlug(episodeId);
+    if (!slug) {
+        throw new Error(`Hentai.tv: invalid episode id ${episodeId}`);
+    }
 
-        const streams: AnimeStreamSource[] = [];
-        const seen = new Set<string>();
+    const streams: AnimeStreamSource[] = [];
+    const seen = new Set<string>();
 
-        const push = (label: string, url: string, type: 'embed' | 'mp4' | 'hls' | 'download') => {
-            const abs = this.absUrl(url);
-            if (!abs || seen.has(abs)) return;
-            if (/adtng|doubleclick|googlesyndication|chatango|discord/i.test(abs)) return;
-            seen.add(abs);
-            streams.push({
-                label,
-                url: abs,
-                type,
-                headers: { Referer: `${this.baseUrl}/` }
-            });
-        };
+    const push = (label: string, url: string, type: 'embed' | 'mp4' | 'hls' | 'download') => {
+        const abs = this.absUrl(url);
+        if (!abs || seen.has(abs)) return;
+        if (/adtng|doubleclick|googlesyndication|chatango|discord/i.test(abs)) return;
+        seen.add(abs);
+        streams.push({
+            label,
+            url: abs,
+            type,
+            headers: { Referer: `${this.baseUrl}/` }
+        });
+    };
 
-        try {
-            const search = await this.apiGet<SearchResponse>(
-                `/api/search?q=${encodeURIComponent(slug)}&page=1`
+    let embedUrl = '';
+    try {
+        const search = await this.apiGet<SearchResponse>(
+            `/api/search?q=${encodeURIComponent(slug)}&page=1`
+        );
+        const match =
+            (search.videos || []).find((v) => v.slug === slug) ||
+            (search.videos || []).find((v) =>
+                String(v.slug || '').includes(slug.replace(/-episode-\d+$/i, ''))
             );
-            const match =
-                (search.videos || []).find((v) => v.slug === slug) ||
-                (search.videos || []).find((v) =>
-                    String(v.slug || '').includes(slug.replace(/-episode-\d+$/i, ''))
-                );
-            if (match?.embedUrl) {
-                push(
-                    match.quality ? `nhplayer ${match.quality}` : 'nhplayer',
-                    match.embedUrl,
-                    'embed'
-                );
-            }
-        } catch {
-            /* continue to HTML */
+        if (match?.embedUrl) {
+            embedUrl = match.embedUrl;
+            push(
+                match.quality ? `nhplayer ${match.quality}` : 'nhplayer',
+                match.embedUrl,
+                'embed'
+            );
         }
+    } catch { /* continue */ }
 
+    if (!embedUrl) {
         try {
             const html = await this.fetchHtml(`/hentai/${slug}`);
             const $ = cheerio.load(html);
-
-            $('iframe').each((i, el) => {
+            $('iframe').each((_, el) => {
                 const src = ($(el).attr('src') || $(el).attr('data-src') || '').trim();
-                if (!src) return;
-                if (/nhplayer\.com/i.test(src)) {
-                    push(i === 0 ? 'nhplayer' : `nhplayer ${i + 1}`, src, 'embed');
-                } else if (!/adtng|ads|facebook|chatango/i.test(src)) {
-                    push(`Embed ${i + 1}`, src, 'embed');
+                if (src && /nhplayer\.com/i.test(src)) {
+                    embedUrl = src;
+                    push('nhplayer', src, 'embed');
                 }
             });
-
-            $('a[href]').each((_, el) => {
-                const href = ($(el).attr('href') || '').trim();
-                if (!href || href === '#' || /^javascript:/i.test(href)) return;
-                const isMp4 = /\.(mp4|mkv|webm)(\?|$)/i.test(href);
-                const isHls = /\.m3u8(\?|$)/i.test(href);
-                if (!isMp4 && !isHls) return;
-                const label = $(el).text().replace(/\s+/g, ' ').trim() || 'Download';
-                push(label, href, isHls ? 'hls' : 'download');
-            });
-        } catch {
-            /* ignore */
-        }
-
-        return streams;
+        } catch { /* ignore */ }
     }
+
+    if (embedUrl) {
+        try {
+            const playerHtml = await this.fetchHtml(embedUrl);
+            const dataIdMatch = playerHtml.match(/data-id=["'](\/player\.php\?[^"']+)["']/i);
+            if (dataIdMatch) {
+                const playerPath = dataIdMatch[1];
+                const qs = new URLSearchParams(playerPath.split('?')[1] || '');
+                const vid = qs.get('vid') || qs.get('u');
+                if (vid) {
+                    try {
+                        const decoded = Buffer.from(vid, 'base64').toString('utf-8');
+                        const mp4 = decoded.split('|')[0]?.trim();
+                        if (mp4 && /^https?:\/\//i.test(mp4)) {
+                            push('Direct MP4', mp4, 'mp4');
+                        }
+                    } catch { /* ignore decode error */ }
+                }
+            }
+
+        } catch (e) {
+        }
+    }
+
+    try {
+        const html = await this.fetchHtml(`/hentai/${slug}`);
+        const $ = cheerio.load(html);
+        $('a[href]').each((_, el) => {
+            const href = ($(el).attr('href') || '').trim();
+            if (/\.(mp4|mkv|webm)(\?|$)/i.test(href)) {
+                push($(el).text().trim() || 'Download', href, 'mp4');
+            } else if (/\.m3u8(\?|$)/i.test(href)) {
+                push('HLS', href, 'hls');
+            }
+        });
+    } catch { /* ignore */ }
+
+    return streams;
+  }
 }
