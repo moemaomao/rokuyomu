@@ -55,9 +55,21 @@ function getDb() {
 					store.createIndex('by-savedAt', 'savedAt');
 				}
 			}
+		}).then((db) => {
+			db.onversionchange = () => {
+				db.close();
+				dbPromise = null;
+			};
+			return db;
 		});
 	}
 	return dbPromise;
+}
+
+export async function closeSourceCacheDB(): Promise<void> {
+	const current = dbPromise;
+	dbPromise = null;
+	if (current) (await current).close();
 }
 
 export function sourceCacheKey(

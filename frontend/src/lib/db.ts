@@ -166,9 +166,21 @@ export function getDB() {
 					db.createObjectStore('libraryCovers', { keyPath: 'key' });
 				}
 			}
+		}).then((db) => {
+			db.onversionchange = () => {
+				db.close();
+				dbPromise = null;
+			};
+			return db;
 		});
 	}
 	return dbPromise;
+}
+
+export async function closeAppDB(): Promise<void> {
+	const current = dbPromise;
+	dbPromise = null;
+	if (current) (await current).close();
 }
 
 // ===== Bookmarks =====

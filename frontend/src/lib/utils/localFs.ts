@@ -24,6 +24,16 @@ export const LIBRARY_FOLDER_NAME = ROOT_FOLDER_NAME;
 
 let memoryRoot: FileSystemDirectoryHandle | null = null;
 let sessionFsGranted = false;
+const fsConnections = new Set<IDBDatabase>();
+
+function closeFsDb(db: IDBDatabase): void {
+	db.close();
+	fsConnections.delete(db);
+}
+
+export function closeFsDbConnections(): void {
+	for (const db of fsConnections) closeFsDb(db);
+}
 
 export function markFsSessionGranted(): void {
 	sessionFsGranted = true;
@@ -56,7 +66,12 @@ function openFsDb(): Promise<IDBDatabase> {
 	return new Promise((resolve, reject) => {
 		const req = indexedDB.open(FS_DB_NAME, 1);
 		req.onerror = () => reject(req.error);
-		req.onsuccess = () => resolve(req.result);
+		req.onsuccess = () => {
+			const db = req.result;
+			fsConnections.add(db);
+			db.onversionchange = () => closeFsDb(db);
+			resolve(db);
+		};
 		req.onupgradeneeded = () => {
 			const db = req.result;
 			if (!db.objectStoreNames.contains(FS_STORE)) {
@@ -67,36 +82,42 @@ function openFsDb(): Promise<IDBDatabase> {
 }
 
 async function idbPutHandle(handle: FileSystemDirectoryHandle): Promise<boolean> {
+	let db: IDBDatabase | null = null;
 	try {
-		const db = await openFsDb();
+		const openedDb = await openFsDb();
+		db = openedDb;
 		await new Promise<void>((resolve, reject) => {
-			const tx = db.transaction(FS_STORE, 'readwrite');
+			const tx = openedDb.transaction(FS_STORE, 'readwrite');
 			tx.oncomplete = () => resolve();
 			tx.onerror = () => reject(tx.error);
 			tx.objectStore(FS_STORE).put(handle, ROOT_HANDLE_KEY);
 		});
-		db.close();
 		return true;
 	} catch (e) {
 		console.warn('[localFs] IDB put handle failed (session-only OK):', e);
 		return false;
+	} finally {
+		if (db) closeFsDb(db);
 	}
 }
 
 async function idbGetHandle(): Promise<FileSystemDirectoryHandle | null> {
+	let db: IDBDatabase | null = null;
 	try {
-		const db = await openFsDb();
+		const openedDb = await openFsDb();
+		db = openedDb;
 		const handle = await new Promise<FileSystemDirectoryHandle | null>((resolve, reject) => {
-			const tx = db.transaction(FS_STORE, 'readonly');
+			const tx = openedDb.transaction(FS_STORE, 'readonly');
 			tx.onerror = () => reject(tx.error);
 			const req = tx.objectStore(FS_STORE).get(ROOT_HANDLE_KEY);
 			req.onsuccess = () => resolve((req.result as FileSystemDirectoryHandle) || null);
 			req.onerror = () => reject(req.error);
 		});
-		db.close();
 		return handle;
 	} catch {
 		return null;
+	} finally {
+		if (db) closeFsDb(db);
 	}
 }
 

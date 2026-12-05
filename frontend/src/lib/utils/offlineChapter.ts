@@ -120,9 +120,22 @@ function getDB() {
 					s.createIndex('by-savedAt', 'savedAt');
 				}
 			}
+		}).then((db) => {
+			db.onversionchange = () => {
+				db.close();
+				dbp = null;
+			};
+			return db;
 		});
 	}
 	return dbp;
+}
+
+export async function closeOfflineChapterDB(): Promise<void> {
+	const current = dbp;
+	dbp = null;
+	clearOfflineChapterMemoryCache();
+	if (current) (await current).close();
 }
 
 function sameManga(a: string, b: string): boolean {

@@ -37,8 +37,10 @@
 		idbClearActivityLog,
 		idbClearNotifications,
 		idbClearHistory,
-		idbClearBookmarks
+		idbClearBookmarks,
+		closeAppDB
 	} from '$lib/db';
+	import { closeSourceCacheDB } from '$lib/utils/sourceJsonCache';
 	import {
 		getPreferences,
 		setPreferences,
@@ -57,7 +59,11 @@
 		requestLibraryFolderPermission,
 		type LibraryFolderStatus
 	} from '$lib/stores/download.svelte';
-	import { supportsFileSystemAccess } from '$lib/utils/localFs';
+	import {
+		clearFsSession,
+		closeFsDbConnections,
+		supportsFileSystemAccess
+	} from '$lib/utils/localFs';
 	import { clearNsfwConfirmed, isNsfwConfirmed } from '$lib/utils/nsfw';
 	import { clearHistory } from '$lib/stores/history';
 
@@ -243,6 +249,98 @@
 			}
 		} catch (e: any) {
 			storageErr = e?.message || 'Failed to read storage';
+		} finally {
+			storageBusy = false;
+		}
+	}
+
+	function deleteIndexedDatabase(name: string): Promise<void> {
+		return new Promise((resolve, reject) => {
+			let settled = false;
+			const finish = (error?: Error) => {
+				if (settled) return;
+				settled = true;
+				window.clearTimeout(timeout);
+				if (error) reject(error);
+				else resolve();
+			};
+			const request = indexedDB.deleteDatabase(name);
+			const timeout = window.setTimeout(
+				() => finish(new Error(`Deleting "${name}" was blocked by another open tab.`)),
+				10_000
+			);
+			request.onsuccess = () => finish();
+			request.onerror = () =>
+				finish(request.error ?? new Error(`Failed to delete IndexedDB "${name}".`));
+			request.onblocked = () => {
+				storageMsg = `Waiting for other tabs to release IndexedDB "${name}"…`;
+			};
+		});
+	}
+
+	async function clearAllIndexedDB() {
+		if (
+			!confirm(
+				'Delete every IndexedDB database for this site? This permanently removes bookmarks, history, offline chapters, download metadata, source cache, chat cache, and saved folder access. Files in your download folder and remote data are not deleted.'
+			)
+		) {
+			return;
+		}
+
+		storageBusy = true;
+		storageMsg = '';
+		storageErr = '';
+		try {
+			const knownDatabaseNames = [
+				'mikoroku-db',
+				'rokuyomu-source-cache',
+				'rokuyomu-offline-chapters',
+				'rokuyomu-forum-db',
+				'rokuyomu-fs'
+			];
+			const canListDatabases = typeof indexedDB.databases === 'function';
+			const databaseInfo = canListDatabases ? await indexedDB.databases() : [];
+			const databaseNames = new Set(
+				canListDatabases
+					? databaseInfo.map((database) => database.name).filter((name): name is string => !!name)
+					: knownDatabaseNames
+			);
+
+			const [offlineChapter, forum] = await Promise.all([
+				import('$lib/utils/offlineChapter'),
+				import('$lib/stores/forum')
+			]);
+			await Promise.all([
+				closeAppDB(),
+				closeSourceCacheDB(),
+				offlineChapter.closeOfflineChapterDB(),
+				forum.closeForumCacheDB()
+			]);
+			closeFsDbConnections();
+			clearFsSession();
+			await Promise.all([...databaseNames].map(deleteIndexedDatabase));
+
+			folderStatus = 'unlinked';
+			sourceCacheStats = { count: 0, sources: 0 };
+			const estimate = await navigator.storage?.estimate?.();
+			storageInfo = {
+				usage: estimate?.usage ?? 0,
+				quota: estimate?.quota ?? 0,
+				bookmarks: 0,
+				history: 0,
+				notifications: 0,
+				library: 0,
+				covers: 0,
+				activity: 0
+			};
+			storageMsg =
+				databaseNames.size > 0
+					? canListDatabases
+						? `Deleted all ${databaseNames.size} IndexedDB database(s) for this site.`
+						: 'Deleted known RokuYomu IndexedDB databases. This browser cannot list other database names.'
+					: 'No IndexedDB databases were present; nothing needed deleting.';
+		} catch (e) {
+			storageErr = e instanceof Error ? e.message : 'Failed to delete IndexedDB data.';
 		} finally {
 			storageBusy = false;
 		}
@@ -1146,6 +1244,15 @@
 			>
 				<Trash2 class="h-4 w-4" />
 				Clear bookmarks, history & notifications
+			</button>
+			<button
+				type="button"
+				disabled={storageBusy}
+				onclick={clearAllIndexedDB}
+				class="inline-flex items-center justify-center gap-2 rounded-xl border border-red-500/80 bg-red-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-red-700 disabled:opacity-50"
+			>
+				<Trash2 class="h-4 w-4" />
+				Delete all IndexedDB data
 			</button>
 		</div>
 

@@ -19,7 +19,7 @@ import {
 import { db } from '$lib/firebase';
 import { getUser } from '$lib/stores/auth.svelte';
 import { isAdmin } from '$lib/admin';
-import { openDB, type DBSchema } from 'idb';
+import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 
 export type ForumCategory = {
     id: string;
@@ -114,15 +114,32 @@ interface RokuyomuDB extends DBSchema {
     };
 }
 
+let localDbPromise: Promise<IDBPDatabase<RokuyomuDB>> | null = null;
+
 async function getLocalDB() {
     if (!browser) return null;
-    return openDB<RokuyomuDB>('rokuyomu-forum-db', 1, {
-        upgrade(db) {
-            if (!db.objectStoreNames.contains('chatCache')) {
-                db.createObjectStore('chatCache', { keyPath: 'id' });
+    if (!localDbPromise) {
+        localDbPromise = openDB<RokuyomuDB>('rokuyomu-forum-db', 1, {
+            upgrade(db) {
+                if (!db.objectStoreNames.contains('chatCache')) {
+                    db.createObjectStore('chatCache', { keyPath: 'id' });
+                }
             }
-        }
-    });
+        }).then((idb) => {
+            idb.onversionchange = () => {
+                idb.close();
+                localDbPromise = null;
+            };
+            return idb;
+        });
+    }
+    return localDbPromise;
+}
+
+export async function closeForumCacheDB(): Promise<void> {
+    const current = localDbPromise;
+    localDbPromise = null;
+    if (current) (await current).close();
 }
 
 async function getCachedChatMessages(): Promise<ChatMessage[]> {
