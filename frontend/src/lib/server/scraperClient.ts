@@ -57,18 +57,32 @@ export async function remoteSourceList(): Promise<Array<{ id: string; name: stri
 }
 
 export async function remoteAnimeSourceList(): Promise<Array<{ id: string; name: string }>> {
-	const sources = await scraperFetch<Array<{ id: string; name: string }>>(
-		'/anime/sources'
-	);
+	let sources: Array<{ id: string; name: string }> = [];
+	try {
+		sources = await scraperFetch<Array<{ id: string; name: string }>>('/anime/sources');
+	} catch (error) {
+		console.warn('[Anime Sources] scraper list unavailable; using worker sources:', error);
+	}
 	const knownIds = new Set(sources.map((source) => source.id.toLowerCase()));
-	const workerOnlySources = await Promise.all(
-		[...WORKER_ANIME_SOURCE_IDS]
-			.filter((id) => !knownIds.has(id.toLowerCase()))
-			.map(async (id) => {
-				const source = await getWorkerAnimeSource(id);
-				return { id, name: source.name };
-			})
+	const workerSourceIds = [...WORKER_ANIME_SOURCE_IDS].filter(
+		(id) => !knownIds.has(id.toLowerCase())
 	);
+	const workerOnlySources = (
+		await Promise.all(
+			workerSourceIds.map(async (id) => {
+				try {
+					const source = await getWorkerAnimeSource(id);
+					return { id, name: source.name };
+				} catch (error) {
+					console.error(`[Anime Sources] worker source ${id} failed to load:`, error);
+					return null;
+				}
+			})
+		)
+	).filter((source): source is { id: string; name: string } => source !== null);
+	if (sources.length === 0 && workerOnlySources.length === 0) {
+		throw new Error('No anime sources could be loaded from the scraper or worker.');
+	}
 	return [...sources, ...workerOnlySources];
 }
 

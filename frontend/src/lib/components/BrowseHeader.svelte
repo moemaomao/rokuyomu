@@ -646,9 +646,16 @@
 						(animeSourcesError || initialAnimeSourcesError) &&
 						selectedKind === 'anime' &&
 						matchingSources.length === 0}
-						<p class="px-3 py-4 text-center text-xs text-red-400">
-							{animeSourcesError || initialAnimeSourcesError}
-						</p>
+						<div class="px-3 py-4 text-center text-xs text-red-400" role="alert">
+							<p>{animeSourcesError || initialAnimeSourcesError}</p>
+							<button
+								type="button"
+								class="mt-2 underline underline-offset-2"
+								onclick={() => void loadAnimeSources()}
+							>
+								Retry
+							</button>
+						</div>
 					{:else if matchingSources.length === 0}
 						<p class="px-3 py-4 text-center text-xs opacity-60">
 							{filteredSources.length === 0

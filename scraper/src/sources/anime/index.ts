@@ -5,8 +5,10 @@ import { NekoPoiSource } from '../impl/anime/NekoPoi';
 import { HanimeSource } from '../impl/anime/Hanime';
 import { KuramanimeSource } from '../impl/anime/Kuramanime';
 import { HentaiTvSource } from '../impl/anime/HentaiTv';
+import { NontonAnimeIDSource } from '../impl/anime/NontonAnimeID';
 
 const animeSources: Record<string, IAnimeSource> = {
+	nontonanimeid: new NontonAnimeIDSource(),
 	hentaitv: new HentaiTvSource(),
 	kuramanime: new KuramanimeSource(),
 	hanime: new HanimeSource(),

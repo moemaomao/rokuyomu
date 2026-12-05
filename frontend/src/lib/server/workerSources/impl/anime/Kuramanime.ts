@@ -18,7 +18,7 @@
 import * as cheerio from 'cheerio';
 import vm from 'node:vm';
 import { BaseAnimeSource } from '../../BaseAnimeSource';
-import { applyCfSessionHeaders, getCfSession } from '../../../cfCookieJar';
+import { applyCfSessionHeaders, getCfSession } from '../../../lib/cfCookieJar';
 import type {
 	Anime,
 	AnimeDetails,

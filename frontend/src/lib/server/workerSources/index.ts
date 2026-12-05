@@ -91,6 +91,7 @@ export const WORKER_ANIME_SOURCE_IDS = new Set([
 	'hanime',
 	'kuramanime',
 	'nekopoi',
+	'nontonanimeid',
 	'samehadaku'
 ]);
 
@@ -173,6 +174,7 @@ const animeLoaders: Record<string, () => Promise<IAnimeSource>> = {
 	hanime: async () => new (await import('./impl/anime/Hanime')).HanimeSource(),
 	kuramanime: async () => new (await import('./impl/anime/Kuramanime')).KuramanimeSource(),
 	nekopoi: async () => new (await import('./impl/anime/NekoPoi')).NekoPoiSource(),
+	nontonanimeid: async () => new (await import('./impl/anime/NontonAnimeID')).NontonAnimeIDSource(),
 	samehadaku: async () => new (await import('./impl/anime/Samehadaku')).SamehadakuSource(),
 };
 
