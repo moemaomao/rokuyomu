@@ -72,26 +72,31 @@ async function fetchAnimeSourceList(
 ): Promise<Manga[]> {
 	const q = query.trim();
 	const cacheKey = `browse:anime:${id}:p${page}:q${q}:t${type}:lim${limit}`;
-	return getCached(
-		cacheKey,
-		async () => {
-			const anime = q
-				? await remoteSearchAnime(id, q, { page, type })
-				: await remoteLatestAnime(id, page, { type });
-			return anime.slice(0, limit).map((item) => ({
-				id: item.id,
-				title: item.title,
-				cover: item.cover,
-				sourceId: item.sourceId || id,
-				type: item.type,
-				status: item.status,
-				latestChapter: item.latestEpisode,
-				updatedAt: item.updatedAt
-			}));
-		},
-		LIST_CACHE_TTL,
-		kv
-	);
+	try {
+		return await getCached(
+			cacheKey,
+			async () => {
+				const anime = q
+					? await remoteSearchAnime(id, q, { page, type })
+					: await remoteLatestAnime(id, page, { type });
+				return anime.slice(0, limit).map((item) => ({
+					id: item.id,
+					title: item.title,
+					cover: item.cover,
+					sourceId: item.sourceId || id,
+					type: item.type,
+					status: item.status,
+					latestChapter: item.latestEpisode,
+					updatedAt: item.updatedAt
+				}));
+			},
+			LIST_CACHE_TTL,
+			kv
+		);
+	} catch (error) {
+		console.error(`[Browse] anime source ${id} failed:`, error);
+		return [];
+	}
 }
 
 export const load: PageServerLoad = async ({ url, request, setHeaders, depends, locals }) => {
@@ -121,7 +126,16 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	const query = (url.searchParams.get('q') || '').trim();
 	const lang = (url.searchParams.get('lang') || 'all').toLowerCase();
 	const type = (url.searchParams.get('type') || 'all').toLowerCase();
-	const animeSources = isAnime ? await remoteAnimeSourceList() : [];
+	let animeSources: Array<{ id: string; name: string }> = [];
+	let animeSourcesError: string | null = null;
+	if (isAnime) {
+		try {
+			animeSources = await remoteAnimeSourceList();
+		} catch (error) {
+			console.error('[Browse] anime sources failed:', error);
+			animeSourcesError = 'Anime sources could not be loaded. Please try again later.';
+		}
+	}
 	const sectionPages = parseSectionPages(url.searchParams.get('sp'));
 
 	const disabledIds = await getDisabledSourceIds(locals.kv);
@@ -262,13 +276,18 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	else if (sourceParam) {
 		depends(`browse:${sourceParam}`);
 		if (isAnime) {
-			const anime = query
-				? await remoteSearchAnime(sourceParam, query, { page: pageNum, type })
-				: await remoteLatestAnime(sourceParam, pageNum, { type });
-			mangas = anime.slice(0, MAX_MANGAS).map((item) => ({
-				...item,
-				latestChapter: item.latestEpisode
-			}));
+			try {
+				const anime = query
+					? await remoteSearchAnime(sourceParam, query, { page: pageNum, type })
+					: await remoteLatestAnime(sourceParam, pageNum, { type });
+				mangas = anime.slice(0, MAX_MANGAS).map((item) => ({
+					...item,
+					latestChapter: item.latestEpisode
+				}));
+			} catch (error) {
+				console.error(`[Browse] anime ${sourceParam} failed:`, error);
+				animeSourcesError = 'Unable to load anime list. Please try again later.';
+			}
 		} else {
 			mangas = await fetchSourceList(
 				sourceParam,
@@ -315,6 +334,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 		mangas,
 		sources,
 		animeSources,
+		animeSourcesError,
 		browseKind: isAnime
 			? 'anime'
 			: requestedKind === 'novel'

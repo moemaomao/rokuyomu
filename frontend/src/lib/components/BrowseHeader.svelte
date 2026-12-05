@@ -39,6 +39,7 @@
 	let {
 		sources,
 		animeSources: initialAnimeSources = [],
+		animeSourcesError: initialAnimeSourcesError = '',
 		currentSource = '',
 		contentKind = 'comic',
 		searchQuery = '',
@@ -49,6 +50,7 @@
 	}: {
 		sources: SourceItem[];
 		animeSources?: SourceItem[];
+		animeSourcesError?: string;
 		currentSource?: string;
 		contentKind?: ContentKind;
 		searchQuery?: string;
@@ -147,7 +149,7 @@
 	});
 
 	// ── Derived ──────────────────────────────────────────────────────────────
-	let isMultiMode = $derived(selectedKind !== 'anime' && !currentSource);
+	let isMultiMode = $derived(!currentSource);
 
 	let filteredSources = $derived(
 		(selectedKind === 'anime' ? animeSources : sources).filter((s) => {
@@ -613,37 +615,40 @@
 					}}
 					class="max-h-[60vh] overflow-y-auto p-1.5"
 				>
-					{#if selectedKind !== 'anime'}
-						<!-- Multi option -->
-						<button
-							type="button"
-							onclick={selectMulti}
-							class="dropdown-item flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition {isMultiMode
-								? 'active-item'
-								: ''}"
-						>
-							<span class="icon-wrapper flex h-9 w-9 shrink-0 items-center justify-center rounded-lg">
-								<Layers class="h-4 w-4 text-violet-500" />
-							</span>
-							<div class="min-w-0 flex-1">
-								<span class="truncate text-sm font-medium">Multi (Preferred)</span>
-								<p class="mt-0.5 text-[11px] opacity-60">From Settings</p>
-							</div>
-							{#if isMultiMode}
-								<Check class="h-4 w-4 shrink-0 text-violet-500" />
-							{/if}
-						</button>
+					<!-- Multi option -->
+					<button
+						type="button"
+						onclick={selectMulti}
+						class="dropdown-item flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition {isMultiMode
+							? 'active-item'
+							: ''}"
+					>
+						<span class="icon-wrapper flex h-9 w-9 shrink-0 items-center justify-center rounded-lg">
+							<Layers class="h-4 w-4 text-violet-500" />
+						</span>
+						<div class="min-w-0 flex-1">
+							<span class="truncate text-sm font-medium">Multi (Preferred)</span>
+							<p class="mt-0.5 text-[11px] opacity-60">From Settings</p>
+						</div>
+						{#if isMultiMode}
+							<Check class="h-4 w-4 shrink-0 text-violet-500" />
+						{/if}
+					</button>
 
-						<div class="my-1.5 border-t border-zinc-600/40"></div>
-					{/if}
+					<div class="my-1.5 border-t border-zinc-600/40"></div>
 
 					{#if animeSourcesLoading && selectedKind === 'anime' && matchingSources.length === 0}
 						<div class="flex items-center justify-center gap-2 px-3 py-5 text-xs opacity-70">
 							<Loader2 class="h-4 w-4 animate-spin" />
 							Loading anime sources...
 						</div>
-					{:else if animeSourcesError && selectedKind === 'anime' && matchingSources.length === 0}
-						<p class="px-3 py-4 text-center text-xs text-red-400">{animeSourcesError}</p>
+					{:else if
+						(animeSourcesError || initialAnimeSourcesError) &&
+						selectedKind === 'anime' &&
+						matchingSources.length === 0}
+						<p class="px-3 py-4 text-center text-xs text-red-400">
+							{animeSourcesError || initialAnimeSourcesError}
+						</p>
 					{:else if matchingSources.length === 0}
 						<p class="px-3 py-4 text-center text-xs opacity-60">
 							{filteredSources.length === 0

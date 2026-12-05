@@ -44,17 +44,13 @@
 			homeLayout?: 'merged' | 'sectioned';
 			sections?: SectionItem[];
 			animeSources?: Array<{ id: string; name: string }>;
+			animeSourcesError?: string | null;
 			browseKind?: ContentKind;
 		}
 	);
 
 	let sources = $derived(pageData.sources);
 	let animeSources = $derived(pageData.animeSources ?? []);
-	let isAnimeBrowse = $derived(
-		$page.url.searchParams.has('kind')
-			? ($page.url.searchParams.get('kind') || '').toLowerCase() === 'anime'
-			: pageData.browseKind === 'anime'
-	);
 	let searchQueryOverride = $state<string | null>(null);
 	let searchQuery = $derived(searchQueryOverride ?? pageData.searchQuery);
 	let isMultiOverride = $state<boolean | null>(null);
@@ -65,14 +61,19 @@
 	let mangas = $state<PageData['mangas']>([]);
 	let sections = $state<SectionItem[]>([]);
 	let currentSource = $state<string | null>(null);
-	let browseKind: ContentKind = $derived(
-		isAnimeBrowse
-			? 'anime'
-			: ($page.url.searchParams.get('kind') || '').toLowerCase() === 'novel' ||
-				  isNovelSource(currentSource)
-				? 'novel'
-				: 'comic'
-	);
+	let browseKind: ContentKind = $derived.by(() => {
+		const kind = ($page.url.searchParams.get('kind') || '').toLowerCase();
+		if (kind === 'anime' || kind === 'novel' || kind === 'comic') return kind;
+		const sourceId = currentSource;
+		if (sourceId) {
+			if (animeSources.some((source) => source.id.toLowerCase() === sourceId.toLowerCase())) {
+				return 'anime';
+			}
+			return isNovelSource(sourceId) ? 'novel' : 'comic';
+		}
+		return pageData.browseKind ?? 'comic';
+	});
+	let isAnimeBrowse = $derived(browseKind === 'anime');
 	let currentPage = $state(1);
 	let skipNextServerSync = $state(false);
 	let restoredStaleCache: {
@@ -241,6 +242,7 @@
 		}
 
 		const prefs = preferredSources;
+		const sourceCatalog = url.searchParams.get('kind') === 'anime' ? animeSources : sources;
 		const layout = homeLayout;
 		const multi = isMulti;
 		if (multi && layout === "sectioned" && prefs.length) {
@@ -266,7 +268,7 @@
 				});
 				if (generation !== navGeneration) return false;
 				if (hit?.fresh && Array.isArray(hit.data) && hit.data.length > 0) {
-					const name = sources.find((s) => s.id === sid)?.name || sid;
+					const name = sourceCatalog.find((s) => s.id === sid)?.name || sid;
 					nextSections.push({
 						sourceId: sid,
 						name,
@@ -482,10 +484,7 @@
 	function seriesHref(manga: PageData['mangas'][number]): string {
 		const sourceId = manga.sourceId || '';
 		let id = manga.id.startsWith('/') ? manga.id : `/${manga.id}`;
-		const isAnimeItem =
-			isAnimeBrowse ||
-			sourceId === 'anisail' ||
-			animeSources.some((source) => source.id === sourceId);
+		const isAnimeItem = isAnimeBrowse;
 
 		if (isAnimeItem) {
 			if (sourceId === 'anisail') {
@@ -516,21 +515,8 @@
 		sourceLoadError = '';
 		restoredStaleCache = null;
 
-		if (browser && !targetSource && params.get('kind') === 'anime') {
-			mangas = [];
-			sections = [];
-			currentSource = null;
-			currentPage = pageNum;
-			searchQueryOverride = q;
-			selectedLang = lang;
-			selectedType = type;
-			isMultiOverride = false;
-			updateBrowseUrl(params);
-			loading = false;
-			return;
-		}
-
 		if (browser && targetSource && !sp) {
+			const switchingSource = currentSource !== targetSource;
 			loading = true;
 			const controller = new AbortController();
 			activeSourceRequest = controller;
@@ -580,10 +566,19 @@
 			} catch (error) {
 				if (!controller.signal.aborted && requestGeneration === sourceRequestGeneration) {
 					console.error('[Browse] source load failed:', error);
-					sourceLoadError =
-						error instanceof Error
-							? `${error.message} Your previous list is still available.`
-							: 'Could not load this source. Your previous list is still available.';
+					if (switchingSource) {
+						applySourceList(params, []);
+						updateBrowseUrl(params);
+						sourceLoadError =
+							error instanceof Error
+								? `${error.message} The selected source could not be loaded.`
+								: 'Could not load the selected source.';
+					} else {
+						sourceLoadError =
+							error instanceof Error
+								? `${error.message} Your previous list is still available.`
+								: 'Could not load this source. Your previous list is still available.';
+					}
 				}
 			} finally {
 				if (requestGeneration === sourceRequestGeneration) {
@@ -624,7 +619,8 @@
 						scope: latestScope({ page: p, lang, type, q })
 					});
 					if (hit?.fresh && Array.isArray(hit.data) && hit.data.length > 0) {
-						const name = sources.find((s) => s.id === sid)?.name || sid;
+						const sourceCatalog = params.get('kind') === 'anime' ? animeSources : sources;
+						const name = sourceCatalog.find((s) => s.id === sid)?.name || sid;
 						nextSections.push({
 							sourceId: sid,
 							name,
@@ -1001,6 +997,7 @@
 	<BrowseHeader
 		{sources}
 		{animeSources}
+		animeSourcesError={pageData.animeSourcesError ?? ''}
 		currentSource={currentSource ?? ''}
 		contentKind={browseKind}
 		{searchQuery}
@@ -1097,9 +1094,11 @@
 			<div class="py-16 text-center {isDarkMode ? 'text-zinc-500' : 'text-zinc-400'}">
 				<p>
 					{isAnimeBrowse
-						? currentSource
-							? 'No anime found matching the selected filters.'
-							: 'Select an anime source to browse its latest releases.'
+						? isMulti
+							? 'No anime found from your preferred sources.'
+							: currentSource
+								? 'No anime found matching the selected filters.'
+								: 'Select an anime source to browse its latest releases.'
 						: 'No manga found matching the selected filters.'}
 				</p>
 				<p class="mt-2 text-sm">
@@ -1374,9 +1373,11 @@
 			<div class="py-16 text-center {isDarkMode ? 'text-zinc-500' : 'text-zinc-400'}">
 				<p>
 					{isAnimeBrowse
-						? currentSource
-							? 'No anime found matching the selected filters.'
-							: 'Select an anime source to browse its latest releases.'
+						? isMulti
+							? 'No anime found from your preferred sources.'
+							: currentSource
+								? 'No anime found matching the selected filters.'
+								: 'Select an anime source to browse its latest releases.'
 						: 'No manga found matching the selected filters.'}
 				</p>
 				{#if isMulti}
