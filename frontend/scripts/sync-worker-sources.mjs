@@ -179,6 +179,13 @@ function rewriteImportsForWorker(content) {
 	return out;
 }
 
+function rewriteImportsForAnimeWorker(content) {
+	return content.replace(
+		/from\s+['"]\.\.\/\.\.\/\.\.\/lib\/cfCookieJar(?:\.js)?['"]/g,
+		"from '../../../cfCookieJar'"
+	);
+}
+
 function rewriteImportsForFamily(content) {
 	let out = content;
 
@@ -452,7 +459,11 @@ function main() {
 		}
 		const isAnime = info.kind === 'anime';
 		const dest = path.join(isAnime ? WORKER_ANIME_IMPL : WORKER_IMPL, info.filename);
-		copyAndRewrite(info.absPath, dest, isAnime ? (content) => content : rewriteImportsForWorker);
+		copyAndRewrite(
+			info.absPath,
+			dest,
+			isAnime ? rewriteImportsForAnimeWorker : rewriteImportsForWorker
+		);
 		console.log(`   ✓ ${info.filename}  (${id} → ${info.className}) [${info.kind}]`);
 	}
 

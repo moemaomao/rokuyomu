@@ -33,6 +33,10 @@
 	import { toggleBookmark, isBookmarked } from '$lib/stores/bookmark.svelte';
 	import { toggleNotification, isNotified } from '$lib/stores/notification.svelte';
 	import { saveReading } from '$lib/stores/history';
+	import {
+		getReadSets,
+		markChapterRead
+	} from '$lib/utils/readChapters';
 	import coverNotFound from '$lib/assets/cover not found.jpg';
 	import type { AnimeEpisode, AnimeStreamSource } from '$lib/server/sources/types-anime';
 	import {
@@ -63,6 +67,8 @@
 	const downloadStreams = $derived(streams.filter((s) => s.type === 'download'));
 	let bookmarked = $state(false);
 	let notified = $state(false);
+	let readEpisodeIds = $state<Set<string>>(new Set());
+	let readEpisodeNumbers = $state<Set<number>>(new Set());
 	let shareCopied = $state(false);
 	let shareError = $state('');
 	let sortNewest = $state(true);
@@ -119,6 +125,7 @@
 	onMount(() => {
 		bookmarked = isBookmarked(data.anime.id, data.source);
 		notified = isNotified(data.anime.id, data.source);
+		refreshReadEpisodes();
 		void refreshOfflineEpisodes();
 		const episodeToResume = new URLSearchParams(window.location.search).get('episode');
 		if (episodeToResume) {
@@ -133,14 +140,30 @@
 		window.addEventListener('bookmarks-changed', updateActions);
 		window.addEventListener('notifications-changed', updateActions);
 		const updateOfflineEpisodes = () => void refreshOfflineEpisodes();
+		const updateReadEpisodes = () => refreshReadEpisodes();
 		window.addEventListener('offline-anime-episodes-changed', updateOfflineEpisodes);
+		window.addEventListener('read-chapters-changed', updateReadEpisodes);
 		return () => {
 			window.removeEventListener('bookmarks-changed', updateActions);
 			window.removeEventListener('notifications-changed', updateActions);
 			window.removeEventListener('offline-anime-episodes-changed', updateOfflineEpisodes);
+			window.removeEventListener('read-chapters-changed', updateReadEpisodes);
 			if (offlineObjectUrl) URL.revokeObjectURL(offlineObjectUrl);
 		};
 	});
+
+	function refreshReadEpisodes() {
+		const sets = getReadSets(data.source, data.anime.id);
+		readEpisodeIds = sets.ids;
+		readEpisodeNumbers = sets.nums;
+	}
+
+	function isEpisodeRead(episode: AnimeEpisode): boolean {
+		return (
+			readEpisodeIds.has(String(episode.id)) ||
+			(Number.isFinite(episode.number) && readEpisodeNumbers.has(episode.number))
+		);
+	}
 
 	async function refreshOfflineEpisodes() {
 			try {
@@ -270,6 +293,10 @@
 
 	async function selectEpisode(episode: AnimeEpisode) {
 		if (!selectedEpisode) scrollBeforePlayer = window.scrollY;
+		if (!isEpisodeRead(episode)) {
+			markChapterRead(data.source, data.anime.id, episode.id, episode.number);
+			refreshReadEpisodes();
+		}
 		selectedEpisode = episode;
 		void saveReading({
 			mangaId: data.anime.id,
@@ -1055,11 +1082,12 @@
 									<button
 										type="button"
 										onclick={() => selectEpisode(episode)}
-										class="detail-chapter-text episode-card group relative flex min-h-[60px] w-full min-w-0 flex-col justify-center rounded-[10px] border px-3 py-3 pr-16 text-left hover:border-blue-500/40"
+										class="detail-chapter-text episode-card group relative flex min-h-[60px] w-full min-w-0 flex-col justify-center rounded-[10px] border px-3 py-3 pr-24 text-left hover:border-blue-500/40"
 										class:episode-card-active={selectedEpisode?.id === episode.id}
+										class:episode-card-read={isEpisodeRead(episode)}
 									>
 										<Play
-											class="absolute top-1/2 right-9 h-4 w-4 -translate-y-1/2 text-[var(--accent)] transition group-hover:scale-110"
+											class="absolute top-1/2 right-11 left-auto h-4 w-4 -translate-y-1/2 text-[var(--accent)] transition group-hover:scale-110"
 										/>
 										<span class="detail-title line-clamp-2 text-[12px] leading-tight font-bold">
 											Episode {episode.number}
@@ -1395,13 +1423,29 @@
 		padding-bottom: 2rem;
 	}
 	.episode-card {
-		background: rgba(0, 0, 0, 0.2);
+		background: rgba(255, 255, 255, 0.06);
 		border-color: rgba(255, 255, 255, 0.16);
 		color: #f4f4f5;
 	}
 	.episode-card-active {
 		border-color: color-mix(in srgb, var(--accent) 70%, white);
 		background: color-mix(in srgb, var(--accent) 15%, transparent);
+	}
+	.episode-card-read {
+		background: rgba(0, 0, 0, 0.42) !important;
+	}
+	.episode-card-read .detail-title {
+		color: #a1a1aa !important;
+		font-weight: 600 !important;
+	}
+	.episode-card-read .detail-muted {
+		color: #71717a !important;
+	}
+	.episode-card-read:hover {
+		background: rgba(0, 0, 0, 0.36) !important;
+	}
+	.episode-card-read:hover .detail-title {
+		color: #d4d4d8 !important;
 	}
 	.episode-list {
 		grid-template-columns: minmax(0, 1fr);
@@ -1588,6 +1632,18 @@
 	:global(html.light) .episode-card-active {
 		background: color-mix(in srgb, var(--accent) 22%, white);
 		border-color: color-mix(in srgb, var(--accent) 70%, #18181b);
+	}
+	:global(html.light) .episode-card-read {
+		background: rgba(0, 0, 0, 0.27) !important;
+	}
+	:global(html.light) .episode-card-read:hover {
+		background: rgba(0, 0, 0, 0.12) !important;
+	}
+	:global(html.light) .episode-card-read .detail-title {
+		color: #626262 !important;
+	}
+	:global(html.light) .episode-card-read .detail-muted {
+		color: #71717a !important;
 	}
 	:global(html.light) .episode-thumbs .episode-card {
 		color: white;
