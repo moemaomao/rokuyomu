@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { PageData } from './$types';
 	import { onMount, tick } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 	import {
 		ArrowDownWideNarrow,
 		Bookmark,
@@ -22,21 +23,32 @@
 		ListVideo,
 		List,
 		Loader2,
-		Play,
 		Rows3,
 		Share2,
 		Star,
 		Download,
 		Trash2,
-		X
+		X,
+		WifiOff
 	} from 'lucide-svelte';
-	import { toggleBookmark, isBookmarked } from '$lib/stores/bookmark.svelte';
+	import {
+		toggleBookmark,
+		isBookmarked,
+		normalizeMangaId
+	} from '$lib/stores/bookmark.svelte';
 	import { toggleNotification, isNotified } from '$lib/stores/notification.svelte';
 	import { saveReading } from '$lib/stores/history';
 	import {
 		getReadSets,
 		markChapterRead
 	} from '$lib/utils/readChapters';
+	import {
+		getLibraryDir,
+		getLibraryRoot,
+		requestStoredLibraryRoot,
+		sanitizePathSegment
+	} from '$lib/utils/localFs';
+	import { downloadEpisodeToDisk } from '$lib/utils/offlineEpisode';
 	import coverNotFound from '$lib/assets/cover not found.jpg';
 	import type { AnimeEpisode, AnimeStreamSource } from '$lib/server/sources/types-anime';
 	import {
@@ -80,6 +92,7 @@
 	let activeEpisodeTab = $state<'episodes' | 'offline'>('episodes');
 	let offlineEpisodes = $state<OfflineAnimeEpisode[]>([]);
 	let downloadingEpisodes = $state<Set<string>>(new Set());
+	let downloadProgress = new SvelteMap<string, number>();
 	let episodeDownloadError = $state('');
 	let offlineObjectUrl = '';
 	let scrollBeforePlayer: number | null = null;
@@ -191,9 +204,13 @@
 			}
 	}
 
-	function episodeIsOffline(episodeId: string): boolean {
-		const normalized = episodeId.replace(/\/+$/, '');
-		return offlineEpisodes.some((episode) => episode.episodeId.replace(/\/+$/, '') === normalized);
+	function episodeIsOffline(episode: AnimeEpisode): boolean {
+		const normalizedId = normalizeMangaId(episode.id);
+		return offlineEpisodes.some(
+			(savedEpisode) =>
+				normalizeMangaId(savedEpisode.episodeId) === normalizedId ||
+				savedEpisode.episodeNumber === episode.number
+		);
 	}
 
 	function markEpisodeDownloading(episodeId: string, downloading: boolean) {
@@ -204,6 +221,7 @@
 	}
 
 	function toStreamProxy(url: string, referer?: string): string {
+		if (/^(blob:|data:)/i.test(url)) return url;
 		const params = new URLSearchParams({ url });
 		if (referer) params.set('referer', referer);
 		return `/api/stream-proxy?${params.toString()}`;
@@ -212,11 +230,17 @@
 	async function downloadEpisode(episode: AnimeEpisode, event: MouseEvent) {
 		event.preventDefault();
 		event.stopPropagation();
-		if (downloadingEpisodes.has(episode.id) || episodeIsOffline(episode.id)) return;
+		if (downloadingEpisodes.has(episode.id) || episodeIsOffline(episode)) return;
 
 		episodeDownloadError = '';
 		markEpisodeDownloading(episode.id, true);
 		try {
+			const rootHandle =
+				(await getLibraryRoot()) ?? (await requestStoredLibraryRoot());
+			if (!rootHandle) {
+				throw new Error('Connect your library folder before downloading episodes.');
+			}
+
 			const params = new URLSearchParams({ source: data.source, id: episode.id });
 			const streamResponse = await fetch(`/api/anime/episode-streams?${params}`);
 			const streamResult = (await streamResponse.json()) as {
@@ -226,9 +250,19 @@
 			if (!streamResponse.ok) {
 				throw new Error(streamResult.error || 'Could not load episode streams.');
 			}
-			const stream = streamResult.streams?.find((item) => item.type === 'mp4');
+			const downloadableStreams =
+				streamResult.streams?.filter((item) => item.type === 'mp4' || item.type === 'hls') || [];
+			const selectedStream =
+				selectedEpisode?.id === episode.id &&
+				(activeStream?.type === 'mp4' || activeStream?.type === 'hls')
+					? activeStream
+					: undefined;
+			const stream =
+				selectedStream ||
+				downloadableStreams.find((item) => item.type === 'mp4') ||
+				downloadableStreams.find((item) => item.type === 'hls');
 			if (!stream) {
-				throw new Error('This source has no direct MP4 stream to save offline.');
+				throw new Error('This source has no downloadable MP4 or HLS stream.');
 			}
 
 			const sourceReferers: Record<string, string> = {
@@ -237,12 +271,27 @@
 			};
 			const referer =
 				stream.headers?.Referer || stream.headers?.referer || sourceReferers[data.source];
-			const videoResponse = await fetch(toStreamProxy(stream.url, referer));
-			if (!videoResponse.ok) {
-				throw new Error(`Video download failed (${videoResponse.status}).`);
+			const libraryDir = await getLibraryDir(rootHandle);
+			if (!libraryDir) {
+				throw new Error('Unable to access the library download folder.');
 			}
-			const video = await videoResponse.blob();
-			if (!video.size) throw new Error('The downloaded video is empty.');
+			const animeRootDir = await libraryDir.getDirectoryHandle('Anime', { create: true });
+			const animeDir = await animeRootDir.getDirectoryHandle(
+				sanitizePathSegment(data.anime.title),
+				{ create: true }
+			);
+			const isHls = stream.type === 'hls' || /\.m3u8(?:[?#]|$)/i.test(stream.url);
+			const fileName = `Episode ${episode.number}.${isHls ? 'ts' : 'mp4'}`;
+			const mimeType = isHls ? 'video/mp2t' : 'video/mp4';
+			const fileHandle = await downloadEpisodeToDisk({
+				streamUrl: toStreamProxy(stream.url, referer),
+				targetDirHandle: animeDir,
+				fileName,
+				concurrency: 4,
+				onProgress: ({ percent }) => {
+					downloadProgress.set(episode.id, percent);
+				}
+			});
 
 			await saveOfflineAnimeEpisode({
 				sourceId: data.source,
@@ -253,8 +302,10 @@
 				episodeNumber: episode.number,
 				date: episode.date,
 				streamLabel: stream.label,
-				mimeType: video.type || 'video/mp4',
-				video
+				mimeType,
+				fileHandle,
+				targetDirHandle: animeDir,
+				fileName
 			});
 			await refreshOfflineEpisodes();
 		} catch (error) {
@@ -265,6 +316,7 @@
 					: 'Unable to save this episode offline. The stream may block downloads.';
 		} finally {
 			markEpisodeDownloading(episode.id, false);
+			downloadProgress.delete(episode.id);
 		}
 	}
 
@@ -350,8 +402,15 @@
 		try {
 			const offlineEpisode = await getOfflineAnimeEpisode(data.source, episode.id);
 			if (offlineEpisode) {
+				const file = offlineEpisode.fileHandle
+					? await offlineEpisode.fileHandle.getFile()
+					: offlineEpisode.video;
+				if (!file) throw new Error('The offline episode file is unavailable.');
 				if (request !== streamRequest) return;
-				offlineObjectUrl = URL.createObjectURL(offlineEpisode.video);
+				const videoBlob = offlineEpisode.mimeType
+					? file.slice(0, file.size, offlineEpisode.mimeType)
+					: file;
+				offlineObjectUrl = URL.createObjectURL(videoBlob);
 				const offlineStream: AnimeStreamSource = {
 					label: 'Offline',
 					url: offlineObjectUrl,
@@ -1105,7 +1164,11 @@
 								class:episode-thumbs={viewMode === 'grid-thumb'}
 							>
 								{#each visibleEpisodes as episode (`${episode.id}-${episode.number}`)}
-									<div class="episode-entry relative min-w-0">
+									<div
+										class="episode-entry relative min-w-0"
+										class:episode-entry-downloading={downloadingEpisodes.has(episode.id)}
+										style={`--episode-progress: ${downloadProgress.get(episode.id) ?? 0}%`}
+									>
 										<button
 											type="button"
 											onclick={() => selectEpisode(episode)}
@@ -1113,9 +1176,6 @@
 											class:episode-card-active={selectedEpisode?.id === episode.id}
 											class:episode-card-read={isEpisodeRead(episode)}
 										>
-											<Play
-												class="absolute top-1/2 right-11 left-auto h-4 w-4 -translate-y-1/2 text-[var(--accent)] transition group-hover:scale-110"
-											/>
 											<span class="detail-title line-clamp-2 text-[12px] leading-tight font-bold">
 												Episode {episode.number}
 											</span>
@@ -1133,23 +1193,44 @@
 											>
 												<Trash2 class="h-4 w-4" />
 											</button>
+										{:else if episodeIsOffline(episode)}
+											<span
+												class="episode-download-button absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-emerald-500"
+												role="status"
+												title="Episode available offline"
+												aria-label="Episode {episode.number} available offline"
+											>
+												<WifiOff class="h-4 w-4" />
+											</span>
 										{:else}
 											<button
 												type="button"
 												onclick={(event) => downloadEpisode(episode, event)}
-												disabled={episodeIsOffline(episode.id) || downloadingEpisodes.has(episode.id)}
+												disabled={downloadingEpisodes.has(episode.id)}
 												class="episode-download-button absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md disabled:opacity-70"
-												title={episodeIsOffline(episode.id) ? 'Saved offline' : 'Download episode for offline'}
-												aria-label={episodeIsOffline(episode.id) ? 'Episode already saved offline' : 'Download episode {episode.number}'}
+												title={downloadingEpisodes.has(episode.id)
+													? `Downloading ${downloadProgress.get(episode.id) ?? 0}%`
+													: 'Download episode for offline'}
+												aria-label={downloadingEpisodes.has(episode.id)
+													? `Downloading episode ${episode.number}: ${downloadProgress.get(episode.id) ?? 0}%`
+													: 'Download episode {episode.number}'}
 											>
 												{#if downloadingEpisodes.has(episode.id)}
 													<Loader2 class="h-4 w-4 animate-spin" />
-												{:else if episodeIsOffline(episode.id)}
-													<Check class="h-4 w-4" />
 												{:else}
 													<Download class="h-4 w-4" />
 												{/if}
 											</button>
+										{/if}
+										{#if downloadingEpisodes.has(episode.id)}
+											<span
+												class="episode-download-progress"
+												role="progressbar"
+												aria-label="Downloading episode {episode.number}"
+												aria-valuemin="0"
+												aria-valuemax="100"
+												aria-valuenow={downloadProgress.get(episode.id) ?? 0}
+											>{downloadProgress.get(episode.id) ?? 0}%</span>
 										{/if}
 									</div>
 								{/each}
@@ -1176,7 +1257,7 @@
 					{/if}
 					{#if activeEpisodeTab === 'episodes'}
 						<p class="detail-muted mt-2 text-[11px]">
-							Offline saving requires a direct MP4 stream. Embedded and HLS-only servers cannot be saved.
+							Choose a quality in Video server before downloading. Otherwise, the first MP4 stream (or HLS if unavailable) is used.
 						</p>
 					{/if}
 				</section>
@@ -1472,6 +1553,40 @@
 		background: rgba(255, 255, 255, 0.06);
 		border-color: rgba(255, 255, 255, 0.16);
 		color: #f4f4f5;
+	}
+	.episode-entry-downloading {
+		z-index: 1;
+	}
+	.episode-entry-downloading .episode-card {
+		border-color: rgba(34, 197, 94, 0.8);
+		isolation: isolate;
+	}
+	.episode-entry-downloading .episode-card::before {
+		position: absolute;
+		z-index: -1;
+		inset: 0 auto 0 0;
+		width: var(--episode-progress);
+		border-radius: inherit;
+		background: rgba(34, 197, 94, 0.42);
+		content: '';
+		pointer-events: none;
+		transition: width 120ms linear;
+	}
+	.episode-download-progress {
+		position: absolute;
+		z-index: 3;
+		top: -0.5rem;
+		right: 0.5rem;
+		padding: 0.15rem 0.4rem;
+		border: 1px solid rgba(34, 197, 94, 0.8);
+		border-radius: 9999px;
+		background: #18181b;
+		color: #bbf7d0;
+		font-size: 10px;
+		font-weight: 700;
+		line-height: 1;
+		font-variant-numeric: tabular-nums;
+		pointer-events: none;
 	}
 	.episode-card-active {
 		border-color: color-mix(in srgb, var(--accent) 70%, white);

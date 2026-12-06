@@ -24,12 +24,18 @@
 		Trash2,
 		HardDrive,
 		BookOpen,
-		Download
+		Download,
+		Clapperboard,
+		Play,
+		X
 	} from 'lucide-svelte';
 	import {
 		countOfflineMangaChapters,
 		getFirstOfflineChapterHref,
-		listAllOfflineMangaChapters
+		listAllOfflineMangaChapters,
+		listAllOfflineAnimeEpisodes,
+		deleteOfflineAnimeEpisode,
+		type OfflineAnimeEpisode
 	} from '$lib/utils/offlineChapter';
 	import { isNovelSource, chapterHref } from '$lib/utils/novelSources';
 	import { proxyImage } from '$lib/utils/image';
@@ -50,6 +56,9 @@
 	let prefs = $state<AppPreferences>(getPreferences());
 	let busy = $state(false);
 	let offlineMangaCount = $state(0);
+	let offlineAnimeEpisodes = $state<OfflineAnimeEpisode[]>([]);
+	let activeAnimeEpisode = $state<OfflineAnimeEpisode | null>(null);
+	let activeAnimeVideoUrl = $state('');
 	let removingKeys = $state<Set<string>>(new Set());
 	let syncingKey = $state('');
 	let syncingBookmarks = $state(false);
@@ -114,7 +123,12 @@
 	async function load() {
 		diskOk = librarySupportsDisk();
 		folderStatus = await getLibraryFolderStatus();
-		offlineMangaCount = await countOfflineMangaChapters();
+		const [mangaCount, animeEpisodes] = await Promise.all([
+			countOfflineMangaChapters(),
+			listAllOfflineAnimeEpisodes()
+		]);
+		offlineMangaCount = mangaCount;
+		offlineAnimeEpisodes = animeEpisodes;
 		if (!isLibraryReady()) {
 			items = sortedItems(await ensureLibraryLoaded());
 		} else {
@@ -560,6 +574,47 @@
 		}
 	}
 
+	async function playOfflineAnime(episode: OfflineAnimeEpisode) {
+		try {
+			const file = episode.fileHandle
+				? await episode.fileHandle.getFile()
+				: episode.video;
+			if (!file) throw new Error('The saved video file is unavailable.');
+
+			if (activeAnimeVideoUrl) URL.revokeObjectURL(activeAnimeVideoUrl);
+			const videoBlob = episode.mimeType
+				? file.slice(0, file.size, episode.mimeType)
+				: file;
+			activeAnimeVideoUrl = URL.createObjectURL(videoBlob);
+			activeAnimeEpisode = episode;
+		} catch (error) {
+			console.error('[download] failed to play offline anime episode', episode.key, error);
+			msg =
+				error instanceof Error
+					? `Could not open "${episode.animeTitle} · Episode ${episode.episodeNumber}": ${error.message}`
+					: 'Could not open the offline anime video.';
+		}
+	}
+
+	function closeOfflineAnimePlayer() {
+		if (activeAnimeVideoUrl) URL.revokeObjectURL(activeAnimeVideoUrl);
+		activeAnimeVideoUrl = '';
+		activeAnimeEpisode = null;
+	}
+
+	async function handleRemoveOfflineAnime(episode: OfflineAnimeEpisode) {
+		try {
+			await deleteOfflineAnimeEpisode(episode.sourceId, episode.episodeId);
+			if (activeAnimeEpisode?.key === episode.key) closeOfflineAnimePlayer();
+			offlineAnimeEpisodes = offlineAnimeEpisodes.filter((item) => item.key !== episode.key);
+		} catch (error) {
+			console.error('[download] failed to remove offline anime episode', episode.key, error);
+			msg =
+				error instanceof Error
+					? `Could not remove "${episode.animeTitle} · Episode ${episode.episodeNumber}": ${error.message}`
+					: 'Could not remove the offline anime video.';
+		}
+	}
 
 	function listChapterFlag(lang?: string): string {
 		const l = String(lang || '')
@@ -863,11 +918,22 @@
 			void load();
 		};
 		window.addEventListener('library-changed', onLib);
+		const onOfflineAnime = () => {
+			void listAllOfflineAnimeEpisodes()
+				.then((episodes) => (offlineAnimeEpisodes = episodes))
+				.catch((error) => {
+					console.error('[download] failed to refresh offline anime videos', error);
+					msg = 'Could not refresh offline anime videos.';
+				});
+		};
+		window.addEventListener('offline-anime-episodes-changed', onOfflineAnime);
 		const t = setTimeout(() => void load(), 300);
 		return () => {
 			unsubPrefs();
 			window.removeEventListener('library-changed', onLib);
+			window.removeEventListener('offline-anime-episodes-changed', onOfflineAnime);
 			clearTimeout(t);
+			if (activeAnimeVideoUrl) URL.revokeObjectURL(activeAnimeVideoUrl);
 		};
 	});
 </script>
@@ -966,7 +1032,7 @@
 				Download
 			</h1>
 			<p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-				{items.length} title(s) · offline mirror of bookmarks · files on your disk
+				{items.length} title(s) · {offlineAnimeEpisodes.length} anime video(s) · files on your disk
 			</p>
 		</div>
 		<div class="flex flex-wrap gap-2">
@@ -1073,6 +1139,39 @@
 		</p>
 	{/if}
 
+	{#if activeAnimeEpisode && activeAnimeVideoUrl}
+		<section class="mb-6 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900/40">
+			<div class="mb-2 flex items-center justify-between gap-3">
+				<div class="min-w-0">
+					<p class="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+						{activeAnimeEpisode.animeTitle} · Episode {activeAnimeEpisode.episodeNumber}
+					</p>
+					<p class="truncate text-xs text-zinc-500 dark:text-zinc-400">
+						{activeAnimeEpisode.episodeTitle} · {activeAnimeEpisode.streamLabel}
+					</p>
+				</div>
+				<button
+					type="button"
+					onclick={closeOfflineAnimePlayer}
+					class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-300 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+					aria-label="Close offline anime player"
+					title="Close player"
+				>
+					<X class="h-4 w-4" />
+				</button>
+			</div>
+			<!-- svelte-ignore a11y_media_has_caption -->
+			<video
+				src={activeAnimeVideoUrl}
+				controls
+				autoplay
+				playsinline
+				class="aspect-video w-full rounded-lg bg-black"
+				aria-label="{activeAnimeEpisode.animeTitle} episode {activeAnimeEpisode.episodeNumber}"
+			></video>
+		</section>
+	{/if}
+
 	<div
 		class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-900/40"
 	>
@@ -1120,7 +1219,7 @@
 					Chrome/Edge: pick a parent folder once — the app creates
 					<code
 						class="rounded bg-zinc-200/80 px-1 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-300"
-						>Rokuyomu/Download/Manga|Novel/…</code
+						>Rokuyomu/Download/Manga|Novel|Anime/…</code
 					>
 					and
 					<code
@@ -1130,6 +1229,7 @@
 					(JSON + covers) automatically.
 				</li>
 				<li>Manga chapters save as image folders; novels save PDF/EPUB (+ .txt for offline restore). Removing a title deletes its offline chapters from the app, but files on disk stay. Pick the folder again to re-import.</li>
+				<li>Anime episodes are listed below and saved in the selected folder under <code>Download/Anime/</code>.</li>
 				<li>
 					<strong>Download</strong> batch-downloads remaining chapters;
 					<strong>Sync</strong> (per card or Sync Updates) refreshes latest chapter and sorts by
@@ -1147,18 +1247,69 @@
 		</div>
 	</div>
 
-	{#if items.length === 0 && offlineMangaCount === 0}
+	{#if offlineAnimeEpisodes.length > 0}
+		<section class="mb-6">
+			<div class="mb-3 flex items-center justify-between border-b border-zinc-200 pb-2 dark:border-zinc-800">
+				<h2 class="flex items-center gap-2 text-base font-semibold text-zinc-900 dark:text-zinc-100">
+					<Clapperboard class="h-5 w-5 text-emerald-500" />
+					Offline anime videos
+				</h2>
+				<span class="text-xs text-zinc-500 dark:text-zinc-400">{offlineAnimeEpisodes.length} episode(s)</span>
+			</div>
+			<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+				{#each offlineAnimeEpisodes as episode (episode.key)}
+					<article class="flex min-w-0 items-center gap-3 rounded-xl border border-zinc-200 bg-white p-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/30 dark:shadow-none">
+						<div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+							<Clapperboard class="h-5 w-5" />
+						</div>
+						<div class="min-w-0 flex-1">
+							<p class="truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100" title={episode.animeTitle}>
+								{episode.animeTitle}
+							</p>
+							<p class="truncate text-xs text-zinc-600 dark:text-zinc-300">
+								{episode.episodeTitle || `Episode ${episode.episodeNumber}`}
+							</p>
+							<p class="truncate text-[10px] text-zinc-400 dark:text-zinc-500" title={episode.streamLabel}>
+								{episode.streamLabel} · {episode.fileName || episode.mimeType}
+							</p>
+						</div>
+						<div class="flex shrink-0 items-center gap-1.5">
+							<button
+								type="button"
+								onclick={() => void playOfflineAnime(episode)}
+								class="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
+								title="Play offline episode"
+								aria-label="Play {episode.animeTitle} episode {episode.episodeNumber}"
+							>
+								<Play class="h-4 w-4" />
+							</button>
+							<button
+								type="button"
+								onclick={() => void handleRemoveOfflineAnime(episode)}
+								class="flex h-8 w-8 items-center justify-center rounded-lg border border-red-400/40 bg-red-50 text-red-600 transition hover:bg-red-500 hover:text-white dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400"
+								title="Delete offline video"
+								aria-label="Delete {episode.animeTitle} episode {episode.episodeNumber}"
+							>
+								<Trash2 class="h-4 w-4" />
+							</button>
+						</div>
+					</article>
+				{/each}
+			</div>
+		</section>
+	{/if}
+
+	{#if items.length === 0 && offlineMangaCount === 0 && offlineAnimeEpisodes.length === 0}
 		<div
 			class="flex flex-col items-center justify-center py-16 text-center text-zinc-500 dark:text-zinc-500"
 		>
 			<BookOpen class="mb-3 h-12 w-12 opacity-40" />
 			<p class="text-base font-medium text-zinc-700 dark:text-zinc-400">No downloads yet.</p>
 			<p class="mt-1 max-w-sm text-xs text-zinc-500 opacity-80">
-				Click <strong>Sync Bookmarks</strong> or download a chapter from a title page — entries
-				will show up here.
+				Download an episode or chapter, or click <strong>Sync Bookmarks</strong> — saved items will show up here.
 			</p>
 		</div>
-	{:else if items.length === 0}
+	{:else if items.length === 0 && offlineMangaCount > 0}
 		<div class="col-span-full rounded-xl border border-zinc-200 p-6 text-center dark:border-zinc-800">
 			<p class="text-sm font-medium text-zinc-800 dark:text-zinc-200">
 				{offlineMangaCount} offline manga chapter(s) are ready to export.
@@ -1167,7 +1318,7 @@
 				Use <strong>Export offline manga</strong> above to copy them to your computer.
 			</p>
 		</div>
-	{:else}
+	{:else if items.length > 0}
 		<div class="grid grid-cols-3 gap-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
 			{#each items as e (e.key)}
 				<div

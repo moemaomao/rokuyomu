@@ -41,7 +41,10 @@ export type OfflineAnimeEpisode = {
 	date?: string;
 	streamLabel: string;
 	mimeType: string;
-	video: Blob;
+	video?: Blob;
+	fileHandle?: FileSystemFileHandle;
+	targetDirHandle?: FileSystemDirectoryHandle;
+	fileName?: string;
 	savedAt: number;
 };
 
@@ -457,7 +460,11 @@ export async function listOfflineNovelChapters(
 export async function saveOfflineAnimeEpisode(
 	episode: Omit<OfflineAnimeEpisode, 'key' | 'savedAt'>
 ): Promise<void> {
-	if (!episode.video.size) throw new Error('No video data to save offline');
+	const hasVideoBlob = Boolean(episode.video?.size);
+	const hasDiskFile = Boolean(episode.fileHandle && episode.targetDirHandle && episode.fileName);
+	if (!hasVideoBlob && !hasDiskFile) {
+		throw new Error('No video file or disk handle to save offline');
+	}
 	const db = await getDB();
 	const entry: OfflineAnimeEpisode = {
 		...episode,
@@ -509,6 +516,11 @@ export async function listOfflineAnimeEpisodes(
 		.sort((left, right) => left.episodeNumber - right.episodeNumber);
 }
 
+export async function listAllOfflineAnimeEpisodes(): Promise<OfflineAnimeEpisode[]> {
+	const db = await getDB();
+	return (await db.getAll('animeEpisodes')).sort((left, right) => right.savedAt - left.savedAt);
+}
+
 export async function deleteOfflineAnimeEpisode(
 	sourceId: string,
 	episodeId: string
@@ -517,6 +529,17 @@ export async function deleteOfflineAnimeEpisode(
 	const candidates = new Set([chapterKey(sourceId, episodeId)]);
 	const segment = String(episodeId).split('/').filter(Boolean).pop();
 	if (segment) candidates.add(chapterKey(sourceId, segment));
+	const entries = await Promise.all(
+		Array.from(candidates, (key) => db.get('animeEpisodes', key))
+	);
+	for (const entry of entries) {
+		if (!entry?.targetDirHandle || !entry.fileName) continue;
+		try {
+			await entry.targetDirHandle.removeEntry(entry.fileName);
+		} catch (error) {
+			if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error;
+		}
+	}
 	await Promise.all(Array.from(candidates, (key) => db.delete('animeEpisodes', key)));
 	notifyOfflineAnimeEpisodesChanged();
 }
