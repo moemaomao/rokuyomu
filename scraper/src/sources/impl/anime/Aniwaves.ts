@@ -13,17 +13,12 @@
  *   series  : {slug}-{id}          e.g. ao-no-hako-season-2-82776
  *   episode : {id}/ep-{n}          e.g. 82776/ep-9
  *
- * CF: BaseAnimeSource.fetchHtml → fetchWithCf
- *
- * FIXES (2026-12):
- * - Fixed server list query encoding bug
- * - Resolve VhsCDN / play.vhscdn.to embeds via getSources → direct m3u8
- *   (raw embeds blocked by CSP frame-ancestors on localhost)
- * - Skip pure embeds that cannot be resolved
+ * CF: hardcode CF_CLEARANCE di bawah + setCfSession di constructor
  */
 
 import * as cheerio from 'cheerio';
 import { BaseAnimeSource } from '../../BaseAnimeSource';
+import { setCfSession } from '../../../lib/cfCookieJar';
 import type {
 	Anime,
 	AnimeDetails,
@@ -35,37 +30,35 @@ import type {
 
 const PER_PAGE_TARGET = 24;
 
+const CF_CLEARANCE =
+	'CjxaZ5VUErrgEXaxLOVnv_fCg2eEyE_2dHjwFpDxV4nbcQxY8msaTEzkL2jhYZhzcnkKrwaJ1JsoaSp0MUkMA3-Gfhd14RVclTk8mjwD7KWbOxGE4qcTrdA4BCPBmzIZGmP8jM-m9R-M7EmmWNYb-8EX4HkHSdjytB9fOXWMG6Cj0hODpp31ySbl3QYllEwPAkq3OrxgkR-16g-1a1QGoYSHE-FkbYqn9LGzVz9LiUcZapgU5tZ4fB5herZXuQXsp4RMf3zh3FLT7EIbZBh08LOxSW_8R7GtOfmZhgzudwWif12RVHgSktYkaqpLuHumfu9RHF2uSUQWnnelAm6RhZIBoKJFjbUk8ZajrPAg5r-q4a1eYg';
+
+const CF_USER_AGENT =
+	'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+const CF_EXTRA_COOKIES = '';
+
+const CF_TTL_MS = 4 * 60 * 60 * 1000;
+
+function buildCfCookieHeader(): string {
+	const raw = (CF_CLEARANCE || '').trim();
+	if (!raw || raw.startsWith('PASTE_')) return '';
+	const clearance = raw.includes('cf_clearance=') ? raw : `cf_clearance=${raw}`;
+	const extra = (CF_EXTRA_COOKIES || '').trim();
+	return extra ? `${clearance}; ${extra}` : clearance;
+}
+
 export class AniwavesSource extends BaseAnimeSource implements IAnimeSource {
 	id = 'aniwaves';
 	name = 'Aniwaves';
 	baseUrl = 'https://aniwaves.tv';
 
-	/**
-	 * Cookies for CF are NOT hardcoded (they expire).
-	 * Set on the scraper process (no Byparr required):
-	 *
-	 *   CF_COOKIE_aniwaves.tv=cf_clearance=...; __cf_bm=...
-	 *   CF_UA_aniwaves.tv=Mozilla/5.0 ...   # MUST match the browser that got clearance
-	 *
-	 * Or shortcuts:
-	 *   ANIWAVES_COOKIE=...
-	 *   ANIWAVES_UA=...
-	 *
-	 * How to get them:
-	 *   1. Open https://aniwaves.tv in Chrome, pass any challenge
-	 *   2. DevTools → Application → Cookies → aniwaves.tv
-	 *   3. Copy cf_clearance (+ __cf_bm if present)
-	 *   4. Copy the exact User-Agent from DevTools → Network → any request headers
-	 *   5. Set env on scraper and restart. Refresh every few hours when CF expires.
-	 */
 	constructor() {
 		super();
+		const ua = (CF_USER_AGENT || '').trim() || this.headers['User-Agent'];
 		this.headers = {
 			...this.headers,
-			'User-Agent':
-				(typeof process !== 'undefined' &&
-					(process.env.ANIWAVES_UA || process.env.CF_UA_aniwaves_tv || process.env.CF_UA || '').trim()) ||
-				'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+			'User-Agent': ua,
 			Accept:
 				'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
 			'Accept-Language': 'en-US,en;q=0.9',
@@ -76,6 +69,14 @@ export class AniwavesSource extends BaseAnimeSource implements IAnimeSource {
 			'Sec-Ch-Ua-Mobile': '?0',
 			'Sec-Ch-Ua-Platform': '"Windows"'
 		};
+
+		const cookie = buildCfCookieHeader();
+		if (cookie) {
+			setCfSession(this.baseUrl + '/', cookie, ua, CF_TTL_MS);
+			console.log('[aniwaves] hardcoded CF cookie seeded');
+		} else {
+			console.warn('[aniwaves] CF_CLEARANCE kosong — isi const CF_CLEARANCE');
+		}
 	}
 
 	private absUrl(url: string): string {
@@ -198,6 +199,7 @@ export class AniwavesSource extends BaseAnimeSource implements IAnimeSource {
 							return data.file;
 						}
 					} catch {
+						/* ignore */
 					}
 				}
 			}
@@ -254,9 +256,7 @@ export class AniwavesSource extends BaseAnimeSource implements IAnimeSource {
 					''
 			) || id.replace(/-\d+$/, '').replace(/-/g, ' ');
 
-		const cover = this.absUrl(
-			this.imgSrc($el.find('.poster img, img, .poster').first())
-		);
+		const cover = this.absUrl(this.imgSrc($el.find('.poster img, img, .poster').first()));
 
 		let latestEpisode: number | undefined;
 		const subEp = $el.find('.ep-status.sub span, .m-item').first().text().trim();
@@ -338,9 +338,7 @@ export class AniwavesSource extends BaseAnimeSource implements IAnimeSource {
 			html = (data.result as any).html || '';
 
 		if (!html) {
-			const pageHtml = await this.fetchHtml(
-				`/filter?keyword=${encodeURIComponent(q)}`
-			);
+			const pageHtml = await this.fetchHtml(`/filter?keyword=${encodeURIComponent(q)}`);
 			const $f = cheerio.load(pageHtml);
 			const items: Anime[] = [];
 			$f('div.item').each((_, el) => {
@@ -392,7 +390,12 @@ export class AniwavesSource extends BaseAnimeSource implements IAnimeSource {
 		);
 
 		const description =
-			$('.synopsis').first().text().replace(/\s*\[more\]\s*$/i, '').replace(/\s+/g, ' ').trim() ||
+			$('.synopsis')
+				.first()
+				.text()
+				.replace(/\s*\[more\]\s*$/i, '')
+				.replace(/\s+/g, ' ')
+				.trim() ||
 			$('meta[property="og:description"]').attr('content') ||
 			'';
 
@@ -592,6 +595,7 @@ export class AniwavesSource extends BaseAnimeSource implements IAnimeSource {
 						push(`${tag} · ${sv.label}`, embedUrl);
 					}
 				} catch {
+					/* ignore */
 				}
 			})
 		);
@@ -599,3 +603,5 @@ export class AniwavesSource extends BaseAnimeSource implements IAnimeSource {
 		return streams;
 	}
 }
+
+export default AniwavesSource;
