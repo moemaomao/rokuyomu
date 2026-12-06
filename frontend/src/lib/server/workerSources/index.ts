@@ -87,6 +87,7 @@ export const WORKER_SOURCE_IDS = new Set([
 ]);
 
 export const WORKER_ANIME_SOURCE_IDS = new Set([
+	'anichin',
 	'anisail',
 	'hanime',
 	'kuramanime',
@@ -171,6 +172,7 @@ const loaders: Record<string, () => Promise<IMangaSource>> = {
 const animeInstanceCache = new Map<string, IAnimeSource>();
 
 const animeLoaders: Record<string, () => Promise<IAnimeSource>> = {
+	anichin: async () => new (await import('./impl/anime/Anichin')).AnichinSource(),
 	anisail: async () => new (await import('./impl/anime/Anisail')).AnisailSource(),
 	hanime: async () => new (await import('./impl/anime/Hanime')).HanimeSource(),
 	kuramanime: async () => new (await import('./impl/anime/Kuramanime')).KuramanimeSource(),
