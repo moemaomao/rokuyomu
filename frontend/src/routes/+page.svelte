@@ -1044,7 +1044,7 @@
 		bind:selectedLang
 		bind:selectedType
 	/>
-	{#if sourceLoadError || pageData.animeBrowseError}
+	{#if sourceLoadError || (pageData.animeBrowseError && mangas.length === 0)}
 		<p class="mb-3 text-sm text-amber-600 dark:text-amber-300" role="alert">
 			{sourceLoadError || pageData.animeBrowseError}
 		</p>

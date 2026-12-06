@@ -507,74 +507,72 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 	}
 
 	// ── Episode streams ──────────────────────────────────────────────────────
-	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
-		const path = this.cleanId(episodeId);
-		const pagePath = path.endsWith('/') ? path : `${path}/`;
-		const html = await this.fetchHtml(pagePath);
-		const $ = cheerio.load(html);
-		const streams: AnimeStreamSource[] = [];
-		const seen = new Set<string>();
+async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
+	const path = this.cleanId(episodeId);
+	const pagePath = path.endsWith('/') ? path : `${path}/`;
+	const html = await this.fetchHtml(pagePath);
+	const $ = cheerio.load(html);
+	const streams: AnimeStreamSource[] = [];
+	const seen = new Set<string>();
 
-		const push = (label: string, url: string) => {
-			const u = (url || '').trim();
-			if (!u || seen.has(u)) return;
-			if (
-				/chatango|discord\.com|googlesyndication|doubleclick|strip\.chat|hpyjmp|ouo\.io/i.test(
-					u
-				)
+	const push = (label: string, url: string) => {
+		const u = (url || '').trim();
+		if (!u || seen.has(u)) return;
+		if (
+			/chatango|discord\.com|googlesyndication|doubleclick|strip\.chat|hpyjmp|ouo\.io/i.test(
+				u
 			)
-				return;
-			seen.add(u);
-			streams.push({
-				label: label || 'Server',
-				url: this.absUrl(u),
-				type: this.detectStreamType(u),
-				headers: {
-					Referer: this.baseUrl + '/',
-					'User-Agent': this.headers['User-Agent']
-				}
-			});
-		};
-
-		const tabLabels = new Map<string, string>();
-		$('#nk-player-tabs a[href^="#"]').each((_, el) => {
-			const href = ($(el).attr('href') || '').replace(/^#/, '');
-			const label = $(el).text().replace(/\s+/g, ' ').trim();
-			if (href && label) tabLabels.set(href, label);
+		)
+			return;
+		seen.add(u);
+		streams.push({
+			label: label || 'Server',
+			url: this.absUrl(u),
+			type: this.detectStreamType(u),
+			headers: {
+				Referer: this.baseUrl + '/',
+				'User-Agent': this.headers['User-Agent']
+			}
 		});
+	};
 
-		$('.nk-player-frame, [id^="nk-stream-"]').each((_, el) => {
-			const $frame = $(el);
-			const frameId = $frame.attr('id') || '';
-			const label =
-				tabLabels.get(frameId) ||
-				(frameId ? frameId.replace(/nk-stream-/i, 'Server ') : 'Server');
-			$frame.find('iframe').each((__, iframe) => {
-				const src = ($(iframe).attr('src') || $(iframe).attr('data-src') || '').trim();
-				if (src) push(label, src);
-			});
+	const tabLabels = new Map<string, string>();
+	$('#nk-player-tabs a[href^="#"]').each((_, el) => {
+		const href = ($(el).attr('href') || '').replace(/^#/, '');
+		const label = $(el).text().replace(/\s+/g, ' ').trim();
+		if (href && label) tabLabels.set(href, label);
+	});
+
+	$('.nk-player-frame, [id^="nk-stream-"]').each((_, el) => {
+		const $frame = $(el);
+		const frameId = $frame.attr('id') || '';
+		const label =
+			tabLabels.get(frameId) ||
+			(frameId ? frameId.replace(/nk-stream-/i, 'Server ') : 'Server');
+		$frame.find('iframe').each((__, iframe) => {
+			const src = ($(iframe).attr('src') || $(iframe).attr('data-src') || '').trim();
+			if (src) push(label, src);
 		});
+	});
 
-		if (!streams.length) {
-			$('#nk-player iframe, .nk-player-wrapper iframe').each((i, el) => {
-				const src = ($(el).attr('src') || $(el).attr('data-src') || '').trim();
-				if (src) push(`Server ${i + 1}`, src);
-			});
-		}
-
-		$('video source, video').each((_, el) => {
-			const src = ($(el).attr('src') || '').trim();
-			if (src && !src.startsWith('blob:')) push('Direct', src);
+	if (!streams.length) {
+		$('#nk-player iframe, .nk-player-wrapper iframe').each((i, el) => {
+			const src = ($(el).attr('src') || $(el).attr('data-src') || '').trim();
+			if (src) push(`Server ${i + 1}`, src);   // ← yang benar
 		});
-
-		$('a[href]').each((_, el) => {
-			const href = ($(el).attr('href') || '').trim();
-			if (!/\.(mp4|mkv|webm|m3u8)(\?|$)/i.test(href)) return;
-			push($(el).text().trim() || 'Direct', href);
-		});
-
-		return streams;
 	}
-}
 
-export default NekoPoiSource;
+	$('video source, video').each((_, el) => {
+		const src = ($(el).attr('src') || '').trim();
+		if (src && !src.startsWith('blob:')) push('Direct', src);
+	});
+
+	$('a[href]').each((_, el) => {
+		const href = ($(el).attr('href') || '').trim();
+		if (!/\.(mp4|mkv|webm|m3u8)(\?|$)/i.test(href)) return;
+		push($(el).text().trim() || 'Direct', href);
+	});
+
+	return streams;
+  }
+}
