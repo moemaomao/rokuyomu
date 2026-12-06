@@ -14,8 +14,10 @@ import { AnichinSource } from '../impl/anime/Anichin';
 import { AnimekuSource } from '../impl/anime/Animeku';
 import { YlnimeSource } from '../impl/anime/Ylnime';
 import { AniwavesSource } from '../impl/anime/Aniwaves';
+import { AnimegoSource } from '../impl/anime/AnimegoSource';
 
 const animeSources: Record<string, IAnimeSource> = {
+	animego: new AnimegoSource(),
 	aniwaves: new AniwavesSource(),
 	ylnime: new YlnimeSource(),
 	animeku: new AnimekuSource(),
