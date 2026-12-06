@@ -50,7 +50,7 @@ function bmCoverKey(mangaId: string, sourceId: string): string {
 	return `bm::${libKey(mangaId, sourceId)}`;
 }
 
-async function fetchCoverBlob(
+export async function fetchCoverBlob(
 	coverUrl: string,
 	source: string
 ): Promise<Blob | null> {

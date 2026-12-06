@@ -636,7 +636,7 @@ export async function saveNovelFileToDisk(
 
 export async function saveCoverToDisk(opts: {
 	root: FileSystemDirectoryHandle;
-	kind: 'Manga' | 'Novel';
+	kind: 'Manga' | 'Novel' | 'Anime';
 	title: string;
 	coverBlob: Blob;
 	ext?: string;
@@ -655,9 +655,71 @@ export async function saveCoverToDisk(opts: {
 	return libraryRelPath(opts.kind, opts.title, name);
 }
 
+export async function saveAnimeMetaToDisk(opts: {
+	directory: FileSystemDirectoryHandle;
+	anime: {
+		sourceId: string;
+		animeId: string;
+		animeTitle: string;
+		coverUrl: string;
+		synopsis: string;
+		genres: string[];
+		status?: string;
+		type?: string;
+		year?: number;
+		latestEpisode?: string | number;
+		updatedAt?: number;
+	};
+	episodes: {
+		episodeId: string;
+		episodeTitle: string;
+		episodeNumber: number;
+		date?: string;
+		streamLabel: string;
+		mimeType: string;
+		fileName: string;
+		savedAt: number;
+	}[];
+}): Promise<void> {
+	let previousMeta: Record<string, unknown> = {};
+	try {
+		const file = await opts.directory.getFileHandle('meta.json');
+		previousMeta = JSON.parse(await (await file.getFile()).text()) || {};
+	} catch (error) {
+		if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error;
+	}
+
+	const episodesById = new Map<string, (typeof opts.episodes)[number]>();
+	for (const episode of opts.episodes) {
+		episodesById.set(episode.episodeId, episode);
+	}
+	const episodes = Array.from(episodesById.values());
+	episodes.sort(
+		(left, right) =>
+			Number(left.episodeNumber || 0) - Number(right.episodeNumber || 0)
+	);
+	const savedAt = Math.max(...opts.episodes.map((episode) => episode.savedAt), 0);
+
+	await writeTextFile(
+		opts.directory,
+		'meta.json',
+		JSON.stringify(
+			{
+				...previousMeta,
+				contentType: 'anime',
+				...opts.anime,
+				episodes,
+				savedAt
+			},
+			null,
+			2
+		)
+	);
+}
+
 export async function readCoverFromDisk(opts: {
 	root: FileSystemDirectoryHandle;
-	kind: 'Manga' | 'Novel';
+	kind: 'Manga' | 'Novel' | 'Anime';
 	title: string;
 }): Promise<Blob | null> {
 	for (const { handle: library } of await getExistingLibraryDirs(opts.root)) {

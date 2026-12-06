@@ -46,8 +46,11 @@
 		getLibraryDir,
 		getLibraryRoot,
 		requestStoredLibraryRoot,
-		sanitizePathSegment
+		sanitizePathSegment,
+		saveAnimeMetaToDisk,
+		saveCoverToDisk
 	} from '$lib/utils/localFs';
+	import { fetchCoverBlob } from '$lib/utils/cacheCover';
 	import { downloadEpisodeToDisk } from '$lib/utils/offlineEpisode';
 	import coverNotFound from '$lib/assets/cover not found.jpg';
 	import type { AnimeEpisode, AnimeStreamSource } from '$lib/server/sources/types-anime';
@@ -293,6 +296,58 @@
 				}
 			});
 
+			const savedAt = Date.now();
+			if (data.anime.cover) {
+				const coverBlob = await fetchCoverBlob(data.anime.cover, data.source);
+				if (coverBlob) {
+					await saveCoverToDisk({
+						root: rootHandle,
+						kind: 'Anime',
+						title: data.anime.title,
+						coverBlob
+					});
+				}
+			}
+			await saveAnimeMetaToDisk({
+				directory: animeDir,
+				anime: {
+					sourceId: data.source,
+					animeId: data.anime.id,
+					animeTitle: data.anime.title,
+					coverUrl: data.anime.cover || '',
+					synopsis: data.anime.description || '',
+					genres: data.anime.genres || [],
+					status: data.anime.status,
+					type: data.anime.type,
+					year: data.anime.year,
+					latestEpisode: data.anime.latestEpisode,
+					updatedAt: data.anime.updatedAt
+				},
+				episodes: [
+					...offlineEpisodes
+						.filter((savedEpisode) => savedEpisode.episodeId !== episode.id)
+						.map((savedEpisode) => ({
+							episodeId: savedEpisode.episodeId,
+							episodeTitle: savedEpisode.episodeTitle,
+							episodeNumber: savedEpisode.episodeNumber,
+							date: savedEpisode.date,
+							streamLabel: savedEpisode.streamLabel,
+							mimeType: savedEpisode.mimeType,
+							fileName: savedEpisode.fileName || '',
+							savedAt: savedEpisode.savedAt
+						})),
+					{
+						episodeId: episode.id,
+						episodeTitle: episode.title || `Episode ${episode.number}`,
+						episodeNumber: episode.number,
+						date: episode.date,
+						streamLabel: stream.label,
+						mimeType,
+						fileName,
+						savedAt
+					}
+				]
+			});
 			await saveOfflineAnimeEpisode({
 				sourceId: data.source,
 				animeId: data.anime.id,
