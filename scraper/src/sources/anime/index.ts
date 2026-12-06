@@ -8,8 +8,10 @@ import { HentaiTvSource } from '../impl/anime/HentaiTv';
 import { NontonAnimeIDSource } from '../impl/anime/NontonAnimeID';
 import { OtakudesuSource } from '../impl/anime/Otakudesu';
 import { OploverzSource } from '../impl/anime/Oploverz';
+import { SakunimeSource } from '../impl/anime/Sakunime';
 
 const animeSources: Record<string, IAnimeSource> = {
+	sakunime: new SakunimeSource(),
 	oploverz: new OploverzSource(),
 	otakudesu: new OtakudesuSource(),
 	nontonanimeid: new NontonAnimeIDSource(),
