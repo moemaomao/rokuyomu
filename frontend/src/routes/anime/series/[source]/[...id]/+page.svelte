@@ -979,13 +979,13 @@
 
 							{#if activeStream}
 								{#if activeStream.type === 'embed'}
-									<iframe
+								<iframe
 										src={activeStream.url}
 										title={`${selectedEpisode.title} - ${activeStream.label}`}
 										class="aspect-video w-full bg-black md:rounded-lg"
-										sandbox="allow-forms allow-scripts allow-same-origin allow-presentation"
-										allow="autoplay; fullscreen; picture-in-picture"
+										allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
 										allowfullscreen
+										referrerpolicy="no-referrer-when-downgrade"
 									></iframe>
 								{:else}
 									{@const playUrl =

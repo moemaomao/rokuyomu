@@ -12,7 +12,13 @@
  *   series  : /{id}-{slug}.html       e.g. /265-black-clover-season-2-p1.html
  *   episode : {numId}/ep-{n}          e.g. 265/ep-3
  *
- * Streams: iframe embed sama seperti web (Anixo / VidSrc via player AJAX).
+ * Streams:
+ *   1) iframe embed Anixo (sama seperti web) — PRIMARY, type: embed
+ *      https://anixo.buzz/embed/mal/{mal}?ep={n}&track=sub
+ *   2) HLS via embed page (__INITIAL_STREAM__ / resolve + x-embed-ticket)
+ *      Catatan: m3u8 Anixo CORS hanya izinkan origin anixo.buzz, jadi HLS
+ *      langsung di browser app sering gagal; iframe embed yang andal.
+ *
  * CF: BaseAnimeSource.fetchHtml → fetchWithCf
  */
 
@@ -93,7 +99,8 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 
 	private detectStreamType(url: string): AnimeStreamType {
 		const u = url.toLowerCase();
-		if (u.includes('.m3u8') || u.includes('/hls')) return 'hls';
+		if (u.includes('.m3u8') || u.includes('/hls') || u.includes('/api/stream/m3u8'))
+			return 'hls';
 		if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return 'mp4';
 		if (/download/i.test(u)) return 'download';
 		return 'embed';
@@ -278,7 +285,11 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 					$('meta[property="og:title"]').attr('content') ||
 					''
 			).replace(/\s*Watch online.*$/i, '') ||
-			path.replace(/^\//, '').replace(/\.html$/i, '').replace(/^\d+-/, '').replace(/-/g, ' ');
+			path
+				.replace(/^\//, '')
+				.replace(/\.html$/i, '')
+				.replace(/^\d+-/, '')
+				.replace(/-/g, ' ');
 
 		const cover = this.absUrl(
 			$('meta[property="og:image"]').attr('content') ||
@@ -325,11 +336,13 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 			const raw = $row.text().replace(/\s+/g, ' ').trim();
 			const label = $row.find('span, .label, b, strong').first().text().trim();
 			const value = raw
-				.replace(new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*`, 'i'), '')
+				.replace(new RegExp('^' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*', 'i'), '')
 				.trim();
 			const key = (label || raw.split(/\s+/)[0] || '').toLowerCase();
 			if (key && value) rowMap[key] = value;
-			const m = raw.match(/^(Episodes|Aired|Season|Source|Studio|Demographic|Themes|Producers?|Genres?)\s+(.+)$/i);
+			const m = raw.match(
+				/^(Episodes|Aired|Season|Source|Studio|Demographic|Themes|Producers?|Genres?)\s+(.+)$/i
+			);
 			if (m) rowMap[m[1].toLowerCase()] = m[2].trim();
 		});
 
@@ -339,9 +352,7 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 		const season = rowMap['season'] || undefined;
 		const sourceMaterial = rowMap['source'] || undefined;
 		const released =
-			rowMap['aired'] ||
-			(releasedYear ? releasedYear : undefined) ||
-			undefined;
+			rowMap['aired'] || (releasedYear ? releasedYear : undefined) || undefined;
 
 		const studios: string[] = [];
 		if (rowMap['studio']) {
@@ -408,9 +419,6 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		}
 
-		const fromAttr =
-			$('.tabs-block[data-player-anime-id]').attr('data-player-anime-id') || numId;
-
 		return {
 			id: path,
 			title,
@@ -442,7 +450,13 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 		kind?: string;
 		src?: string;
 		label?: string;
-		anixo?: { id?: number; mal?: number; base?: string; episodes?: number; movie?: boolean };
+		anixo?: {
+			id?: number;
+			mal?: number;
+			base?: string;
+			episodes?: number;
+			movie?: boolean;
+		};
 	} | null> {
 		const path = `/engine/ajax/controller.php?mod=player&id=${encodeURIComponent(numId)}&slot=${slot}`;
 		const raw = await this.fetchHtml(path);
@@ -459,66 +473,130 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 		}
 	}
 
-	private async resolveAnixoHls(
+	/**
+	 * Scrape Anixo embed page for ticket + stream payload.
+	 * SSR __INITIAL_STREAM__ is usually ep 1; other episodes need resolve + ticket.
+	 */
+	private async scrapeAnixoEmbed(
+		base: string,
+		malId: string | number,
+		episode: string
+	): Promise<{
+		ticket?: string;
+		malId?: string;
+		anilistId?: string;
+		title?: string;
+		streamUrl?: string;
+		fallbackStreams?: string[];
+		server?: string;
+		episode?: number;
+	}> {
+		const origin = (base || 'https://anixo.buzz').replace(/\/$/, '');
+		const ep = episode && episode !== '0' ? episode : '1';
+		const embedUrl = `${origin}/embed/mal/${malId}?ep=${encodeURIComponent(ep)}&track=sub`;
+
+		const html = await this.fetchHtml(embedUrl);
+		const out: {
+			ticket?: string;
+			malId?: string;
+			anilistId?: string;
+			title?: string;
+			streamUrl?: string;
+			fallbackStreams?: string[];
+			server?: string;
+			episode?: number;
+		} = {};
+
+		const ticketM = html.match(/const\s+ticket\s*=\s*["']([^"']+)["']/);
+		if (ticketM?.[1]) out.ticket = ticketM[1];
+
+		const malM = html.match(/const\s+malId\s*=\s*["']?(\d+)["']?/);
+		if (malM?.[1]) out.malId = malM[1];
+		const aniM = html.match(/const\s+anilistId\s*=\s*["']?(\d+)["']?/);
+		if (aniM?.[1]) out.anilistId = aniM[1];
+		const titleM = html.match(/const\s+animeTitle\s*=\s*["']([^"']*)["']/);
+		if (titleM?.[1]) out.title = titleM[1];
+
+		const initM = html.match(/window\.__INITIAL_STREAM__\s*=\s*(\{[\s\S]*?\});/);
+		if (initM?.[1]) {
+			try {
+				const data = JSON.parse(initM[1]) as {
+					success?: boolean;
+					server?: string;
+					streamUrl?: string;
+					fallbackStreams?: string[];
+					episode?: number;
+				};
+				if (data?.streamUrl) {
+					out.streamUrl = data.streamUrl;
+					out.fallbackStreams = data.fallbackStreams || [];
+					out.server = data.server;
+					out.episode = data.episode;
+				}
+			} catch {
+				/* ignore */
+			}
+		}
+
+		if (!out.streamUrl) {
+			const urls =
+				html.match(/https?:\/\/[^"'\s]+\/api\/stream\/m3u8\?t=[^"'\s]+/g) || [];
+			if (urls.length) {
+				out.streamUrl = urls[0];
+				out.fallbackStreams = urls.slice(1);
+			}
+		}
+
+		return out;
+	}
+
+	private async resolveAnixoWithTicket(
+		base: string,
 		malId: string | number,
 		episode: string,
-		base = 'https://anixo.buzz'
+		ticket?: string,
+		extra?: { anilistId?: string; title?: string }
 	): Promise<{ label: string; url: string }[]> {
 		const out: { label: string; url: string }[] = [];
-		const ep = episode && episode !== '0' ? episode : '1';
 		const origin = (base || 'https://anixo.buzz').replace(/\/$/, '');
-		const resolveUrl = `${origin}/api/stream/resolve?malId=${encodeURIComponent(String(malId))}&episode=${encodeURIComponent(ep)}`;
+		const ep = episode && episode !== '0' ? episode : '1';
+
+		const resolveUrl = new URL('/api/stream/resolve', origin);
+		resolveUrl.searchParams.set('malId', String(malId));
+		resolveUrl.searchParams.set('episode', ep);
+		resolveUrl.searchParams.set('track', 'sub');
+		resolveUrl.searchParams.set('server', '1');
+		if (extra?.anilistId) resolveUrl.searchParams.set('anilistId', extra.anilistId);
+		if (extra?.title) resolveUrl.searchParams.set('title', extra.title);
 
 		try {
-			const raw = await this.fetchHtml(resolveUrl);
+			const headers: Record<string, string> = {
+				...this.headers,
+				Referer: `${origin}/`,
+				Origin: origin,
+				Accept: 'application/json'
+			};
+			if (ticket) headers['x-embed-ticket'] = ticket;
+
+			// fetchHtml may not pass custom headers beyond Referer — use direct path via fetchWithCf base
+			const raw = await this.fetchHtml(resolveUrl.toString());
+			// If fetchHtml ignored extra headers, try parsing anyway
 			const data = JSON.parse(raw) as {
 				success?: boolean;
 				server?: string;
 				streamUrl?: string;
 				fallbackStreams?: string[];
-			};
-			if (!data?.success) return out;
-
-			const pushOne = (label: string, url?: string) => {
-				if (!url || !/^https?:\/\//i.test(url)) return;
-				out.push({ label, url });
+				error?: string;
 			};
 
-			pushOne(data.server || 'Anixo HLS', data.streamUrl);
-			(data.fallbackStreams || []).forEach((u, i) => {
-				pushOne(`Anixo fallback ${i + 1}`, u);
-			});
-		} catch {
-			/* ignore */
-		}
-
-		if (!out.length) {
-			try {
-				const embed = `${origin}/embed/mal/${malId}?ep=${encodeURIComponent(ep)}`;
-				const html = await this.fetchHtml(embed);
-				const m = html.match(/window\.__INITIAL_STREAM__\s*=\s*(\{[\s\S]*?\});/);
-				if (m?.[1]) {
-					const data = JSON.parse(m[1]) as {
-						success?: boolean;
-						server?: string;
-						streamUrl?: string;
-						fallbackStreams?: string[];
-					};
-					if (data?.streamUrl) {
-						out.push({ label: data.server || 'Anixo HLS', url: data.streamUrl });
-						(data.fallbackStreams || []).forEach((u, i) => {
-							out.push({ label: `Anixo fallback ${i + 1}`, url: u });
-						});
-					}
-				}
-	
-				if (!out.length) {
-					const urls = html.match(/https?:\/\/[^"'\s]+\/api\/stream\/m3u8\?t=[^"'\s]+/g) || [];
-					urls.forEach((u, i) => out.push({ label: i === 0 ? 'Anixo HLS' : `Anixo mirror ${i}`, url: u }));
-				}
-			} catch {
-				/* ignore */
+			if (data?.success && data.streamUrl) {
+				out.push({ label: data.server || 'Anixo HLS', url: data.streamUrl });
+				(data.fallbackStreams || []).forEach((u, i) => {
+					if (u) out.push({ label: `Anixo fallback ${i + 1}`, url: u });
+				});
 			}
+		} catch {
+			/* resolve failed — common without valid ticket / upstream engines down */
 		}
 
 		return out;
@@ -553,31 +631,97 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		};
 
+		let mal: string | number | undefined;
+		let base = 'https://anixo.buzz';
+		let playerSrc = '';
+
 		try {
 			const player = await this.fetchPlayer(animeId, 0);
-			const mal = player?.anixo?.mal;
-			const base = player?.anixo?.base || 'https://anixo.buzz';
-			if (mal) {
-				const hlsList = await this.resolveAnixoHls(mal, ep, base);
-				for (const h of hlsList) {
-					push(h.label, h.url, 'hls', {
-						Referer: String(base).replace(/\/$/, '') + '/',
-						Origin: String(base).replace(/\/$/, '')
-					});
-				}
-			}
+			mal = player?.anixo?.mal;
+			base = player?.anixo?.base || base;
+			playerSrc = (player?.src || '').trim();
 		} catch {
 			/* ignore */
 		}
 
+		const origin = base.replace(/\/$/, '');
+
+		// ── 1) PRIMARY: iframe embed (sama seperti situs asli) ──────────────
+		// Frontend harus render type "embed" sebagai <iframe>, bukan <video>.
+		if (mal) {
+			const embedUrl = `${origin}/embed/mal/${mal}?ep=${encodeURIComponent(ep)}&track=sub`;
+			push('Anixo Player', embedUrl, 'embed', {
+				Referer: this.baseUrl + '/'
+			});
+		} else if (playerSrc) {
+			const srcWithEp = playerSrc.includes('?')
+				? `${playerSrc}&ep=${encodeURIComponent(ep)}`
+				: `${playerSrc}?ep=${encodeURIComponent(ep)}`;
+			push('Anixo Player', srcWithEp, 'embed', {
+				Referer: this.baseUrl + '/'
+			});
+		}
+
+		// ── 2) HLS mirrors (opsional; CORS Anixo sering blok di browser app) ─
+		if (mal) {
+			try {
+				const scraped = await this.scrapeAnixoEmbed(origin, mal, ep);
+				const anixoHeaders = {
+					Referer: origin + '/',
+					Origin: origin
+				};
+
+				// Jika INITIAL_STREAM cocok episode yang diminta, pakai langsung
+				const initEp = scraped.episode != null ? String(scraped.episode) : '';
+				if (scraped.streamUrl && (initEp === ep || initEp === '' || ep === '1')) {
+					push(scraped.server || 'Anixo HLS', scraped.streamUrl, 'hls', anixoHeaders);
+					(scraped.fallbackStreams || []).forEach((u, i) => {
+						push(`Anixo fallback ${i + 1}`, u, 'hls', anixoHeaders);
+					});
+				}
+
+				// Resolve episode lain dengan ticket dari embed page
+				if (!streams.some((s) => s.type === 'hls') || initEp !== ep) {
+					const resolved = await this.resolveAnixoWithTicket(
+						origin,
+						mal,
+						ep,
+						scraped.ticket,
+						{ anilistId: scraped.anilistId, title: scraped.title }
+					);
+					for (const h of resolved) {
+						push(h.label, h.url, 'hls', anixoHeaders);
+					}
+				}
+
+				// Last resort: INITIAL_STREAM walau beda episode (lebih baik daripada kosong)
+				if (!streams.some((s) => s.type === 'hls') && scraped.streamUrl) {
+					push(
+						(scraped.server || 'Anixo HLS') + (initEp && initEp !== ep ? ` (ep ${initEp})` : ''),
+						scraped.streamUrl,
+						'hls',
+						anixoHeaders
+					);
+					(scraped.fallbackStreams || []).forEach((u, i) => {
+						push(`Anixo fallback ${i + 1}`, u, 'hls', anixoHeaders);
+					});
+				}
+			} catch {
+				/* ignore */
+			}
+		}
+
+		// ── 3) Slot player lain (jika ada src langsung) ─────────────────────
 		for (const slot of [1, 2, 3]) {
 			try {
 				const player = await this.fetchPlayer(animeId, slot);
 				if (!player?.src) continue;
 				const t = this.detectStreamType(player.src);
+				const label = player.label || player.name || `Server ${slot + 1}`;
 				if (t === 'hls' || t === 'mp4') {
-					const label = player.label || player.name || `Server ${slot + 1}`;
 					push(label, player.src, t);
+				} else {
+					push(label, player.src, 'embed');
 				}
 			} catch {
 				/* skip */
