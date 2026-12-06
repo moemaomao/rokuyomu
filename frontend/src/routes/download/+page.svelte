@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import {
 		getLibrary,
 		syncLibraryFromBookmarks,
@@ -40,6 +40,7 @@
 	import { isNovelSource, chapterHref } from '$lib/utils/novelSources';
 	import { proxyImage } from '$lib/utils/image';
 	import { getOfflineCoverObjectUrl } from '$lib/utils/cacheCover';
+	import { getHistory } from '$lib/stores/history';
 	import {
 		pickLibraryRoot,
 		rebuildLibraryTitleMetadata,
@@ -52,11 +53,53 @@
 		type AppPreferences
 	} from '$lib/stores/preferences';
 
+	type OfflineAnimeGroup = {
+		key: string;
+		sourceId: string;
+		animeId: string;
+		animeTitle: string;
+		episodes: OfflineAnimeEpisode[];
+		latestEpisode: OfflineAnimeEpisode;
+	};
+
 	let items = $state<LibraryEntry[]>([]);
 	let prefs = $state<AppPreferences>(getPreferences());
 	let busy = $state(false);
 	let offlineMangaCount = $state(0);
 	let offlineAnimeEpisodes = $state<OfflineAnimeEpisode[]>([]);
+	let offlineAnimeGroups = $derived.by(() => {
+		const groups = new Map<string, Omit<OfflineAnimeGroup, 'latestEpisode'>>();
+		for (const episode of offlineAnimeEpisodes) {
+			const normalizedAnimeId = episode.animeId.replace(/^\/+|\/+$/g, '');
+			const key = `${episode.sourceId}:${normalizedAnimeId}`;
+			let group = groups.get(key);
+			if (!group) {
+				group = {
+					key,
+					sourceId: episode.sourceId,
+					animeId: episode.animeId,
+					animeTitle: episode.animeTitle,
+					episodes: []
+				};
+				groups.set(key, group);
+			}
+			group.episodes.push(episode);
+		}
+
+		return Array.from(groups.values())
+			.map((group) => {
+				const episodes = group.episodes.sort(
+					(left, right) =>
+						left.episodeNumber - right.episodeNumber || left.savedAt - right.savedAt
+				);
+				return { ...group, episodes, latestEpisode: episodes[episodes.length - 1] };
+			})
+			.sort(
+				(left, right) =>
+					right.latestEpisode.savedAt - left.latestEpisode.savedAt
+			);
+	});
+	let animePlayerSection = $state<HTMLElement | undefined>(undefined);
 	let activeAnimeEpisode = $state<OfflineAnimeEpisode | null>(null);
 	let activeAnimeVideoUrl = $state('');
 	let removingKeys = $state<Set<string>>(new Set());
@@ -587,6 +630,8 @@
 				: file;
 			activeAnimeVideoUrl = URL.createObjectURL(videoBlob);
 			activeAnimeEpisode = episode;
+			await tick();
+			animePlayerSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 		} catch (error) {
 			console.error('[download] failed to play offline anime episode', episode.key, error);
 			msg =
@@ -602,17 +647,23 @@
 		activeAnimeEpisode = null;
 	}
 
-	async function handleRemoveOfflineAnime(episode: OfflineAnimeEpisode) {
+	async function handleRemoveOfflineAnimeGroup(group: OfflineAnimeGroup) {
 		try {
-			await deleteOfflineAnimeEpisode(episode.sourceId, episode.episodeId);
-			if (activeAnimeEpisode?.key === episode.key) closeOfflineAnimePlayer();
-			offlineAnimeEpisodes = offlineAnimeEpisodes.filter((item) => item.key !== episode.key);
+			for (const episode of group.episodes) {
+				await deleteOfflineAnimeEpisode(episode.sourceId, episode.episodeId);
+			}
+			if (group.episodes.some((episode) => activeAnimeEpisode?.key === episode.key)) {
+				closeOfflineAnimePlayer();
+			}
+			offlineAnimeEpisodes = offlineAnimeEpisodes.filter(
+				(episode) => !group.episodes.some((item) => item.key === episode.key)
+			);
 		} catch (error) {
-			console.error('[download] failed to remove offline anime episode', episode.key, error);
+			console.error('[download] failed to remove offline anime series', group.key, error);
 			msg =
 				error instanceof Error
-					? `Could not remove "${episode.animeTitle} · Episode ${episode.episodeNumber}": ${error.message}`
-					: 'Could not remove the offline anime video.';
+					? `Could not remove offline videos for "${group.animeTitle}": ${error.message}`
+					: `Could not remove offline videos for "${group.animeTitle}".`;
 		}
 	}
 
@@ -655,7 +706,9 @@
 			'meionovel',
 			'bacalightnovel',
 			'noveltoon',
-			'lovelyblossoms'
+			'lovelyblossoms',
+			'ylnime',
+			'samehadaku'
 		]);
 		if (idLang.has(s)) return 'id';
 		const jaLang = new Set(['weloma', 'rawkuma', 'senkuro']);
@@ -685,6 +738,24 @@
 	function href(e: LibraryEntry) {
 		const id = e.mangaId.startsWith('/') ? e.mangaId : `/${e.mangaId}`;
 		return `/series/${e.sourceId}${id}`;
+	}
+
+	function animeHref(episode: OfflineAnimeEpisode) {
+		const id = episode.animeId.startsWith('/') ? episode.animeId : `/${episode.animeId}`;
+		return `/anime/series/${episode.sourceId}${id}`;
+	}
+
+	function animeCover(episode: OfflineAnimeEpisode): string {
+		if (episode.cover) return episode.cover;
+		const normalizeId = (id: string) => id.replace(/^\/+|\/+$/g, '');
+		return (
+			getHistory().find(
+				(entry) =>
+					entry.contentType === 'anime' &&
+					entry.sourceId === episode.sourceId &&
+					normalizeId(entry.mangaId) === normalizeId(episode.animeId)
+			)?.cover || ''
+		);
 	}
 
 	function onCoverError(ev: Event) {
@@ -999,6 +1070,11 @@
 			border-color: rgba(250, 204, 21, 0.4);
 			color: #1c1917;
 		}
+		.badge-type-anime {
+			background: rgba(16, 185, 129, 0.82);
+			border-color: rgba(52, 211, 153, 0.4);
+			color: #ecfdf5;
+		}
 		.badge-source {
 			background: rgba(147, 51, 234, 0.78);
 			border-color: rgba(192, 132, 252, 0.35);
@@ -1140,7 +1216,10 @@
 	{/if}
 
 	{#if activeAnimeEpisode && activeAnimeVideoUrl}
-		<section class="mb-6 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900/40">
+		<section
+			bind:this={animePlayerSection}
+			class="mb-6 scroll-mt-24 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900/40"
+		>
 			<div class="mb-2 flex items-center justify-between gap-3">
 				<div class="min-w-0">
 					<p class="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
@@ -1256,42 +1335,96 @@
 				</h2>
 				<span class="text-xs text-zinc-500 dark:text-zinc-400">{offlineAnimeEpisodes.length} episode(s)</span>
 			</div>
-			<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-				{#each offlineAnimeEpisodes as episode (episode.key)}
-					<article class="flex min-w-0 items-center gap-3 rounded-xl border border-zinc-200 bg-white p-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/30 dark:shadow-none">
-						<div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-							<Clapperboard class="h-5 w-5" />
-						</div>
-						<div class="min-w-0 flex-1">
-							<p class="truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100" title={episode.animeTitle}>
-								{episode.animeTitle}
-							</p>
-							<p class="truncate text-xs text-zinc-600 dark:text-zinc-300">
-								{episode.episodeTitle || `Episode ${episode.episodeNumber}`}
-							</p>
-							<p class="truncate text-[10px] text-zinc-400 dark:text-zinc-500" title={episode.streamLabel}>
-								{episode.streamLabel} · {episode.fileName || episode.mimeType}
-							</p>
-						</div>
-						<div class="flex shrink-0 items-center gap-1.5">
-							<button
-								type="button"
-								onclick={() => void playOfflineAnime(episode)}
-								class="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
-								title="Play offline episode"
-								aria-label="Play {episode.animeTitle} episode {episode.episodeNumber}"
+			<div class="grid grid-cols-3 gap-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+				{#each offlineAnimeGroups as group (group.key)}
+					{@const episode = group.latestEpisode}
+					{@const cover = animeCover(episode)}
+					{@const language = defaultLangForSource(group.sourceId)}
+					{@const flag = listChapterFlag(language)}
+					<article
+						class="group relative flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm transition hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/10 dark:shadow-none dark:hover:border-zinc-700"
+					>
+						<a
+							href={animeHref(episode)}
+							class="relative aspect-[3/4] w-full overflow-hidden bg-zinc-100 dark:bg-zinc-800"
+						>
+							{#if cover}
+								<img
+									src={proxyImage(cover, episode.sourceId, 200)}
+									data-original={cover}
+									data-source={episode.sourceId}
+									alt={episode.animeTitle}
+									class="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+									loading="lazy"
+									onerror={onCoverError}
+								/>
+							{:else}
+								<div class="flex h-full w-full items-center justify-center">
+									<Clapperboard class="h-8 w-8 text-zinc-300 dark:text-zinc-700" />
+								</div>
+							{/if}
+							<span class="badge-stick badge-stick-tl badge-source absolute top-0 left-0 z-20">
+								{episode.sourceId}
+							</span>
+							<span
+								class="badge-stick badge-stick-ch badge-chapter absolute top-[12px] left-0 z-20 flex max-w-[55%] items-center gap-0.5 sm:top-[17px] sm:max-w-[60%]"
 							>
-								<Play class="h-4 w-4" />
-							</button>
-							<button
-								type="button"
-								onclick={() => void handleRemoveOfflineAnime(episode)}
-								class="flex h-8 w-8 items-center justify-center rounded-lg border border-red-400/40 bg-red-50 text-red-600 transition hover:bg-red-500 hover:text-white dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400"
-								title="Delete offline video"
-								aria-label="Delete {episode.animeTitle} episode {episode.episodeNumber}"
-							>
-								<Trash2 class="h-4 w-4" />
-							</button>
+								{#if flag}
+									<span
+										class="fi fi-{flag} shrink-0 text-[8px] leading-none sm:text-[9px]"
+										title={language}
+									></span>
+								{/if}
+								<span>EP. {episode.episodeNumber}</span>
+							</span>
+							<span class="badge-stick badge-stick-bl badge-type-anime absolute bottom-0 left-0 z-20">
+								ANIME
+							</span>
+							<span class="badge-stick badge-stick-br badge-offline absolute right-0 bottom-0 z-20">
+								{group.episodes.length} EP offline
+							</span>
+						</a>
+						<div class="flex flex-1 flex-col justify-between p-3">
+							<div class="min-w-0">
+								<a
+									href={animeHref(episode)}
+									class="line-clamp-2 text-xs font-semibold text-zinc-800 hover:text-violet-700 dark:text-zinc-100 dark:hover:text-violet-200"
+								>
+									{episode.animeTitle}
+								</a>
+								<p
+									class="mt-1 truncate text-[10px] text-zinc-500 dark:text-zinc-400"
+									title={episode.episodeTitle}
+								>
+									{episode.episodeTitle || `Episode ${episode.episodeNumber}`}
+								</p>
+								<p
+									class="truncate text-[10px] text-zinc-400 dark:text-zinc-500"
+									title={episode.streamLabel}
+								>
+									{episode.streamLabel} · {episode.fileName || episode.mimeType}
+								</p>
+							</div>
+							<div class="mt-3 flex items-center justify-center gap-2">
+								<button
+									type="button"
+									onclick={() => void playOfflineAnime(episode)}
+									class="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
+									title="Play latest downloaded episode"
+									aria-label="Play {episode.animeTitle} episode {episode.episodeNumber}"
+								>
+									<Play class="h-4 w-4" />
+								</button>
+								<button
+									type="button"
+									onclick={() => void handleRemoveOfflineAnimeGroup(group)}
+									class="flex h-8 w-8 items-center justify-center rounded-lg border border-red-400/40 bg-red-50 text-red-600 transition hover:bg-red-500 hover:text-white dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400"
+									title="Delete all offline episodes"
+									aria-label="Delete all offline {group.animeTitle} episodes"
+								>
+									<Trash2 class="h-4 w-4" />
+								</button>
+							</div>
 						</div>
 					</article>
 				{/each}
