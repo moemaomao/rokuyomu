@@ -180,8 +180,8 @@
 		<div>
 			<h1 class="text-xl font-bold sm:text-2xl">Source Preferences</h1>
 			<p class="mt-0.5 text-sm {isDarkMode ? 'text-zinc-400' : 'text-zinc-500'}">
-				Choose which sources appear on the homepage (max {MAX_PREFERRED}). Pick layout: merged
-				(mixed titles) or sectioned (one section per source, 24 titles each).
+				Choose up to {MAX_PREFERRED} sources across Comic, Novel, and Anime for the homepage.
+				Pick layout: merged (mixed titles) or sectioned (one section per source, 24 titles each).
 			</p>
 		</div>
 	</div>

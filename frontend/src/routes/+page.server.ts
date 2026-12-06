@@ -7,6 +7,7 @@ import {
 } from '$lib/stores/impl';
 import { isNovelSource } from '$lib/utils/novelSources';
 import { fetchSourceList } from '$lib/server/browseList';
+import { parseUpdatedAt, syntheticUpdatedAt } from '$lib/server/parseUpdatedAt';
 import {
 	remoteAnimeSourceList,
 	remoteLatestAnime,
@@ -62,6 +63,14 @@ function parseSectionPages(raw: string | null): Record<string, number> {
 	return out;
 }
 
+function getSourceKind(
+	sourceId: string,
+	animeSourceIds: Set<string>
+): 'anime' | 'novel' | 'comic' {
+	if (animeSourceIds.has(sourceId.toLowerCase())) return 'anime';
+	return isNovelSource(sourceId) ? 'novel' : 'comic';
+}
+
 function getAnimeBrowseError(error: unknown): string {
 	const message = error instanceof Error ? error.message : '';
 	if (
@@ -91,16 +100,19 @@ async function fetchAnimeSourceList(
 				const anime = q
 					? await remoteSearchAnime(id, q, { page, type })
 					: await remoteLatestAnime(id, page, { type });
-				return anime.slice(0, limit).map((item) => ({
-					id: item.id,
-					title: item.title,
-					cover: item.cover,
-					sourceId: item.sourceId || id,
-					type: item.type,
-					status: item.status,
-					latestChapter: item.latestEpisode,
-					updatedAt: item.updatedAt
-				}));
+				return anime.slice(0, limit).map((item, index) => {
+					const updatedAt = parseUpdatedAt(item.updatedAt);
+					return {
+						id: item.id,
+						title: item.title,
+						cover: item.cover,
+						sourceId: item.sourceId || id,
+						type: item.type,
+						status: item.status,
+						latestChapter: item.latestEpisode,
+						updatedAt: updatedAt || syntheticUpdatedAt(page, index)
+					};
+				});
 			},
 			LIST_CACHE_TTL,
 			kv
@@ -127,6 +139,16 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 		if (last) sourceParam = last;
 	}
 	const restoredFromCookie = !explicitSource && !!sourceParam;
+	const activeKind =
+		requestedKind === 'anime' || requestedKind === 'novel' || requestedKind === 'comic'
+			? requestedKind
+			: sourceParam && isNovelSource(sourceParam)
+				? 'novel'
+				: sourceParam &&
+					  lastAnimeSource &&
+					  sourceParam.toLowerCase() === lastAnimeSource.toLowerCase()
+					? 'anime'
+					: lastKind || 'comic';
 	const isAnime =
 		requestedKind === 'anime' ||
 		(!requestedKind &&
@@ -141,7 +163,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	let animeSources: Array<{ id: string; name: string }> = [];
 	let animeSourcesError: string | null = null;
 	let animeBrowseError: string | null = null;
-	if (isAnime) {
+	if (isAnime || !sourceParam) {
 		try {
 			animeSources = await remoteAnimeSourceList();
 		} catch (error) {
@@ -156,6 +178,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	let mangas: Manga[] = [];
 	let currentSource: string | null = sourceParam;
 	let isMulti = false;
+	let isMixedFeed = false;
 	let preferredSources: string[] = [];
 	let homeLayout: HomeLayout = 'merged';
 	let sections: Array<{
@@ -169,13 +192,36 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	// ── Multi mode ───────────────────────────────────────────────────────────
 	if (!sourceParam) {
 		const cookie = request.headers.get('cookie');
-		preferredSources = parsePreferredFromCookie(cookie);
+		const savedPreferredSources = parsePreferredFromCookie(cookie);
 		homeLayout = parseHomeLayoutFromCookie(cookie);
-		const sourceCatalog = isAnime ? animeSources : sources;
-		const validIds = new Set(sourceCatalog.map((s) => s.id));
-		preferredSources = preferredSources
-			.filter((id) => validIds.has(id))
+		const sourceCatalog = [...sources, ...animeSources];
+		const validIds = new Set(sourceCatalog.map((source) => source.id.toLowerCase()));
+		const animeSourceIds = new Set(animeSources.map((source) => source.id.toLowerCase()));
+		const availablePreferredSources = savedPreferredSources
+			.filter((id) => validIds.has(id.toLowerCase()))
 			.slice(0, MAX_PREFERRED);
+		const preferredKinds = new Set(
+			availablePreferredSources.map((id) => getSourceKind(id, animeSourceIds))
+		);
+		isMixedFeed = preferredKinds.size > 1;
+		preferredSources = isMixedFeed
+			? availablePreferredSources
+			: availablePreferredSources.filter(
+					(id) => getSourceKind(id, animeSourceIds) === activeKind
+				);
+
+		const fetchPreferredSourceList = (
+			id: string,
+			page: number,
+			limit: number
+		): Promise<Manga[]> => {
+			const kind = getSourceKind(id, animeSourceIds);
+			const sourceType = isMixedFeed && kind !== activeKind ? 'all' : type;
+			const sourceLang = isMixedFeed && kind !== activeKind ? 'all' : lang;
+			return kind === 'anime'
+				? fetchAnimeSourceList(id, page, query, sourceType, limit, locals.kv)
+				: fetchSourceList(id, page, query, sourceLang, sourceType, locals.kv, limit);
+		};
 
 		isMulti = true;
 		depends('browse:multi');
@@ -187,7 +233,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 			const pageKey = preferredSources
 				.map((id) => `${id}:${sectionPages[id] || 1}`)
 				.join(',');
-			const cacheKey = `browse:${isAnime ? 'anime-sectioned' : 'sectioned'}:${pageKey}:q${query}:l${lang}:t${type}:lim${MAX_MANGAS}`;
+			const cacheKey = `browse:${isMixedFeed ? `mixed-sectioned-${activeKind}` : isAnime ? 'anime-sectioned' : 'sectioned'}:${pageKey}:q${query}:l${lang}:t${type}:lim${MAX_MANGAS}`;
 
 			const sectionLists = await getCached(
 				cacheKey,
@@ -200,9 +246,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 						const batchResults = await Promise.all(
 							batch.map((id) => {
 								const p = sectionPages[id] || 1;
-								return isAnime
-									? fetchAnimeSourceList(id, p, query, type, MAX_MANGAS, locals.kv)
-									: fetchSourceList(id, p, query, lang, type, locals.kv, MAX_MANGAS);
+								return fetchPreferredSourceList(id, p, MAX_MANGAS);
 							})
 						);
 						lists.push(...batchResults);
@@ -243,7 +287,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 			const perSourceLimit = Math.ceil(MAX_MANGAS / preferredSources.length);
 
 			const sortedSources = [...preferredSources].sort().join(',');
-			const cacheKey = `browse:${isAnime ? 'anime-multi' : 'multi'}:${sortedSources}:p${pageNum}:q${query}:l${lang}:t${type}:ps${perSourceLimit}`;
+			const cacheKey = `browse:${isMixedFeed ? `mixed-multi-${activeKind}` : isAnime ? 'anime-multi' : 'multi'}:${sortedSources}:p${pageNum}:q${query}:l${lang}:t${type}:ps${perSourceLimit}`;
 
 			mangas = await getCached(
 				cacheKey,
@@ -254,26 +298,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 					for (let i = 0; i < preferredSources.length; i += conc) {
 						const batch = preferredSources.slice(i, i + conc);
 						const batchResults = await Promise.all(
-							batch.map((id) =>
-								isAnime
-									? fetchAnimeSourceList(
-											id,
-											pageNum,
-											query,
-											type,
-											perSourceLimit,
-											locals.kv
-										)
-									: fetchSourceList(
-											id,
-											pageNum,
-											query,
-											lang,
-											type,
-											locals.kv,
-											perSourceLimit
-										)
-							)
+							batch.map((id) => fetchPreferredSourceList(id, pageNum, perSourceLimit))
 						);
 						lists.push(...batchResults);
 					}
@@ -349,6 +374,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 		animeSources,
 		animeSourcesError,
 		animeBrowseError,
+		mixedFeed: isMixedFeed,
 		browseKind: isAnime
 			? 'anime'
 			: requestedKind === 'novel'

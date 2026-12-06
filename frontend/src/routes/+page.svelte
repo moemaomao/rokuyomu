@@ -46,6 +46,7 @@
 			animeSources?: Array<{ id: string; name: string }>;
 			animeSourcesError?: string | null;
 			animeBrowseError?: string | null;
+			mixedFeed?: boolean;
 			browseKind?: ContentKind;
 		}
 	);
@@ -75,6 +76,7 @@
 		return pageData.browseKind ?? 'comic';
 	});
 	let isAnimeBrowse = $derived(browseKind === 'anime');
+	let isMixedFeed = $derived(pageData.mixedFeed ?? false);
 	let currentPage = $state(1);
 	let skipNextServerSync = $state(false);
 	let restoredStaleCache: {
@@ -172,7 +174,7 @@
 			await putSourceCache({
 				kind: q ? 'search' : 'latest',
 				sourceId,
-				scope: latestScope({ page: pageNum, lang, type, q }),
+				scope: sourceCacheScope({ page: pageNum, lang, type, q }, params.get('kind')),
 				data: list
 			});
 			if (generation !== sourceRequestGeneration || controller.signal.aborted) return;
@@ -214,7 +216,7 @@
 			const hit = await getSourceCache({
 				kind: q ? "search" : "latest",
 				sourceId: targetSource,
-				scope: latestScope({ page: pageNum, lang, type, q })
+				scope: sourceCacheScope({ page: pageNum, lang, type, q }, url.searchParams.get('kind'))
 			});
 	
 			if (generation !== navGeneration) return false;
@@ -243,7 +245,7 @@
 		}
 
 		const prefs = preferredSources;
-		const sourceCatalog = url.searchParams.get('kind') === 'anime' ? animeSources : sources;
+		const sourceCatalog = [...sources, ...animeSources];
 		const layout = homeLayout;
 		const multi = isMulti;
 		if (multi && layout === "sectioned" && prefs.length) {
@@ -265,7 +267,7 @@
 				const hit = await getSourceCache({
 					kind: q ? "search" : "latest",
 					sourceId: sid,
-					scope: latestScope({ page: p, lang, type, q })
+					scope: sourceCacheScope({ page: p, lang, type, q }, url.searchParams.get('kind'))
 				});
 				if (generation !== navGeneration) return false;
 				if (hit?.fresh && Array.isArray(hit.data) && hit.data.length > 0) {
@@ -355,7 +357,7 @@
 			void putSourceCache({
 				kind: q ? 'search' : 'latest',
 				sourceId: src,
-				scope: latestScope({ page, lang, type, q }),
+				scope: sourceCacheScope({ page, lang, type, q }),
 				data: list
 			});
 		}
@@ -364,7 +366,7 @@
 			void putSourceCache({
 				kind: 'latest',
 				sourceId: sec.sourceId,
-				scope: latestScope({
+				scope: sourceCacheScope({
 					page: sec.page || 1,
 					lang,
 					type,
@@ -485,7 +487,7 @@
 	function seriesHref(manga: PageData['mangas'][number]): string {
 		const sourceId = manga.sourceId || '';
 		let id = manga.id.startsWith('/') ? manga.id : `/${manga.id}`;
-		const isAnimeItem = isAnimeBrowse;
+		const isAnimeItem = isAnimeSource(sourceId);
 
 		if (isAnimeItem) {
 			if (sourceId === 'anisail') {
@@ -524,7 +526,7 @@
 			const cacheOptions = {
 				kind: q ? ('search' as const) : ('latest' as const),
 				sourceId: targetSource,
-				scope: latestScope({ page: pageNum, lang, type, q })
+				scope: sourceCacheScope({ page: pageNum, lang, type, q }, params.get('kind'))
 			};
 			const hit = await getSourceCache<PageData['mangas']>(cacheOptions);
 			if (requestGeneration !== sourceRequestGeneration) return;
@@ -617,10 +619,10 @@
 					const hit = await getSourceCache<PageData['mangas']>({
 						kind: q ? 'search' : 'latest',
 						sourceId: sid,
-						scope: latestScope({ page: p, lang, type, q })
+						scope: sourceCacheScope({ page: p, lang, type, q }, params.get('kind'))
 					});
 					if (hit?.fresh && Array.isArray(hit.data) && hit.data.length > 0) {
-						const sourceCatalog = params.get('kind') === 'anime' ? animeSources : sources;
+						const sourceCatalog = [...sources, ...animeSources];
 						const name = sourceCatalog.find((s) => s.id === sid)?.name || sid;
 						nextSections.push({
 							sourceId: sid,
@@ -693,8 +695,8 @@
 		if (searchQuery) params.set('q', searchQuery);
 		if (selectedLang !== 'all') params.set('lang', selectedLang);
 		if (selectedType !== 'all') params.set('type', selectedType);
-		const kind = $page.url.searchParams.get('kind');
-		if (kind) params.set('kind', kind);
+		const kind = isMixedFeed ? sourceKind(sourceId) : $page.url.searchParams.get('kind');
+		if (kind && kind !== 'comic') params.set('kind', kind);
 
 		const sp = buildSpParam(sourceId, p);
 		if (sp) params.set('sp', sp);
@@ -766,9 +768,38 @@
 		return map[t] || 'badge-type-manga';
 	}
 
-	function cardTypeLabel(type?: string): string {
-		if (!type) return isAnimeBrowse ? 'anime' : 'manga';
-		return isAnimeBrowse && type.toLowerCase() === 'tv' ? 'anime' : type;
+	function isAnimeSource(sourceId: string): boolean {
+		return animeSources.some((source) => source.id.toLowerCase() === sourceId.toLowerCase());
+	}
+
+	function sourceKind(sourceId: string): ContentKind {
+		if (isAnimeSource(sourceId)) return 'anime';
+		return isNovelSource(sourceId) ? 'novel' : 'comic';
+	}
+
+	function sourceHref(sourceId: string): string {
+		const params = new URLSearchParams({ source: sourceId });
+		const kind = sourceKind(sourceId);
+		if (kind !== 'comic') params.set('kind', kind);
+		return `/?${params.toString()}`;
+	}
+
+	function sourceCacheScope(
+		opts: { page?: number; lang?: string; type?: string; q?: string },
+		requestedKind?: string | null
+	): string {
+		const kind =
+			requestedKind === 'anime' || requestedKind === 'novel' || requestedKind === 'comic'
+				? requestedKind
+				: browseKind;
+		const type = isMixedFeed ? `${opts.type || 'all'}:mixed:${kind}` : opts.type;
+		return latestScope({ ...opts, type });
+	}
+
+	function cardTypeLabel(type?: string, sourceId = ''): string {
+		const isAnimeItem = isAnimeSource(sourceId);
+		if (!type) return isAnimeItem ? 'anime' : isNovelSource(sourceId) ? 'novel' : 'manga';
+		return isAnimeItem && type.toLowerCase() === 'tv' ? 'anime' : type;
 	}
 
 	function listChapterFlag(lang?: string): string {
@@ -808,18 +839,22 @@
 	}
 
 	function cardLanguageFlag(manga: PageData['mangas'][number]): string {
-		return isAnimeBrowse ? getSourceMeta(manga.sourceId).flag : listChapterFlag(manga.lang);
+		return isAnimeSource(manga.sourceId)
+			? getSourceMeta(manga.sourceId).flag
+			: listChapterFlag(manga.lang);
 	}
 
 	function sourceName(id: string) {
-		const sourceCatalog = isAnimeBrowse ? animeSources : sources;
-		return sourceCatalog.find((s) => s.id === id)?.name || id;
+		const sourceCatalog = [...sources, ...animeSources];
+		return sourceCatalog.find((s) => s.id.toLowerCase() === id.toLowerCase())?.name || id;
 	}
 
 	let siteUrl = $derived($page.url.origin);
 	let pageTitle = $derived(
 		isMulti
-			? isAnimeBrowse
+			? isMixedFeed
+				? 'RokuYomu - Preferred Sources'
+				: isAnimeBrowse
 				? 'RokuYomu - Anime Sources'
 				: 'RokuYomu - Manga Source Base'
 			: currentSource
@@ -829,7 +864,9 @@
 	let pageDesc = $derived(
 		searchQuery
 			? `Hasil pencarian "${searchQuery}" di RokuYomu`
-			: isAnimeBrowse
+			: isMixedFeed
+				? 'Jelajahi update terbaru dari source anime, novel, dan comic pilihanmu.'
+				: isAnimeBrowse
 				? 'Jelajahi anime terbaru dari berbagai sumber di RokuYomu.'
 			: 'Baca manga, manhwa, dan manhua gratis dari banyak sumber di RokuYomu.'
 	);
@@ -1087,14 +1124,20 @@
 				<div class="flex flex-col items-center gap-3">
 					<Loader2 class="h-10 w-10 animate-spin text-red-500" />
 					<span class="text-sm font-medium {isDarkMode ? 'text-zinc-400' : 'text-zinc-600'}">
-						{isAnimeBrowse ? 'Loading anime...' : 'Loading manga...'}
+						{isMixedFeed
+							? 'Loading preferred sources...'
+							: isAnimeBrowse
+								? 'Loading anime...'
+								: 'Loading manga...'}
 					</span>
 				</div>
 			</div>
 		{:else if sections.length === 0}
 			<div class="py-16 text-center {isDarkMode ? 'text-zinc-500' : 'text-zinc-400'}">
 				<p>
-					{isAnimeBrowse
+					{isMixedFeed
+						? 'No titles found from your preferred sources.'
+						: isAnimeBrowse
 						? isMulti
 							? 'No anime found from your preferred sources.'
 							: currentSource
@@ -1115,7 +1158,7 @@
 					<div class="mb-3 flex items-center gap-0">
 						<div class="h-px flex-1 {isDarkMode ? 'bg-zinc-800' : 'bg-zinc-300'}"></div>
 						<a
-							href="/?source={section.sourceId}"
+							href={sourceHref(section.sourceId)}
 							onclick={(event) => {
 								if (
 									event.button !== 0 ||
@@ -1127,10 +1170,11 @@
 									return;
 								}
 								event.preventDefault();
-								setImpl(section.sourceId, browseKind);
+								const kind = sourceKind(section.sourceId);
+								setImpl(section.sourceId, kind);
 								const params = new URLSearchParams();
 								params.set('source', section.sourceId);
-								if (browseKind !== 'comic') params.set('kind', browseKind);
+								if (kind !== 'comic') params.set('kind', kind);
 								void navigate(params);
 							}}
 							class="mx-3 inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-[12px] font-semibold transition-colors sm:text-[13px]
@@ -1199,15 +1243,15 @@
 														></span>
 													{/if}
 													<span>
-														{isAnimeBrowse ? 'Ep.' : 'Ch.'}
+														{isAnimeSource(manga.sourceId) ? 'Ep.' : 'Ch.'}
 														{manga.latestChapter || (manga as any).chapter}
 													</span>
 												</span>
 											{/if}
 
 											{#if !shouldHideBadge('type', prefs)}
-												<span class="badge-stick badge-stick-bl absolute bottom-0 left-0 z-20 {typeBadgeClass(cardTypeLabel(manga.type))}">
-												{cardTypeLabel(manga.type)}
+												<span class="badge-stick badge-stick-bl absolute bottom-0 left-0 z-20 {typeBadgeClass(cardTypeLabel(manga.type, manga.sourceId))}">
+												{cardTypeLabel(manga.type, manga.sourceId)}
 											</span>
 											{/if}
 
@@ -1345,7 +1389,11 @@
 					? 'border-zinc-700 bg-zinc-900 text-white'
 					: 'border-zinc-300 bg-white text-zinc-800 shadow-sm'}"
 			>
-				{isAnimeBrowse ? 'Latest Anime' : 'Latest Manga'}
+				{isMixedFeed
+					? 'Latest Preferred Sources'
+					: isAnimeBrowse
+						? 'Latest Anime'
+						: 'Latest Manga'}
 			</span>
 			<div class="h-px flex-1 {isDarkMode ? 'bg-zinc-800' : 'bg-zinc-300'}"></div>
 		</div>
@@ -1354,7 +1402,13 @@
 		{#if loading}
 			<div
 				class={homepageGridClass(prefs.gridSize)}
-				aria-label={isAnimeBrowse ? 'Loading anime cards' : 'Loading manga cards'}
+				aria-label={
+					isMixedFeed
+						? 'Loading preferred source cards'
+						: isAnimeBrowse
+							? 'Loading anime cards'
+							: 'Loading manga cards'
+				}
 				aria-busy="true"
 			>
 				{#each Array.from({ length: 24 }) as _, i (i)}
@@ -1373,7 +1427,9 @@
 		{:else if mangas.length === 0}
 			<div class="py-16 text-center {isDarkMode ? 'text-zinc-500' : 'text-zinc-400'}">
 				<p>
-					{isAnimeBrowse
+					{isMixedFeed
+						? 'No titles found from your preferred sources.'
+						: isAnimeBrowse
 						? isMulti
 							? 'No anime found from your preferred sources.'
 							: currentSource
@@ -1441,15 +1497,15 @@
 												></span>
 											{/if}
 											<span>
-												{isAnimeBrowse ? 'Ep.' : 'Ch.'}
+												{isAnimeSource(manga.sourceId) ? 'Ep.' : 'Ch.'}
 												{manga.latestChapter || (manga as any).chapter}
 											</span>
 										</span>
 									{/if}
 
 									{#if !shouldHideBadge('type', prefs)}
-										<span class="badge-stick badge-stick-bl absolute bottom-0 left-0 z-20 {typeBadgeClass(cardTypeLabel(manga.type))}">
-										{cardTypeLabel(manga.type)}
+										<span class="badge-stick badge-stick-bl absolute bottom-0 left-0 z-20 {typeBadgeClass(cardTypeLabel(manga.type, manga.sourceId))}">
+										{cardTypeLabel(manga.type, manga.sourceId)}
 									</span>
 									{/if}
 

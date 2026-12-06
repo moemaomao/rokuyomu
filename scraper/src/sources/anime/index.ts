@@ -9,8 +9,10 @@ import { NontonAnimeIDSource } from '../impl/anime/NontonAnimeID';
 import { OtakudesuSource } from '../impl/anime/Otakudesu';
 import { OploverzSource } from '../impl/anime/Oploverz';
 import { SakunimeSource } from '../impl/anime/Sakunime';
+import { NimegamiSource } from '../impl/anime/Nimegami';
 
 const animeSources: Record<string, IAnimeSource> = {
+	nimegami: new NimegamiSource(),
 	sakunime: new SakunimeSource(),
 	oploverz: new OploverzSource(),
 	otakudesu: new OtakudesuSource(),
