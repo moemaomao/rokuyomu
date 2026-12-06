@@ -1,7 +1,7 @@
 /**
  * AnimeKU (animeku.im) — Anime + Donghua subtitle Indonesia
  *
- * Latest  : /  (section anime + donghua digabung)  &  /ongoing?page={n}
+ * Latest  : /  (section anime + donghua)  &  /ongoing?page={n}
  * Search  : /search?q={q}
  * Detail  : /series/{hash}-{slug}
  * Episode : /watch/{hash}-{slug}-episode-{n}-subtitle-indonesia

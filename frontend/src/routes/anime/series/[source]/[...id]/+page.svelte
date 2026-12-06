@@ -48,6 +48,7 @@
 	} from '$lib/utils/offlineChapter';
 
 	const { data }: { data: PageData } = $props();
+	const EPISODE_LOAD_STEP = 30;
 
 	let selectedEpisode = $state<AnimeEpisode | null>(null);
 	let streams = $state<AnimeStreamSource[]>([]);
@@ -72,6 +73,7 @@
 	let shareCopied = $state(false);
 	let shareError = $state('');
 	let sortNewest = $state(true);
+	let visibleEpisodeCount = $state(EPISODE_LOAD_STEP);
 	let viewMode = $state<'grid-text' | 'grid-thumb' | 'list'>('grid-text');
 	let showAllGenres = $state(false);
 	let showMobileSynopsis = $state(false);
@@ -103,6 +105,8 @@
 					}))
 			: sortedEpisodes
 	);
+	const visibleEpisodes = $derived(episodesForTab.slice(0, visibleEpisodeCount));
+	const remainingEpisodes = $derived(Math.max(0, episodesForTab.length - visibleEpisodeCount));
 	const visibleGenres = $derived(showAllGenres ? data.anime.genres : data.anime.genres.slice(0, 8));
 	const firstEpisode = $derived(
 		[...data.anime.episodes].sort((left, right) => left.number - right.number)[0] || null
@@ -115,7 +119,9 @@
 
 		const episodeTitle = selectedEpisode.title?.trim() || '';
 		const hasGenericEpisodeTitle =
-			/^(?:ep(?:isode)?\.?\s*#?\s*)?\d+(?:\.\d+)?$/i.test(episodeTitle);
+			/^(?:(?:ep(?:isode)?\.?\s*#?\s*)?\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*[-:]?\s*ep(?:isode)?\.?\s*#?\s*\d+(?:\.\d+)?)$/i.test(
+				episodeTitle
+			);
 		if (data.source.toLowerCase() === 'samehadaku' || hasGenericEpisodeTitle || !episodeTitle) {
 			return `${data.anime.title} - Episode ${selectedEpisode.number}`;
 		}
@@ -163,6 +169,17 @@
 			readEpisodeIds.has(String(episode.id)) ||
 			(Number.isFinite(episode.number) && readEpisodeNumbers.has(episode.number))
 		);
+	}
+
+	function loadMoreEpisodes() {
+		visibleEpisodeCount = Math.min(
+			episodesForTab.length,
+			visibleEpisodeCount + EPISODE_LOAD_STEP
+		);
+	}
+
+	function showAllEpisodes() {
+		visibleEpisodeCount = episodesForTab.length;
 	}
 
 	async function refreshOfflineEpisodes() {
@@ -1072,61 +1089,81 @@
 							{activeEpisodeTab === 'offline' ? 'No episodes saved offline' : 'No episode yet'}
 						</p>
 					{:else}
-						<div
-							class="series-episode-scroll mt-3"
-							class:episode-list={viewMode === 'list'}
-							class:episode-thumbs={viewMode === 'grid-thumb'}
-						>
-							{#each episodesForTab as episode (`${episode.id}-${episode.number}`)}
-								<div class="episode-entry relative min-w-0">
-									<button
-										type="button"
-										onclick={() => selectEpisode(episode)}
-										class="detail-chapter-text episode-card group relative flex min-h-[60px] w-full min-w-0 flex-col justify-center rounded-[10px] border px-3 py-3 pr-24 text-left hover:border-blue-500/40"
-										class:episode-card-active={selectedEpisode?.id === episode.id}
-										class:episode-card-read={isEpisodeRead(episode)}
-									>
-										<Play
-											class="absolute top-1/2 right-11 left-auto h-4 w-4 -translate-y-1/2 text-[var(--accent)] transition group-hover:scale-110"
-										/>
-										<span class="detail-title line-clamp-2 text-[12px] leading-tight font-bold">
-											Episode {episode.number}
-										</span>
-										{#if episode.date}
-											<span class="detail-muted mt-1 text-[10px]">{episode.date}</span>
-										{/if}
-									</button>
-									{#if activeEpisodeTab === 'offline'}
+						<div class="mt-3">
+							<div
+								class="series-episode-scroll"
+								class:episode-list={viewMode === 'list'}
+								class:episode-thumbs={viewMode === 'grid-thumb'}
+							>
+								{#each visibleEpisodes as episode (`${episode.id}-${episode.number}`)}
+									<div class="episode-entry relative min-w-0">
 										<button
 											type="button"
-											onclick={(event) => removeOfflineEpisode(episode, event)}
-											class="episode-download-button absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md"
-											title="Remove offline episode"
-											aria-label="Remove episode {episode.number} from offline storage"
+											onclick={() => selectEpisode(episode)}
+											class="detail-chapter-text episode-card group relative flex min-h-[60px] w-full min-w-0 flex-col justify-center rounded-[10px] border px-3 py-3 pr-24 text-left hover:border-blue-500/40"
+											class:episode-card-active={selectedEpisode?.id === episode.id}
+											class:episode-card-read={isEpisodeRead(episode)}
 										>
-											<Trash2 class="h-4 w-4" />
-										</button>
-									{:else}
-										<button
-											type="button"
-											onclick={(event) => downloadEpisode(episode, event)}
-											disabled={episodeIsOffline(episode.id) || downloadingEpisodes.has(episode.id)}
-											class="episode-download-button absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md disabled:opacity-70"
-											title={episodeIsOffline(episode.id) ? 'Saved offline' : 'Download episode for offline'}
-											aria-label={episodeIsOffline(episode.id) ? 'Episode already saved offline' : 'Download episode {episode.number}'}
-										>
-											{#if downloadingEpisodes.has(episode.id)}
-												<Loader2 class="h-4 w-4 animate-spin" />
-											{:else if episodeIsOffline(episode.id)}
-												<Check class="h-4 w-4" />
-											{:else}
-												<Download class="h-4 w-4" />
+											<Play
+												class="absolute top-1/2 right-11 left-auto h-4 w-4 -translate-y-1/2 text-[var(--accent)] transition group-hover:scale-110"
+											/>
+											<span class="detail-title line-clamp-2 text-[12px] leading-tight font-bold">
+												Episode {episode.number}
+											</span>
+											{#if episode.date}
+												<span class="detail-muted mt-1 text-[10px]">{episode.date}</span>
 											{/if}
 										</button>
-									{/if}
-								</div>
-							{/each}
+										{#if activeEpisodeTab === 'offline'}
+											<button
+												type="button"
+												onclick={(event) => removeOfflineEpisode(episode, event)}
+												class="episode-download-button absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md"
+												title="Remove offline episode"
+												aria-label="Remove episode {episode.number} from offline storage"
+											>
+												<Trash2 class="h-4 w-4" />
+											</button>
+										{:else}
+											<button
+												type="button"
+												onclick={(event) => downloadEpisode(episode, event)}
+												disabled={episodeIsOffline(episode.id) || downloadingEpisodes.has(episode.id)}
+												class="episode-download-button absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md disabled:opacity-70"
+												title={episodeIsOffline(episode.id) ? 'Saved offline' : 'Download episode for offline'}
+												aria-label={episodeIsOffline(episode.id) ? 'Episode already saved offline' : 'Download episode {episode.number}'}
+											>
+												{#if downloadingEpisodes.has(episode.id)}
+													<Loader2 class="h-4 w-4 animate-spin" />
+												{:else if episodeIsOffline(episode.id)}
+													<Check class="h-4 w-4" />
+												{:else}
+													<Download class="h-4 w-4" />
+												{/if}
+											</button>
+										{/if}
+									</div>
+								{/each}
+							</div>
 						</div>
+						{#if remainingEpisodes > 0}
+							<div class="flex flex-col items-center gap-3 pb-4 pt-4">
+								<button
+									type="button"
+									onclick={loadMoreEpisodes}
+									class="detail-view-btn rounded-xl border px-5 py-2.5 text-sm font-semibold transition hover:border-blue-500/50"
+								>
+									Load more (+{Math.min(EPISODE_LOAD_STEP, remainingEpisodes)}) · {remainingEpisodes} left
+								</button>
+								<button
+									type="button"
+									onclick={showAllEpisodes}
+									class="detail-muted text-xs underline-offset-2 hover:underline"
+								>
+									Show all {episodesForTab.length} episodes
+								</button>
+							</div>
+						{/if}
 					{/if}
 					{#if activeEpisodeTab === 'episodes'}
 						<p class="detail-muted mt-2 text-[11px]">
