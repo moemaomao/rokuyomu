@@ -45,7 +45,8 @@ frontend/
 │   │   │   ├── cacheCover.ts       # Cover blobs + disk covers
 │   │   │   ├── downloadManga.ts    # Manga chapter → disk / zip
 │   │   │   ├── downloadNovel.ts
-│   │   │   ├── offlineChapter.ts
+│   │   │   ├── offlineEpisode.ts   # MP4/HLS episode → disk
+│   │   │   ├── offlineChapter.ts   # Offline manga, novel, and anime metadata
 │   │   │   └── …
 │   │   └── server/               # Worker-only
 │   │       ├── scraperClient.ts  # Hybrid: Worker Cheerio vs Node scraper HTTP
@@ -120,7 +121,11 @@ Granted parent folder creates a root (default **`Rokuyomu`**):
 Rokuyomu/                 # or AppCache/ if “Hide main folder”
 ├── Download/             # or _media/
 │   ├── Manga/<Title>/…
-│   └── Novel/<Title>/…
+│   ├── Novel/<Title>/…
+│   └── Anime/<Title>/
+│       ├── Episode <N>.mp4 or .ts
+│       ├── cover.<image extension>
+│       └── meta.json
 ├── Bookmark/             # or _fav/
 │   ├── bookmarks.json
 │   └── covers/
@@ -143,6 +148,14 @@ Toggle on **`/history`**. Disk mode re-hydrates from `history.json` so the list 
 Key files: `stores/history.ts`, `stores/preferences.ts`, `utils/localFs.ts`, `utils/cacheCover.ts`.
 
 Path sanitization (`sanitizePathSegment`) strips mojibake / invalid filename chars; `getOrCreateDir` falls back to `title_<hash>` if the FS rejects a name.
+
+### Offline anime downloads
+
+- Anime downloads require a selected local folder and a browser that supports the **File System Access API** (Chrome and Edge desktop are recommended).
+- The selected MP4 stream is piped directly to disk. HLS playlists download segments concurrently (default: four workers) and write them in playlist order as `.ts`; they are not transcoded or remuxed to MP4.
+- Each `Download/Anime/<Title>/` folder contains episode files, a cover image, and a `meta.json` listing downloaded episodes and series details.
+- Anime downloads also have IndexedDB metadata. On `/download`, episodes are grouped by series; Play opens the latest downloaded episode, while Delete removes that series' offline episodes.
+- Existing anime folders created before cover/metadata support are not migrated automatically; downloading another episode for that series updates the folder metadata.
 
 ---
 

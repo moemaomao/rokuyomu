@@ -17,7 +17,7 @@ Browse latest releases and search across many sources (anime, manga, manhwa, man
 - **Deep Search** searches titles across sources.
 - View title details including covers, descriptions, genres, and chapter or episode lists.
 - Read comic chapters in the image reader and text chapters in the novel reader.
-- Watch supported anime streams and save direct MP4 episodes in browser storage for offline playback where the source provides them.
+- Watch supported anime streams and download MP4 or HLS episodes to a local folder for offline playback.
 - Choose light, dark, system, or Vocaloid themes; customize homepage layout and reader preferences.
 - Source availability and supported filters depend on each external source.
 
@@ -25,7 +25,9 @@ Browse latest releases and search across many sources (anime, manga, manhwa, man
 
 - Download comic chapters as image folders to a local folder or as a ZIP in the browser.
 - Download novel chapters as **PDF or EPUB**; choose the format in Settings.
-- Manage downloaded titles from **Download** (`/download`), with IndexedDB metadata and, in supported browsers, chapter files on disk using the **File System Access API**. Chrome and Edge are recommended.
+- Download anime episodes as MP4 or HLS directly to disk using the **File System Access API**. Choose a stream quality before downloading; HLS segments are fetched in parallel and saved in order as `.ts`.
+- Manage downloaded titles from **Download** (`/download`), with IndexedDB metadata and, in supported browsers, files on disk. Offline anime is grouped by series with cover, episode count, playback, and removal controls. Chrome and Edge are recommended.
+- Anime folders include a cover image and `meta.json` alongside downloaded episode files.
 - Manage bookmarks, reading history, chapter read markers, and notifications for new chapters on tracked titles.
 - Sync bookmarks into Download and refresh tracked updates; download chapters individually or in batches where available.
 - Optional JSON backup export/import includes bookmarks, history, download metadata, notifications, stats, and local preferences. Chapter files/blobs are not included.
@@ -37,8 +39,11 @@ Default disk layout:
 Rokuyomu/
 ├── Download/
 │   ├── Manga/<Title>/…
-│   └── Novel/<Title>/…
-├── Offline anime episodes (IndexedDB)
+│   ├── Novel/<Title>/…
+│   └── Anime/<Title>/
+│       ├── Episode <N>.mp4 or .ts
+│       ├── cover.<image extension>
+│       └── meta.json
 ├── Bookmark/
 │   ├── bookmarks.json
 │   └── covers/
@@ -46,6 +51,8 @@ Rokuyomu/
     ├── history.json
     └── covers/
 ```
+
+Offline anime episode records and file handles are also indexed in the browser's IndexedDB.
 
 History can use **Browser cache** (IndexedDB, up to 80 titles) or **Local disk** (`history.json` and covers; soft limit around 10,000 titles).
 
@@ -66,6 +73,11 @@ History can use **Browser cache** (IndexedDB, up to 80 titles) or **Local disk**
 - **Hybrid scrape:** some sources parse on the Worker (Cheerio); others call the Node scraper
 - Optional **Byparr** on the scraper for Cloudflare challenges
 
+Anime stream URLs come from source APIs; the frontend handles disk downloads. MP4 is streamed
+directly to disk, while HLS segments are downloaded in parallel and written in playlist order.
+HLS output remains a `.ts` file (without transcoding or MP4 remuxing), so playback and seeking
+support depend on the browser and source stream.
+
 ---
 
 ## Architecture
@@ -78,7 +90,7 @@ Browser
        │    ├─ Download chapters / covers
        │    ├─ Bookmark JSON + covers
        │    ├─ History JSON + covers (disk mode)
-       │    └─ Offline anime MP4 episodes
+       │    └─ Offline anime MP4/HLS files + cover and metadata
        └─ scraperClient (hybrid)
             ├─ manga/novel/anime source registered as Worker source → Cheerio on Worker
             └─ other sources               → HTTP JSON → Node scraper

@@ -18,8 +18,9 @@ Monorepo: [mikoroku/rokuyomu](https://github.com/mikoroku/rokuyomu) · this pack
 | Deploy | Vercel serverless (or Render / Koyeb / Fly / bare Node) |
 
 Download storage is managed by the frontend (`/download`), which saves files under
-`Rokuyomu/Download` when local-folder downloads are enabled. The scraper only provides source data;
-it does not store downloaded chapters.
+`Rokuyomu/Download` when local-folder downloads are enabled. For anime, the frontend downloads
+MP4/HLS streams and stores episode files, a cover, and metadata under `Download/Anime/<Title>/`.
+The scraper only provides source data and stream URLs; it does not download or store media files.
 
 The frontend normally calls these APIs through `/api/...` routes and directly parses only sources registered as Worker sources. It calls:
 
@@ -182,7 +183,8 @@ Available `package.json` scripts:
 Anime adapters use the separate `IAnimeSource` contract and registry.
 The built-in sources are `anisail`, `hanime`, `kuramanime`, `nekopoi`,
 and `samehadaku`. The frontend supports browsing, searching, details,
-episode streams, and direct-MP4 offline downloads.
+episode streams, and offline MP4/HLS downloads. Actual downloads and local-file storage are handled
+by the frontend; episode stream responses are source data and are not cached by the scraper.
 
 The five anime sources are registered as Worker sources, so the frontend can
 execute them on Cloudflare instead of routing them through the Node scraper.
