@@ -988,15 +988,24 @@
 										allowfullscreen
 									></iframe>
 								{:else}
+									{@const playUrl =
+										activeStream.type === 'hls' || activeStream.type === 'mp4'
+											? toStreamProxy(
+													activeStream.url,
+													activeStream.headers?.Referer ||
+														activeStream.headers?.referer ||
+														undefined
+												)
+											: activeStream.url}
 									<!-- svelte-ignore a11y_media_has_caption -->
 									<video
-										src={activeStream.url}
+										src={playUrl}
 										controls
 										playsinline
 										class="aspect-video w-full bg-black md:rounded-lg"
 									></video>
 									<a
-										href={activeStream.url}
+										href={playUrl}
 										target="_blank"
 										rel="noreferrer"
 										class="mx-3 mt-2 inline-flex items-center gap-2 text-xs text-[var(--accent)] hover:brightness-125 md:mx-0"
