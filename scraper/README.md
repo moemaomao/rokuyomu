@@ -153,6 +153,8 @@ cd scraper
 npm install
 ```
 
+`src/index.ts` loads local variables from `scraper/.env` via `dotenv/config`. Create that file for local-only settings; it is ignored by Git. Environment variables already supplied by the shell or deployment platform remain supported.
+
 **Linux / macOS / Git Bash:**
 
 ```bash

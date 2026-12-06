@@ -13,13 +13,11 @@
  *   episode : {numId}/ep-{n}          e.g. 265/ep-3
  *
  * Streams:
- *   1) iframe embed Anixo (sama seperti web) — PRIMARY, type: embed
+ *   1) iframe embed Anixo — PRIMARY, type: embed
  *      https://anixo.buzz/embed/mal/{mal}?ep={n}&track=sub
  *   2) HLS via embed page (__INITIAL_STREAM__ / resolve + x-embed-ticket)
  *      Catatan: m3u8 Anixo CORS hanya izinkan origin anixo.buzz, jadi HLS
  *      langsung di browser app sering gagal; iframe embed yang andal.
- *
- * CF: BaseAnimeSource.fetchHtml → fetchWithCf
  */
 
 import * as cheerio from 'cheerio';
@@ -473,10 +471,6 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 		}
 	}
 
-	/**
-	 * Scrape Anixo embed page for ticket + stream payload.
-	 * SSR __INITIAL_STREAM__ is usually ep 1; other episodes need resolve + ticket.
-	 */
 	private async scrapeAnixoEmbed(
 		base: string,
 		malId: string | number,
@@ -578,9 +572,7 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 			};
 			if (ticket) headers['x-embed-ticket'] = ticket;
 
-			// fetchHtml may not pass custom headers beyond Referer — use direct path via fetchWithCf base
 			const raw = await this.fetchHtml(resolveUrl.toString());
-			// If fetchHtml ignored extra headers, try parsing anyway
 			const data = JSON.parse(raw) as {
 				success?: boolean;
 				server?: string;
@@ -596,7 +588,7 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 				});
 			}
 		} catch {
-			/* resolve failed — common without valid ticket / upstream engines down */
+
 		}
 
 		return out;
@@ -646,8 +638,6 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 
 		const origin = base.replace(/\/$/, '');
 
-		// ── 1) PRIMARY: iframe embed (sama seperti situs asli) ──────────────
-		// Frontend harus render type "embed" sebagai <iframe>, bukan <video>.
 		if (mal) {
 			const embedUrl = `${origin}/embed/mal/${mal}?ep=${encodeURIComponent(ep)}&track=sub`;
 			push('Anixo Player', embedUrl, 'embed', {
@@ -662,7 +652,6 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		}
 
-		// ── 2) HLS mirrors (opsional; CORS Anixo sering blok di browser app) ─
 		if (mal) {
 			try {
 				const scraped = await this.scrapeAnixoEmbed(origin, mal, ep);
@@ -671,7 +660,6 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 					Origin: origin
 				};
 
-				// Jika INITIAL_STREAM cocok episode yang diminta, pakai langsung
 				const initEp = scraped.episode != null ? String(scraped.episode) : '';
 				if (scraped.streamUrl && (initEp === ep || initEp === '' || ep === '1')) {
 					push(scraped.server || 'Anixo HLS', scraped.streamUrl, 'hls', anixoHeaders);
@@ -680,7 +668,6 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 					});
 				}
 
-				// Resolve episode lain dengan ticket dari embed page
 				if (!streams.some((s) => s.type === 'hls') || initEp !== ep) {
 					const resolved = await this.resolveAnixoWithTicket(
 						origin,
@@ -694,7 +681,6 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 					}
 				}
 
-				// Last resort: INITIAL_STREAM walau beda episode (lebih baik daripada kosong)
 				if (!streams.some((s) => s.type === 'hls') && scraped.streamUrl) {
 					push(
 						(scraped.server || 'Anixo HLS') + (initEp && initEp !== ep ? ` (ep ${initEp})` : ''),
@@ -711,7 +697,6 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 			}
 		}
 
-		// ── 3) Slot player lain (jika ada src langsung) ─────────────────────
 		for (const slot of [1, 2, 3]) {
 			try {
 				const player = await this.fetchPlayer(animeId, slot);

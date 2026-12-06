@@ -149,6 +149,8 @@ docker run -d --name byparr -p 8191:8191 --restart unless-stopped \
 BYPARR_URL=http://localhost:8191 npx tsx src/index.ts
 ```
 
+The scraper loads local environment variables from `scraper/.env`. On Windows PowerShell, run `Set-Location scraper`, then `npm install` and `npx tsx src/index.ts` on separate lines.
+
 ### 2. Frontend
 
 ```bash

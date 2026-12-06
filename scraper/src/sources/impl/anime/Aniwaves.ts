@@ -40,6 +40,44 @@ export class AniwavesSource extends BaseAnimeSource implements IAnimeSource {
 	name = 'Aniwaves';
 	baseUrl = 'https://aniwaves.tv';
 
+	/**
+	 * Cookies for CF are NOT hardcoded (they expire).
+	 * Set on the scraper process (no Byparr required):
+	 *
+	 *   CF_COOKIE_aniwaves.tv=cf_clearance=...; __cf_bm=...
+	 *   CF_UA_aniwaves.tv=Mozilla/5.0 ...   # MUST match the browser that got clearance
+	 *
+	 * Or shortcuts:
+	 *   ANIWAVES_COOKIE=...
+	 *   ANIWAVES_UA=...
+	 *
+	 * How to get them:
+	 *   1. Open https://aniwaves.tv in Chrome, pass any challenge
+	 *   2. DevTools → Application → Cookies → aniwaves.tv
+	 *   3. Copy cf_clearance (+ __cf_bm if present)
+	 *   4. Copy the exact User-Agent from DevTools → Network → any request headers
+	 *   5. Set env on scraper and restart. Refresh every few hours when CF expires.
+	 */
+	constructor() {
+		super();
+		this.headers = {
+			...this.headers,
+			'User-Agent':
+				(typeof process !== 'undefined' &&
+					(process.env.ANIWAVES_UA || process.env.CF_UA_aniwaves_tv || process.env.CF_UA || '').trim()) ||
+				'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+			Accept:
+				'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+			'Accept-Language': 'en-US,en;q=0.9',
+			'Sec-Fetch-Dest': 'document',
+			'Sec-Fetch-Mode': 'navigate',
+			'Sec-Fetch-Site': 'none',
+			'Sec-Ch-Ua': '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+			'Sec-Ch-Ua-Mobile': '?0',
+			'Sec-Ch-Ua-Platform': '"Windows"'
+		};
+	}
+
 	private absUrl(url: string): string {
 		if (!url) return '';
 		if (url.startsWith('http')) return url;
