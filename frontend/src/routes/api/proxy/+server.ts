@@ -45,6 +45,7 @@ const USER_AGENT =
 	'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
 const FETCH_TIMEOUT_MS = 12000;
+const REDIRECT_CACHE_CONTROL = 'public, max-age=86400';
 
 const ryukomikSessionCache = new Map<string, { cookie: string; expires: number }>();
 
@@ -326,11 +327,23 @@ export const GET: RequestHandler = async ({ url }) => {
 					: '') +
 				'&q=70&output=webp&n=-1';
 
-			return Response.redirect(weserv, 302);
+			return new Response(null, {
+				status: 302,
+				headers: {
+					Location: weserv,
+					'Cache-Control': REDIRECT_CACHE_CONTROL
+				}
+			});
 		}
 
 		if (isSoftkomik && /^https?:\/\//i.test(decodedUrl)) {
-			return Response.redirect(decodedUrl, 302);
+			return new Response(null, {
+				status: 302,
+				headers: {
+					Location: decodedUrl,
+					'Cache-Control': REDIRECT_CACHE_CONTROL
+				}
+			});
 		}
 
 		// ============================================================
