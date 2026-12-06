@@ -8,7 +8,7 @@ export const load = async ({ locals }: { locals: App.Locals }) => {
 	let animeSources: Array<{ id: string; name: string }> = [];
 	let animeSourcesError: string | null = null;
 	try {
-		animeSources = await remoteAnimeSourceList();
+		animeSources = filterEnabledSources(await remoteAnimeSourceList(), disabledIds);
 	} catch (error) {
 		console.error('[Source Preferences] anime sources failed:', error);
 		animeSourcesError = 'Anime sources could not be loaded. Please try again later.';

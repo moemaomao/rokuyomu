@@ -232,6 +232,7 @@ export const SOURCE_META: Record<string, SourceMeta> = {
 	sakunime: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' },
 	nimegami: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' },
 	anichin: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' },
+	animeku: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' },
 };
 
 export const DEFAULT_META: SourceMeta = {

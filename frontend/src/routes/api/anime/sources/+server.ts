@@ -1,9 +1,13 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { remoteAnimeSourceList } from '$lib/server/scraperClient';
+import { getDisabledSourceIds } from '$lib/server/sourceConfig';
 
-export const GET: RequestHandler = async () => {
+export const GET: RequestHandler = async ({ locals }) => {
 	try {
-		return json(await remoteAnimeSourceList(), {
+		const disabledIds = await getDisabledSourceIds(locals.kv);
+		const disabledSet = new Set(disabledIds.map((id) => id.toLowerCase()));
+		const sources = await remoteAnimeSourceList();
+		return json(sources.filter((source) => !disabledSet.has(source.id.toLowerCase())), {
 			headers: { 'Cache-Control': 'no-store' }
 		});
 	} catch (error) {

@@ -31,11 +31,18 @@
 		Database,
 		Info,
 		Server,
-		AlertTriangle
+		AlertTriangle,
+		Tv
 	} from 'lucide-svelte';
 
-	type SourceRow = { id: string; name: string; enabled: boolean; note?: string };
-	type ContentKind = 'comic' | 'novel';
+	type ContentKind = 'comic' | 'novel' | 'anime';
+	type SourceRow = {
+		id: string;
+		name: string;
+		kind?: ContentKind;
+		enabled: boolean;
+		note?: string;
+	};
 	type HealthStatus = 'idle' | 'loading' | 'healthy' | 'empty' | 'timeout' | 'error';
 	type HealthInfo = { status: HealthStatus; ms?: number; message?: string; count?: number };
 
@@ -46,6 +53,7 @@
 			sources: SourceRow[];
 			disabledIds: string[];
 			notes?: Record<string, string>;
+			animeSourcesError?: string | null;
 		};
 	} = $props();
 
@@ -54,6 +62,10 @@
 	let toggling = $state<Record<string, boolean>>({});
 	let errorMsg = $state('');
 	let successMsg = $state('');
+	let refreshedAnimeSourcesError = $state<string | null>(null);
+	let animeSourcesError = $derived(
+		refreshedAnimeSourcesError ?? data.animeSourcesError ?? ''
+	);
 	let search = $state('');
 	let filter = $state<'all' | 'enabled' | 'disabled' | 'reported'>('all');
 
@@ -213,8 +225,8 @@
 
 	const kindFiltered = $derived.by(() => {
 		return sources.filter((s) => {
-			const novel = isNovelSource(s.id);
-			return selectedKind === 'novel' ? novel : !novel;
+			const kind = s.kind ?? (isNovelSource(s.id) ? 'novel' : 'comic');
+			return kind === selectedKind;
 		});
 	});
 
@@ -638,6 +650,7 @@
 		error?: string;
 		disabledIds?: string[];
 		notes?: Record<string, string>;
+		animeSourcesError?: string | null;
 	};
 
 	type ApiToggleResponse = {
@@ -654,11 +667,12 @@
 		try {
 			const token = await getIdToken();
 			if (!token) throw new Error('Not authenticated');
-			const res = await fetch('/api/admin/sources', {
+			const res = await fetch('/api/admin/sources?refresh=1', {
 				headers: { Authorization: `Bearer ${token}` }
 			});
 			const body = (await res.json()) as ApiListResponse;
 			if (!res.ok) throw new Error(body.error || res.statusText);
+			refreshedAnimeSourcesError = body.animeSourcesError ?? '';
 			sources = (body.sources ?? []).map((s) => ({
 				...s,
 				note: s.note ?? body.notes?.[s.id.toLowerCase()] ?? ''
@@ -1032,7 +1046,7 @@
 		</div>
 
 		<div
-			class="mb-4 flex w-full max-w-xs overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-zinc-700 dark:bg-zinc-900"
+			class="mb-4 flex w-full max-w-sm overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-zinc-700 dark:bg-zinc-900"
 		>
 			<button
 				type="button"
@@ -1056,14 +1070,38 @@
 				<BookOpen class="h-4 w-4" />
 				Novel
 			</button>
+			<button
+				type="button"
+				onclick={() => (selectedKind = 'anime')}
+				class="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition
+					{selectedKind === 'anime'
+					? 'bg-rose-600 text-white shadow'
+					: 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}"
+			>
+				<Tv class="h-4 w-4" />
+				Anime
+			</button>
 		</div>
+
+		{#if selectedKind === 'anime' && animeSourcesError}
+			<div
+				class="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+				role="alert"
+			>
+				{animeSourcesError}
+			</div>
+		{/if}
 
 		<div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
 			<div
 				class="rounded-lg border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900/60"
 			>
 				<div class="text-xs text-zinc-500">
-					{selectedKind === 'novel' ? 'Novel' : 'Comic'}
+					{selectedKind === 'anime'
+						? 'Anime'
+						: selectedKind === 'novel'
+							? 'Novel'
+							: 'Comic'}
 				</div>
 				<div class="text-lg font-semibold text-zinc-900 dark:text-zinc-100">{kindTotal}</div>
 			</div>
@@ -1753,8 +1791,14 @@
 							<div class="text-lg font-semibold text-violet-700 dark:text-violet-300">{bannedUids.length}</div>
 						</div>
 						<div class="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
-							<div class="text-xs text-zinc-500">Comic / Novel</div>
-							<div class="text-lg font-semibold">{sources.filter((s) => !isNovelSource(s.id)).length} / {sources.filter((s) => isNovelSource(s.id)).length}</div>
+							<div class="text-xs text-zinc-500">Comic / Novel / Anime</div>
+							<div class="text-lg font-semibold">
+								{sources.filter((s) => (s.kind ?? (isNovelSource(s.id) ? 'novel' : 'comic')) === 'comic').length}
+								/
+								{sources.filter((s) => (s.kind ?? (isNovelSource(s.id) ? 'novel' : 'comic')) === 'novel').length}
+								/
+								{sources.filter((s) => s.kind === 'anime').length}
+							</div>
 						</div>
 					</div>
 					<p class="mt-4 text-xs text-zinc-400">For traffic metrics, connect Cloudflare Analytics or a custom cron counter later.</p>

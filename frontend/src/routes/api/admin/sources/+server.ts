@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
-import { getSourceList } from '$lib/server/sources';
+import { getAdminSourceCatalog } from '$lib/server/adminSources';
+import { WORKER_ANIME_SOURCE_IDS } from '$lib/server/workerSources';
 import {
 	getDisabledSourceIds,
 	setSourceEnabled,
@@ -10,13 +11,15 @@ import {
 } from '$lib/server/sourceConfig';
 import { verifyAdminFromRequest } from '$lib/server/verifyAdmin';
 
-export const GET: RequestHandler = async ({ request, locals }) => {
+export const GET: RequestHandler = async ({ request, locals, url }) => {
 	const auth = await verifyAdminFromRequest(request);
 	if (!auth.ok) {
 		return json({ error: auth.message }, { status: auth.status });
 	}
 
-	const all = getSourceList();
+	const { sources: all, animeSourcesError } = await getAdminSourceCatalog(
+		url.searchParams.get('refresh') === '1'
+	);
 	const disabled = await getDisabledSourceIds(locals.kv);
 	const notes = await getSourceNotes(locals.kv);
 	const disabledSet = new Set(disabled.map((id) => id.toLowerCase()));
@@ -24,6 +27,7 @@ export const GET: RequestHandler = async ({ request, locals }) => {
 	const sources = all.map((s) => ({
 		id: s.id,
 		name: s.name,
+		kind: s.kind,
 		enabled: !disabledSet.has(s.id.toLowerCase()),
 		note: notes[s.id.toLowerCase()] || ''
 	}));
@@ -32,6 +36,7 @@ export const GET: RequestHandler = async ({ request, locals }) => {
 		sources,
 		disabledIds: disabled,
 		notes,
+		animeSourcesError,
 		total: sources.length,
 		enabledCount: sources.filter((s) => s.enabled).length,
 		disabledCount: sources.filter((s) => !s.enabled).length
@@ -62,7 +67,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: 'Invalid JSON body' }, { status: 400 });
 	}
 
-	const allIds = new Set(getSourceList().map((s) => s.id.toLowerCase()));
+	const { sources } = await getAdminSourceCatalog();
+	const allIds = new Set([
+		...sources.map((s) => s.id.toLowerCase()),
+		...[...WORKER_ANIME_SOURCE_IDS].map((id) => id.toLowerCase())
+	]);
 
 	if (body.action === 'note' && body.sourceId != null) {
 		const id = String(body.sourceId).toLowerCase().trim();

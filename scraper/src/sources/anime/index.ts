@@ -10,9 +10,11 @@ import { OtakudesuSource } from '../impl/anime/Otakudesu';
 import { OploverzSource } from '../impl/anime/Oploverz';
 import { SakunimeSource } from '../impl/anime/Sakunime';
 import { NimegamiSource } from '../impl/anime/Nimegami';
-import AnichinSource from '../impl/anime/Anichin';
+import { AnichinSource } from '../impl/anime/Anichin';
+import { AnimekuSource } from '../impl/anime/Animeku';
 
 const animeSources: Record<string, IAnimeSource> = {
+	animeku: new AnimekuSource(),
 	anichin: new AnichinSource(),
 	nimegami: new NimegamiSource(),
 	sakunime: new SakunimeSource(),

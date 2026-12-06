@@ -1,7 +1,5 @@
-import { getSourceList } from '$lib/server/sources';
+import { getAdminSourceCatalog } from '$lib/server/adminSources';
 import { getDisabledSourceIds, getSourceNotes } from '$lib/server/sourceConfig';
-
-type SourceItem = { id: string; name: string };
 
 export async function load({
 	locals,
@@ -11,21 +9,23 @@ export async function load({
 	platform?: App.Platform;
 }) {
 	const kv = locals.kv ?? platform?.env?.MIKOROKU_CACHE ?? null;
-	const all: SourceItem[] = getSourceList();
+	const { sources, animeSourcesError } = await getAdminSourceCatalog();
 	const disabled = await getDisabledSourceIds(kv);
 	const notes = await getSourceNotes(kv);
 	const disabledSet = new Set(disabled.map((id) => id.toLowerCase()));
 
-	const sources = all.map((s: SourceItem) => ({
+	const enabledSources = sources.map((s) => ({
 		id: s.id,
 		name: s.name,
+		kind: s.kind,
 		enabled: !disabledSet.has(s.id.toLowerCase()),
 		note: notes[s.id.toLowerCase()] || ''
 	}));
 
 	return {
-		sources,
+		sources: enabledSources,
 		disabledIds: disabled,
-		notes
+		notes,
+		animeSourcesError
 	};
 }

@@ -4,8 +4,9 @@ import {
 	remoteLatestAnime,
 	remoteSearchAnime
 } from '$lib/server/scraperClient';
+import { getDisabledSourceIds } from '$lib/server/sourceConfig';
 
-export const GET: RequestHandler = async ({ url }) => {
+export const GET: RequestHandler = async ({ url, locals }) => {
 	const maxResults = 24;
 	const sourceId = (url.searchParams.get('source') || '').trim().toLowerCase();
 	if (!sourceId) return json({ error: 'Anime source is required.' }, { status: 400 });
@@ -15,6 +16,10 @@ export const GET: RequestHandler = async ({ url }) => {
 	const query = (url.searchParams.get('q') || '').trim();
 
 	try {
+		const disabledIds = await getDisabledSourceIds(locals.kv);
+		if (disabledIds.includes(sourceId)) {
+			return json({ error: 'Anime source is disabled.' }, { status: 404 });
+		}
 		const sources = await remoteAnimeSourceList();
 		if (!sources.some((source) => source.id.toLowerCase() === sourceId)) {
 			return json({ error: 'Unknown anime source.' }, { status: 404 });

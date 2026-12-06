@@ -174,6 +174,8 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	const sectionPages = parseSectionPages(url.searchParams.get('sp'));
 
 	const disabledIds = await getDisabledSourceIds(locals.kv);
+	const disabledSet = new Set(disabledIds.map((id) => id.toLowerCase()));
+	animeSources = animeSources.filter((source) => !disabledSet.has(source.id.toLowerCase()));
 	const sources = filterEnabledSources(getSourceList(), disabledIds);
 	let mangas: Manga[] = [];
 	let currentSource: string | null = sourceParam;
@@ -314,17 +316,21 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	else if (sourceParam) {
 		depends(`browse:${sourceParam}`);
 		if (isAnime) {
-			try {
-				const anime = query
-					? await remoteSearchAnime(sourceParam, query, { page: pageNum, type })
-					: await remoteLatestAnime(sourceParam, pageNum, { type });
-				mangas = anime.slice(0, MAX_MANGAS).map((item) => ({
-					...item,
-					latestChapter: item.latestEpisode
-				}));
-			} catch (error) {
-				console.error(`[Browse] anime ${sourceParam} failed:`, error);
-				animeBrowseError = getAnimeBrowseError(error);
+			if (disabledSet.has(sourceParam.toLowerCase())) {
+				animeBrowseError = 'This anime source is currently hidden by the administrator.';
+			} else {
+				try {
+					const anime = query
+						? await remoteSearchAnime(sourceParam, query, { page: pageNum, type })
+						: await remoteLatestAnime(sourceParam, pageNum, { type });
+					mangas = anime.slice(0, MAX_MANGAS).map((item) => ({
+						...item,
+						latestChapter: item.latestEpisode
+					}));
+				} catch (error) {
+					console.error(`[Browse] anime ${sourceParam} failed:`, error);
+					animeBrowseError = getAnimeBrowseError(error);
+				}
 			}
 		} else {
 			mangas = await fetchSourceList(

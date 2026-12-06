@@ -2,7 +2,12 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { verifyAdminFromRequest } from '$lib/server/verifyAdmin';
 import { getPopularSourceIds } from '$lib/server/refreshSources';
-import { remoteLatest } from '$lib/server/scraperClient';
+import {
+	remoteLatest,
+	remoteLatestAnime
+} from '$lib/server/scraperClient';
+import { getAdminSourceCatalog } from '$lib/server/adminSources';
+import { WORKER_ANIME_SOURCE_IDS } from '$lib/server/workerSources';
 import { listToBackupItems, saveSourceBackup } from '$lib/server/backupMeta';
 
 const TIMEOUT_MS = 10000;
@@ -43,6 +48,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		Array.isArray(body.sources) && body.sources.length
 			? body.sources.map((s) => String(s).toLowerCase().trim()).filter(Boolean)
 			: getPopularSourceIds();
+	const { sources } = await getAdminSourceCatalog();
+	const animeSourceIds = new Set([
+		...[...WORKER_ANIME_SOURCE_IDS].map((id) => id.toLowerCase()),
+		...sources.filter((source) => source.kind === 'anime').map((source) => source.id.toLowerCase())
+	]);
 
 	const results: {
 		sourceId: string;
@@ -53,10 +63,18 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 	for (const sourceId of targets) {
 		try {
-			const list = await withTimeout(
-				remoteLatest(sourceId, 1, { lang: 'all', type: 'all' }),
-				TIMEOUT_MS
-			);
+			const list = animeSourceIds.has(sourceId)
+				? (await withTimeout(
+						remoteLatestAnime(sourceId, 1, { type: 'all' }),
+						TIMEOUT_MS
+					)).map((item) => ({
+						...item,
+						latestChapter: item.latestEpisode
+					}))
+				: await withTimeout(
+						remoteLatest(sourceId, 1, { lang: 'all', type: 'all' }),
+						TIMEOUT_MS
+					);
 			const arr = (Array.isArray(list) ? list : []).slice(0, LIMIT);
 			const items = listToBackupItems(arr, sourceId);
 			await saveSourceBackup(sourceId, items, kv);

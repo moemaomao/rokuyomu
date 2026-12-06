@@ -2,7 +2,12 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { isValidSource } from '$lib/server/sources';
 import { verifyAdminFromRequest } from '$lib/server/verifyAdmin';
-import { remoteLatest } from '$lib/server/scraperClient';
+import {
+	remoteLatest,
+	remoteLatestAnime
+} from '$lib/server/scraperClient';
+import { getAdminSourceCatalog } from '$lib/server/adminSources';
+import { WORKER_ANIME_SOURCE_IDS } from '$lib/server/workerSources';
 
 const TIMEOUT_MS = 8000;
 
@@ -22,14 +27,21 @@ export const POST: RequestHandler = async ({ request }) => {
 	const sourceId = String(body.sourceId || '')
 		.toLowerCase()
 		.trim();
-	if (!sourceId || !isValidSource(sourceId)) {
+	if (!sourceId) {
+		return json({ error: 'Invalid sourceId' }, { status: 400 });
+	}
+	const { sources } = await getAdminSourceCatalog();
+	const isAnimeSource =
+		WORKER_ANIME_SOURCE_IDS.has(sourceId) ||
+		sources.some((source) => source.kind === 'anime' && source.id.toLowerCase() === sourceId);
+	if (!isAnimeSource && !isValidSource(sourceId)) {
 		return json({ error: 'Invalid sourceId' }, { status: 400 });
 	}
 
 	const started = Date.now();
 	try {
 		const result = await Promise.race([
-			remoteLatest(sourceId, 1, {}),
+			isAnimeSource ? remoteLatestAnime(sourceId, 1, {}) : remoteLatest(sourceId, 1, {}),
 			new Promise<never>((_, reject) =>
 				setTimeout(() => reject(new Error('timeout')), TIMEOUT_MS)
 			)
