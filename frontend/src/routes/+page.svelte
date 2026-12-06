@@ -45,6 +45,7 @@
 			sections?: SectionItem[];
 			animeSources?: Array<{ id: string; name: string }>;
 			animeSourcesError?: string | null;
+			animeBrowseError?: string | null;
 			browseKind?: ContentKind;
 		}
 	);
@@ -1006,9 +1007,9 @@
 		bind:selectedLang
 		bind:selectedType
 	/>
-	{#if sourceLoadError}
+	{#if sourceLoadError || pageData.animeBrowseError}
 		<p class="mb-3 text-sm text-amber-600 dark:text-amber-300" role="alert">
-			{sourceLoadError}
+			{sourceLoadError || pageData.animeBrowseError}
 		</p>
 	{/if}
 

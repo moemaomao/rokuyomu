@@ -62,6 +62,18 @@ function parseSectionPages(raw: string | null): Record<string, number> {
 	return out;
 }
 
+function getAnimeBrowseError(error: unknown): string {
+	const message = error instanceof Error ? error.message : '';
+	if (
+		/Cloudflare(?:\/StackProtect)? challenge|challenge detected|Still blocked after Byparr/i.test(
+			message
+		)
+	) {
+		return 'Cloudflare is blocking this source. Configure a reachable BYPARR_URL on the scraper service, then retry.';
+	}
+	return 'Unable to load anime list. Please try again later.';
+}
+
 async function fetchAnimeSourceList(
 	id: string,
 	page: number,
@@ -128,6 +140,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	const type = (url.searchParams.get('type') || 'all').toLowerCase();
 	let animeSources: Array<{ id: string; name: string }> = [];
 	let animeSourcesError: string | null = null;
+	let animeBrowseError: string | null = null;
 	if (isAnime) {
 		try {
 			animeSources = await remoteAnimeSourceList();
@@ -286,7 +299,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 				}));
 			} catch (error) {
 				console.error(`[Browse] anime ${sourceParam} failed:`, error);
-				animeSourcesError = 'Unable to load anime list. Please try again later.';
+				animeBrowseError = getAnimeBrowseError(error);
 			}
 		} else {
 			mangas = await fetchSourceList(
@@ -335,6 +348,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 		sources,
 		animeSources,
 		animeSourcesError,
+		animeBrowseError,
 		browseKind: isAnime
 			? 'anime'
 			: requestedKind === 'novel'

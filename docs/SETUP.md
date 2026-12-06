@@ -265,6 +265,7 @@ Jika menghubungkan repositori GitHub langsung ke Cloudflare Workers (**Workers &
 | Gejala | Yang perlu dicek |
 |--------|------------------|
 | Beranda kosong atau request sumber gagal | Cek `SCRAPER_BASE_URL`, pastikan host scraper aktif dan dapat dijangkau Worker, lalu cek `GET /health`. Beberapa sumber berjalan langsung di Worker dan tidak membutuhkan scraper. |
+| NontonanimeID kosong di live, tetapi muncul lokal | Worker mencoba source secara langsung lalu mengulanginya melalui scraper jika terkena challenge. Pastikan `BYPARR_URL` aktif dan dapat dijangkau dari scraper; verifikasi `byparr: true` pada `GET /health`. |
 | Sumber tertentu gagal karena challenge | Sumber tersebut mungkin memerlukan Byparr; cek `BYPARR_URL` dan keterjangkauan layanan Byparr dari scraper. |
 | Folder offline tidak tersedia | Gunakan Chrome/Edge, hubungkan folder, lalu berikan izin akses. ZIP/file browser tetap dapat digunakan sebagai mode download alternatif. |
 | Anime tidak dapat diputar atau diunduh | Cek daftar sumber `/api/anime/sources`, coba sumber lain, dan pastikan episode menyediakan stream HLS, MP4, atau embed. MP4 langsung diperlukan untuk fitur episode offline. |

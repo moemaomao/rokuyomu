@@ -36,11 +36,14 @@ export const GET: RequestHandler = async ({ url }) => {
 	} catch (error) {
 		console.error(`[Anime Browse API] ${sourceId} failed:`, error);
 		const message = error instanceof Error ? error.message : '';
-		const challengeBlocked = /Cloudflare\/StackProtect challenge/i.test(message);
+		const challengeBlocked =
+			/Cloudflare(?:\/StackProtect)? challenge|challenge detected|Still blocked after Byparr/i.test(
+				message
+			);
 		return json(
 			{
 				error: challengeBlocked
-					? 'This source is blocking scraper requests with a Cloudflare/StackProtect challenge. The scraper has no BYPARR_URL configured.'
+					? 'Cloudflare is blocking this source. Configure a reachable BYPARR_URL on the scraper service, then retry.'
 					: 'Unable to load anime list.'
 			},
 			{ status: 502 }

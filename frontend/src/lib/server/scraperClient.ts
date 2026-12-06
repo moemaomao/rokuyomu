@@ -50,6 +50,34 @@ function encodePathId(id: string): string {
 		.join('/');
 }
 
+function isCloudflareChallenge(error: unknown): boolean {
+	return (
+		error instanceof Error &&
+		/Cloudflare(?:\/StackProtect)? challenge|challenge detected|Still blocked after Byparr/i.test(
+			error.message
+		)
+	);
+}
+
+async function withWorkerAnimeFallback<T>(
+	sourceId: string,
+	workerRequest: () => Promise<T>,
+	scraperRequest: () => Promise<T>
+): Promise<T> {
+	if (!isWorkerAnimeSource(sourceId)) return scraperRequest();
+
+	try {
+		return await workerRequest();
+	} catch (error) {
+		if (!isCloudflareChallenge(error)) throw error;
+		console.warn(
+			`[Anime Source] ${sourceId} blocked in Worker; retrying through scraper:`,
+			error
+		);
+		return scraperRequest();
+	}
+}
+
 // ── Public API ──────────────────────────────────────────────────────────────
 
 export async function remoteSourceList(): Promise<Array<{ id: string; name: string }>> {
@@ -91,21 +119,24 @@ export async function remoteLatestAnime(
 	page: number,
 	opts: { type?: string } = {}
 ): Promise<Anime[]> {
-	if (isWorkerAnimeSource(sourceId)) {
-		const source = await getWorkerAnimeSource(sourceId);
-		const anime = await source.getLatestAnime(page, opts);
-		return anime.map((item) => ({
-			...item,
-			sourceId: item.sourceId || sourceId
-		}));
-	}
-
 	const params = new URLSearchParams({
 		page: String(page),
 		type: opts.type || 'all'
 	});
-	return scraperFetch(
-		`/anime/${encodeURIComponent(sourceId)}/latest?${params.toString()}`
+	return withWorkerAnimeFallback(
+		sourceId,
+		async () => {
+			const source = await getWorkerAnimeSource(sourceId);
+			const anime = await source.getLatestAnime(page, opts);
+			return anime.map((item) => ({
+				...item,
+				sourceId: item.sourceId || sourceId
+			}));
+		},
+		() =>
+			scraperFetch(
+				`/anime/${encodeURIComponent(sourceId)}/latest?${params.toString()}`
+			)
 	);
 }
 
@@ -114,22 +145,25 @@ export async function remoteSearchAnime(
 	query: string,
 	opts: { page?: number; type?: string } = {}
 ): Promise<Anime[]> {
-	if (isWorkerAnimeSource(sourceId)) {
-		const source = await getWorkerAnimeSource(sourceId);
-		const anime = await source.searchAnime(query, opts);
-		return anime.map((item) => ({
-			...item,
-			sourceId: item.sourceId || sourceId
-		}));
-	}
-
 	const params = new URLSearchParams({
 		q: query,
 		page: String(opts.page || 1),
 		type: opts.type || 'all'
 	});
-	return scraperFetch(
-		`/anime/${encodeURIComponent(sourceId)}/search?${params.toString()}`
+	return withWorkerAnimeFallback(
+		sourceId,
+		async () => {
+			const source = await getWorkerAnimeSource(sourceId);
+			const anime = await source.searchAnime(query, opts);
+			return anime.map((item) => ({
+				...item,
+				sourceId: item.sourceId || sourceId
+			}));
+		},
+		() =>
+			scraperFetch(
+				`/anime/${encodeURIComponent(sourceId)}/search?${params.toString()}`
+			)
 	);
 }
 
@@ -137,15 +171,15 @@ export async function remoteAnimeDetails(
 	sourceId: string,
 	animeId: string
 ): Promise<AnimeDetails> {
-	if (isWorkerAnimeSource(sourceId)) {
-		const source = await getWorkerAnimeSource(sourceId);
-		const details = await source.getAnimeDetails(animeId);
-		return { ...details, sourceId: details.sourceId || sourceId };
-	}
-
 	const id = encodePathId(animeId);
-	return scraperFetch(
-		`/anime/${encodeURIComponent(sourceId)}/series/${id}`
+	return withWorkerAnimeFallback(
+		sourceId,
+		async () => {
+			const source = await getWorkerAnimeSource(sourceId);
+			const details = await source.getAnimeDetails(animeId);
+			return { ...details, sourceId: details.sourceId || sourceId };
+		},
+		() => scraperFetch(`/anime/${encodeURIComponent(sourceId)}/series/${id}`)
 	);
 }
 
@@ -153,15 +187,15 @@ export async function remoteEpisodeStreams(
 	sourceId: string,
 	episodeId: string
 ): Promise<AnimeStreamSource[]> {
-	if (isWorkerAnimeSource(sourceId)) {
-		const source = await getWorkerAnimeSource(sourceId);
-		return source.getEpisodeStreams(episodeId);
-	}
-
 	const id = encodePathId(episodeId);
 	// Stream URLs are short-lived, so this method intentionally has no cache.
-	return scraperFetch(
-		`/anime/${encodeURIComponent(sourceId)}/episode/${id}`
+	return withWorkerAnimeFallback(
+		sourceId,
+		async () => {
+			const source = await getWorkerAnimeSource(sourceId);
+			return source.getEpisodeStreams(episodeId);
+		},
+		() => scraperFetch(`/anime/${encodeURIComponent(sourceId)}/episode/${id}`)
 	);
 }
 
