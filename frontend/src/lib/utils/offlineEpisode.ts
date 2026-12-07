@@ -46,6 +46,8 @@ export async function downloadEpisodeToDisk(
     const contentType =
       response.headers.get("content-type")?.toLowerCase() || "";
     const isHls = isHlsUrl(streamUrl) || /mpegurl|m3u8/.test(contentType);
+    const expectedExtension =
+      safeName.match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase() || "";
 
     if (isHls) {
       await downloadHlsToWritable({
@@ -62,6 +64,7 @@ export async function downloadEpisodeToDisk(
         writable,
         signal,
         onProgress,
+        expectedExtension,
       });
     }
 
@@ -96,13 +99,30 @@ export async function downloadEpisodeToDisk(
   }
 }
 
+export async function isLikelyVideoFile(
+  file: Blob,
+  fileName: string,
+  mimeType: string,
+): Promise<boolean> {
+  if (file.size < 8) return false;
+
+  const prefix = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+  return !getInvalidVideoPayloadReason(
+    prefix,
+    mimeType,
+    fileName.match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase() ||
+      getVideoExtensionFromMimeType(mimeType),
+  );
+}
+
 async function downloadDirectStreamToWritable(params: {
   response: Response;
   writable: FileSystemWritableFileStream;
   signal?: AbortSignal;
   onProgress?: DownloadVideoOptions["onProgress"];
+  expectedExtension: string;
 }): Promise<void> {
-  const { response, writable, signal, onProgress } = params;
+  const { response, writable, signal, onProgress, expectedExtension } = params;
   if (!response.ok || !response.body) {
     throw new Error(`Failed to download video stream: HTTP ${response.status}`);
   }
@@ -114,12 +134,39 @@ async function downloadDirectStreamToWritable(params: {
   const reader = response.body.getReader();
 
   try {
-    while (true) {
+    const initialChunks: Uint8Array[] = [];
+    let prefixLength = 0;
+    while (prefixLength < 64) {
       throwIfAborted(signal);
       const { done, value } = await reader.read();
       if (done) break;
+      initialChunks.push(value);
+      prefixLength += value.byteLength;
+    }
 
-      await writable.write(value);
+    const prefix = new Uint8Array(Math.min(prefixLength, 64));
+    let prefixOffset = 0;
+    for (const chunk of initialChunks) {
+      const length = Math.min(
+        chunk.byteLength,
+        prefix.byteLength - prefixOffset,
+      );
+      prefix.set(chunk.subarray(0, length), prefixOffset);
+      prefixOffset += length;
+      if (prefixOffset === prefix.byteLength) break;
+    }
+
+    const validationError = getInvalidVideoPayloadReason(
+      prefix,
+      response.headers.get("content-type") || "",
+      expectedExtension,
+    );
+    if (validationError) throw new Error(validationError);
+
+    const writeChunk = async (value: Uint8Array) => {
+      const buffer = new ArrayBuffer(value.byteLength);
+      new Uint8Array(buffer).set(value);
+      await writable.write(buffer);
       loadedBytes += value.byteLength;
       onProgress?.({
         percent:
@@ -129,10 +176,108 @@ async function downloadDirectStreamToWritable(params: {
         loadedBytes,
         totalBytes: totalBytes || undefined,
       });
+    };
+
+    for (const chunk of initialChunks) {
+      await writeChunk(chunk);
+    }
+
+    while (true) {
+      throwIfAborted(signal);
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      await writeChunk(value);
     }
   } finally {
     reader.releaseLock();
   }
+}
+
+function getInvalidVideoPayloadReason(
+  prefix: Uint8Array,
+  mimeType: string,
+  expectedExtension: string,
+): string | null {
+  const contentType = mimeType.split(";", 1)[0].trim().toLowerCase();
+  if (
+    /^(?:text\/html|application\/(?:json|problem\+json|xml)|text\/xml)$/.test(
+      contentType,
+    )
+  ) {
+    return "The source returned a web page or error response instead of a video.";
+  }
+
+  const textPrefix = new TextDecoder()
+    .decode(prefix.subarray(0, 256))
+    .replace(/^\uFEFF/, "")
+    .trimStart();
+  if (
+    /^(?:<!doctype\s+html\b|<html\b|<head\b|<body\b|<\?xml\b|\{\s*["'](?:error|message|status)["']\s*:)/i.test(
+      textPrefix,
+    )
+  ) {
+    return "The source returned a web page or error response instead of a video.";
+  }
+
+  const extension = expectedExtension.toLowerCase();
+  if (extension === "mp4" && !hasMp4Signature(prefix)) {
+    return "The source did not return a valid MP4 video.";
+  }
+  if (
+    (extension === "webm" || extension === "mkv") &&
+    !hasEbmlSignature(prefix)
+  ) {
+    return `The source did not return a valid ${extension.toUpperCase()} video.`;
+  }
+  if (
+    extension === "ts" &&
+    prefix[0] !== 0x47 &&
+    !startsWithAscii(prefix, "ID3")
+  ) {
+    return "The source did not return a valid MPEG-TS video.";
+  }
+
+  return null;
+}
+
+function getVideoExtensionFromMimeType(mimeType: string): string {
+  const contentType = mimeType.toLowerCase();
+  if (contentType.includes("webm")) return "webm";
+  if (contentType.includes("matroska")) return "mkv";
+  if (contentType.includes("mp2t")) return "ts";
+  if (contentType.includes("mp4")) return "mp4";
+  return "";
+}
+
+function hasMp4Signature(bytes: Uint8Array): boolean {
+  for (let offset = 4; offset + 4 <= Math.min(bytes.length, 64); offset++) {
+    if (
+      startsWithAscii(bytes.subarray(offset, offset + 4), "ftyp") ||
+      startsWithAscii(bytes.subarray(offset, offset + 4), "styp")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasEbmlSignature(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= 4 &&
+    bytes[0] === 0x1a &&
+    bytes[1] === 0x45 &&
+    bytes[2] === 0xdf &&
+    bytes[3] === 0xa3
+  );
+}
+
+function startsWithAscii(bytes: Uint8Array, value: string): boolean {
+  if (bytes.length < value.length) return false;
+  for (let index = 0; index < value.length; index++) {
+    if (bytes[index] !== value.charCodeAt(index)) return false;
+  }
+  return true;
 }
 
 async function downloadHlsToWritable(params: {
@@ -255,8 +400,7 @@ async function resolveHlsSegments(
   signal?: AbortSignal,
   depth = 0,
 ): Promise<string[]> {
-  if (depth > 5)
-    throw new Error("HLS playlist has too many variant levels.");
+  if (depth > 5) throw new Error("HLS playlist has too many variant levels.");
 
   const lines = playlistText
     .split(/\r?\n/)

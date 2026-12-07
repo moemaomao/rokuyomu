@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PageData } from './$types';
 	import { onMount, tick } from 'svelte';
-	import { SvelteMap } from 'svelte/reactivity';
+	import { SvelteMap, SvelteURLSearchParams } from 'svelte/reactivity';
 	import {
 		ArrowDownWideNarrow,
 		Bookmark,
@@ -55,7 +55,7 @@
 		saveCoverToDisk
 	} from '$lib/utils/localFs';
 	import { fetchCoverBlob } from '$lib/utils/cacheCover';
-	import { downloadEpisodeToDisk } from '$lib/utils/offlineEpisode';
+	import { downloadEpisodeToDisk, isLikelyVideoFile } from '$lib/utils/offlineEpisode';
 	import coverNotFound from '$lib/assets/cover not found.jpg';
 	import type { AnimeEpisode, AnimeStreamSource } from '$lib/server/sources/types-anime';
 	import {
@@ -81,6 +81,8 @@
 	let activeDownload = $state<AnimeStreamSource | null>(null);
 	let streamsLoading = $state(false);
 	let streamsError = $state('');
+	let offlinePlaybackWarning = $state('');
+	let videoPlaybackError = $state('');
 	let streamRequest = 0;
 
 	const playableStreams = $derived(streams.filter((s) => s.type !== 'download'));
@@ -250,6 +252,60 @@
 		return `/api/stream-proxy?${params.toString()}`;
 	}
 
+	function getOfflineVideoFormat(stream: AnimeStreamSource) {
+		if (stream.type === 'hls' || /\.m3u8(?:[?#]|$)/i.test(stream.url)) {
+			return { extension: 'ts', mimeType: 'video/mp2t' };
+		}
+
+		let candidate = stream.url;
+		for (let depth = 0; depth < 4; depth++) {
+			try {
+				const parsed = new URL(candidate, 'https://rokuyomu.invalid');
+				const nestedUrl =
+					parsed.searchParams.get('url') ||
+					parsed.searchParams.get('file') ||
+					parsed.searchParams.get('src');
+				if (nestedUrl) {
+					candidate = nestedUrl;
+					continue;
+				}
+
+				const fileName = parsed.searchParams.get('filename') || parsed.pathname;
+				const extension = fileName.match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase();
+				if (extension === 'webm') return { extension, mimeType: 'video/webm' };
+				if (extension === 'mkv') return { extension, mimeType: 'video/x-matroska' };
+				if (extension === 'ts') return { extension, mimeType: 'video/mp2t' };
+				break;
+			} catch {
+				break;
+			}
+		}
+
+		const contentType =
+			stream.headers?.['Content-Type'] || stream.headers?.['content-type'] || '';
+		if (contentType.toLowerCase().includes('webm')) {
+			return { extension: 'webm', mimeType: 'video/webm' };
+		}
+		if (contentType.toLowerCase().includes('matroska')) {
+			return { extension: 'mkv', mimeType: 'video/x-matroska' };
+		}
+
+		return { extension: 'mp4', mimeType: 'video/mp4' };
+	}
+
+	async function loadEpisodeStreams(episode: AnimeEpisode): Promise<AnimeStreamSource[]> {
+		const params = new SvelteURLSearchParams({ source: data.source, id: episode.id });
+		const response = await fetch(`/api/anime/episode-streams?${params}`);
+		const result = (await response.json()) as {
+			streams?: AnimeStreamSource[];
+			error?: string;
+		};
+		if (!response.ok) {
+			throw new Error(result.error || `Unable to load episode streams (${response.status}).`);
+		}
+		return Array.isArray(result.streams) ? result.streams : [];
+	}
+
 	function closeDownloadSelection() {
 		downloadSelectionRequest++;
 		downloadSelectionEpisode = null;
@@ -401,9 +457,9 @@
 				sanitizePathSegment(data.anime.title),
 				{ create: true }
 			);
-			const isHls = stream.type === 'hls' || /\.m3u8(?:[?#]|$)/i.test(stream.url);
-			const fileName = `Episode ${episode.number}.${isHls ? 'ts' : 'mp4'}`;
-			const mimeType = isHls ? 'video/mp2t' : 'video/mp4';
+			const format = getOfflineVideoFormat(stream);
+			const fileName = `Episode ${episode.number}.${format.extension}`;
+			const mimeType = format.mimeType;
 			const fileHandle = await downloadEpisodeToDisk({
 				streamUrl: toStreamProxy(stream.url, referer),
 				targetDirHandle: animeDir,
@@ -576,6 +632,8 @@
 		streamDropdownOpen = false;
 		downloadDropdownOpen = false;
 		streamsError = '';
+		offlinePlaybackWarning = '';
+		videoPlaybackError = '';
 		streamsLoading = true;
 		const request = ++streamRequest;
 		if (offlineObjectUrl) {
@@ -590,38 +648,56 @@
 		});
 
 		try {
-			const offlineEpisode = await getOfflineAnimeEpisode(data.source, episode.id);
+			let offlineEpisode: OfflineAnimeEpisode | null = null;
+			try {
+				offlineEpisode = await getOfflineAnimeEpisode(data.source, episode.id);
+			} catch (error) {
+				console.warn('[offline anime episode]', data.source, episode.id, error);
+				offlinePlaybackWarning = 'Could not check the saved copy. Trying online sources.';
+			}
 			if (offlineEpisode) {
-				const file = offlineEpisode.fileHandle
-					? await offlineEpisode.fileHandle.getFile()
-					: offlineEpisode.video;
-				if (!file) throw new Error('The offline episode file is unavailable.');
-				if (request !== streamRequest) return;
-				const videoBlob = offlineEpisode.mimeType
-					? file.slice(0, file.size, offlineEpisode.mimeType)
-					: file;
-				offlineObjectUrl = URL.createObjectURL(videoBlob);
-				const offlineStream: AnimeStreamSource = {
-					label: 'Offline',
-					url: offlineObjectUrl,
-					type: 'mp4'
-				};
-				streams = [offlineStream];
-				activeStream = offlineStream;
-				return;
+				let file: Blob | undefined;
+				try {
+					file = offlineEpisode.fileHandle
+						? await offlineEpisode.fileHandle.getFile()
+						: offlineEpisode.video;
+				} catch (error) {
+					console.warn('[offline anime episode file]', data.source, episode.id, error);
+				}
+				let validVideo = false;
+				if (file) {
+					try {
+						validVideo = await isLikelyVideoFile(
+							file,
+							offlineEpisode.fileName || '',
+							offlineEpisode.mimeType
+						);
+					} catch (error) {
+						console.warn('[validate offline anime episode]', data.source, episode.id, error);
+					}
+				}
+				if (validVideo && file) {
+					if (request !== streamRequest) return;
+					const videoBlob = offlineEpisode.mimeType
+						? file.slice(0, file.size, offlineEpisode.mimeType)
+						: file;
+					offlineObjectUrl = URL.createObjectURL(videoBlob);
+					const offlineStream: AnimeStreamSource = {
+						label: 'Offline',
+						url: offlineObjectUrl,
+						type: 'mp4'
+					};
+					streams = [offlineStream];
+					activeStream = offlineStream;
+					return;
+				}
+				offlinePlaybackWarning =
+					'The saved offline copy is invalid or unavailable. It was kept; remove it from Offline to download again. Trying online sources.';
 			}
 
-			const params = new URLSearchParams({ source: data.source, id: episode.id });
-			const response = await fetch(`/api/anime/episode-streams?${params}`);
-			const result = (await response.json()) as {
-				streams?: AnimeStreamSource[];
-				error?: string;
-			};
-			if (!response.ok) {
-				throw new Error(result.error || `Unable to load episode streams (${response.status}).`);
-			}
+			const availableStreams = await loadEpisodeStreams(episode);
 			if (request !== streamRequest) return;
-			streams = Array.isArray(result.streams) ? result.streams : [];
+			streams = availableStreams;
 			const playable = streams.filter((s) => s.type !== 'download');
 			const downloads = streams.filter((s) => s.type === 'download');
 			activeStream = playable[0] || null;
@@ -638,6 +714,47 @@
 		}
 	}
 
+	async function handleVideoError() {
+		if (!activeStream) return;
+		if (!offlineObjectUrl || activeStream.url !== offlineObjectUrl) {
+			videoPlaybackError = 'This stream could not be played. Try another server.';
+			return;
+		}
+
+		const episode = selectedEpisode;
+		if (!episode) return;
+		const failedOfflineUrl = offlineObjectUrl;
+		const request = ++streamRequest;
+		streamsLoading = true;
+		streamsError = '';
+		videoPlaybackError = '';
+		offlinePlaybackWarning =
+			'The saved offline copy could not be played. It was kept; remove it from Offline to download again. Trying online sources.';
+
+		try {
+			const availableStreams = await loadEpisodeStreams(episode);
+			if (request !== streamRequest) return;
+			if (offlineObjectUrl === failedOfflineUrl) {
+				URL.revokeObjectURL(offlineObjectUrl);
+				offlineObjectUrl = '';
+			}
+			streams = availableStreams;
+			const playable = streams.filter((stream) => stream.type !== 'download');
+			const downloads = streams.filter((stream) => stream.type === 'download');
+			activeStream = playable[0] || null;
+			activeDownload = downloads[0] || null;
+			if (!playable.length && !downloads.length) {
+				streamsError = 'No streams were found for this episode.';
+			}
+		} catch (error) {
+			if (request !== streamRequest) return;
+			console.error(`[Anime Episode] ${data.source}${episode.id} fallback failed:`, error);
+			streamsError = error instanceof Error ? error.message : 'Unable to load episode streams.';
+		} finally {
+			if (request === streamRequest) streamsLoading = false;
+		}
+	}
+
 	async function closePlayer() {
 		selectedEpisode = null;
 		activeStream = null;
@@ -645,6 +762,8 @@
 		streams = [];
 		streamsLoading = false;
 		streamsError = '';
+		offlinePlaybackWarning = '';
+		videoPlaybackError = '';
 		streamDropdownOpen = false;
 		downloadDropdownOpen = false;
 		streamRequest++;
@@ -661,6 +780,7 @@
 	function chooseStream(stream: AnimeStreamSource) {
 		if (stream.type === 'download') return;
 		activeStream = stream;
+		videoPlaybackError = '';
 		streamDropdownOpen = false;
 		streamDropdownTrigger?.focus();
 	}
@@ -1112,6 +1232,13 @@
 								<X class="h-3.5 w-3.5" />
 							</button>
 						</div>
+						{#if offlinePlaybackWarning}
+							<p
+								class="mx-3 mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200 md:mx-0"
+							>
+								{offlinePlaybackWarning}
+							</p>
+						{/if}
 						{#if streamsLoading}
 							<div
 								class="flex aspect-video items-center justify-center gap-2 text-sm text-zinc-400"
@@ -1252,7 +1379,13 @@
 										controls
 										playsinline
 										class="aspect-video w-full bg-black md:rounded-lg"
+										onerror={handleVideoError}
 									></video>
+									{#if videoPlaybackError}
+										<p class="mx-3 mt-2 text-sm text-red-400 md:mx-0">
+											{videoPlaybackError}
+										</p>
+									{/if}
 									<a
 										href={playUrl}
 										target="_blank"
