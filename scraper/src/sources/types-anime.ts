@@ -15,6 +15,7 @@ export interface AnimeEpisode {
 	title: string;
 	number: number;
 	date?: string;
+	thumbnail?: string;
 }
 
 export interface AnimeDetails extends Anime {

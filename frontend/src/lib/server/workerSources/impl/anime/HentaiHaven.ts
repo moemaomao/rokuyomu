@@ -11,12 +11,14 @@
  *   anime   : /watch/{slug}
  *   episode : /watch/{slug}/episode-{n}
  *
- * Catatan CF:
- *   Site heavily protected by Cloudflare. Always use fetchWithCf via BaseAnimeSource.fetchHtml.
- *   Target 24 titles on homepage listing.
+ * Catatan:
+ *   - Site heavily protected by Cloudflare → fetchWithCf
+ *   - SSL certificate sering expired (CERT_HAS_EXPIRED) → auto handle dengan insecure agent
+ *   - Target 24 titles on homepage listing
  */
 
 import * as cheerio from 'cheerio';
+import * as https from 'node:https';
 import { BaseAnimeSource } from '../../BaseAnimeSource';
 import type {
 	Anime,
@@ -29,10 +31,64 @@ import type {
 
 const PER_PAGE_TARGET = 24;
 
+const insecureAgent = new https.Agent({
+	rejectUnauthorized: false,
+	keepAlive: true
+});
+
 export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 	id = 'hentaihaven';
 	name = 'HentaiHaven';
 	baseUrl = 'https://hentaihaven.xxx';
+
+	protected async fetchHtml(path: string): Promise<string> {
+		const url = /^https?:\/\//i.test(path)
+			? path
+			: `${this.baseUrl.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
+
+		try {
+			return await super.fetchHtml(path);
+		} catch (err: any) {
+			const msg = String(err?.message || err || '');
+			const cause = String(err?.cause?.message || err?.cause?.code || '');
+			const isCertError =
+				/CERT_HAS_EXPIRED|certificate has expired|UNABLE_TO_VERIFY_LEAF_SIGNATURE|self.signed/i.test(
+					msg + ' ' + cause
+				) || err?.cause?.code === 'CERT_HAS_EXPIRED';
+
+			if (!isCertError) throw err;
+
+			console.warn('[hentaihaven] CERT_HAS_EXPIRED detected → fallback insecure TLS agent');
+		}
+
+		const res = await fetch(url, {
+			agent: insecureAgent,
+			dispatcher: insecureAgent as any,
+			headers: {
+				...this.headers,
+				Referer: this.baseUrl + '/',
+				'User-Agent':
+					this.headers['User-Agent'] ||
+					'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+			},
+			redirect: 'follow'
+		} as RequestInit);
+
+		const text = await res.text();
+
+		if (
+			!res.ok ||
+			/just a moment|cf-browser-verification|challenge-platform|attention required/i.test(
+				text.slice(0, 1500)
+			)
+		) {
+			throw new Error(
+				`HentaiHaven blocked/CF (${res.status}) on ${url}. Need stronger CF bypass.`
+			);
+		}
+
+		return text;
+	}
 
 	private absUrl(url: string): string {
 		if (!url) return '';
@@ -116,7 +172,6 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			}
 		}
 
-		// background-image fallback
 		const style = root.find('[style*="background"]').first().attr('style') || '';
 		const m = style.match(/url\((['"]?)([^'")]+)\1\)/i);
 		if (m?.[2]) return this.absUrl(m[2]);
@@ -163,11 +218,13 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 
 		for (const $card of candidates) {
 			const $link =
-				$card.find('a[href*="/watch/"]').filter((_, a) => {
-					const h = ($(a).attr('href') || '').trim();
-					return /\/watch\/[^/]+\/?(?:$|\?)/i.test(h) && !/episode-/i.test(h);
-				}).first() ||
-				$card.filter('a[href*="/watch/"]').first();
+				$card
+					.find('a[href*="/watch/"]')
+					.filter((_, a) => {
+						const h = ($(a).attr('href') || '').trim();
+						return /\/watch\/[^/]+\/?(?:$|\?)/i.test(h) && !/episode-/i.test(h);
+					})
+					.first() || $card.filter('a[href*="/watch/"]').first();
 
 			const href = ($link.attr('href') || $card.attr('href') || '').trim();
 			if (!href || /episode-/i.test(href)) continue;
@@ -271,6 +328,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		return [];
 	}
 
+	// ── Details ─────────────────────────────────────────────────────────────
 	async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
 		const slug = this.slugFromAnimeId(animeId);
 		if (!slug) throw new Error('Invalid HentaiHaven id');
@@ -362,11 +420,17 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		const studios = this.splitList(meta['studio'] || meta['studios'] || meta['animation studio']);
 		const producers = this.splitList(meta['producer'] || meta['producers'] || meta['production']);
 		const status = meta['status'] || 'Completed';
-		const score = meta['score'] || meta['rating'] || $('.rating, .score, [itemprop="ratingValue"]').first().text().replace(/[^\d.]/g, '').trim() || undefined;
+		const score =
+			meta['score'] ||
+			meta['rating'] ||
+			$('.rating, .score, [itemprop="ratingValue"]').first().text().replace(/[^\d.]/g, '').trim() ||
+			undefined;
 		const duration = meta['duration'] || meta['runtime'] || undefined;
 		const japaneseTitle = meta['japanese'] || meta['japanese title'] || meta['native'] || undefined;
 		const englishTitle = meta['english'] || meta['english title'] || undefined;
-		const synonyms = this.splitList(meta['synonyms'] || meta['alternative'] || meta['aka'] || meta['other names']);
+		const synonyms = this.splitList(
+			meta['synonyms'] || meta['alternative'] || meta['aka'] || meta['other names']
+		);
 
 		const episodes: AnimeEpisode[] = [];
 		const epSeen = new Set<string>();
@@ -399,8 +463,13 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 
 				const number = this.parseEpisodeNumber(epTitle, id) || episodes.length + 1;
 				const date =
-					$a.closest('li, div, .item').find('.date, time, .ep-date').first().text().replace(/\s+/g, ' ').trim() ||
-					undefined;
+					$a
+						.closest('li, div, .item')
+						.find('.date, time, .ep-date')
+						.first()
+						.text()
+						.replace(/\s+/g, ' ')
+						.trim() || undefined;
 
 				episodes.push({
 					id,
@@ -413,28 +482,32 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		}
 
 		if (!episodes.length) {
-			$('body').find('*').each((_, el) => {
-				const txt = $(el).text().replace(/\s+/g, ' ').trim();
-				const m = txt.match(/^EP\s*0*(\d+)\s*(?:Episode\s*\d+)?\s*(.*)$/i);
-				if (m) {
-					const num = parseInt(m[1], 10);
-					const id = `/watch/${slug}/episode-${num}`;
-					if (epSeen.has(id)) return;
-					epSeen.add(id);
-					episodes.push({
-						id,
-						title: `Episode ${num}`,
-						number: num,
-						date: m[2]?.trim() || undefined
-					});
-				}
-			});
+			$('body')
+				.find('*')
+				.each((_, el) => {
+					const txt = $(el).text().replace(/\s+/g, ' ').trim();
+					const m = txt.match(/^EP\s*0*(\d+)\s*(?:Episode\s*\d+)?\s*(.*)$/i);
+					if (m) {
+						const num = parseInt(m[1], 10);
+						const id = `/watch/${slug}/episode-${num}`;
+						if (epSeen.has(id)) return;
+						epSeen.add(id);
+						episodes.push({
+							id,
+							title: `Episode ${num}`,
+							number: num,
+							date: m[2]?.trim() || undefined
+						});
+					}
+				});
 		}
 
 		episodes.sort((a, b) => a.number - b.number);
 
 		const latestEpisode = episodes.length ? episodes[episodes.length - 1].number : undefined;
-		const totalEpisodes = episodes.length ? String(episodes.length) : meta['total episodes'] || meta['episodes'] || undefined;
+		const totalEpisodes = episodes.length
+			? String(episodes.length)
+			: meta['total episodes'] || meta['episodes'] || undefined;
 
 		return {
 			id: `/watch/${slug}`,
@@ -469,6 +542,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		return items.length ? items : undefined;
 	}
 
+	// ── Streams ─────────────────────────────────────────────────────────────
 	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
 		const path = this.cleanId(episodeId);
 		const pagePath = path.endsWith('/') ? path : `${path}/`;
@@ -516,11 +590,22 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		for (const sel of iframeSelectors) {
 			$(sel).each((i, el) => {
 				const $ifr = $(el);
-				const src = ($ifr.attr('src') || $ifr.attr('data-src') || $ifr.attr('data-lazy-src') || '').trim();
+				const src = (
+					$ifr.attr('src') ||
+					$ifr.attr('data-src') ||
+					$ifr.attr('data-lazy-src') ||
+					''
+				).trim();
 				if (!src) return;
 				const label =
 					$ifr.attr('title') ||
-					$ifr.closest('.tab, .server, .mirror, li, .nav-item').find('a, span, button').first().text().replace(/\s+/g, ' ').trim() ||
+					$ifr
+						.closest('.tab, .server, .mirror, li, .nav-item')
+						.find('a, span, button')
+						.first()
+						.text()
+						.replace(/\s+/g, ' ')
+						.trim() ||
 					`Server ${i + 1}`;
 				push(label || `Server ${i + 1}`, src);
 			});

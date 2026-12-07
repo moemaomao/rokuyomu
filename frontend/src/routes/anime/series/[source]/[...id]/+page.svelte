@@ -131,7 +131,8 @@
 						id: episode.episodeId,
 						title: episode.episodeTitle,
 						number: episode.episodeNumber,
-						date: episode.date
+						date: episode.date,
+						thumbnail: undefined
 					}))
 			: sortedEpisodes
 	);
@@ -531,6 +532,22 @@
 		image.dataset.fallback = '1';
 		const params = new URLSearchParams({ url: original, source });
 		image.src = `/api/proxy?${params}`;
+	}
+
+	function episodeThumbnail(episode: AnimeEpisode): string {
+		const image = episode.thumbnail?.trim() || data.anime.cover;
+		return image ? proxyImage(image) : coverNotFound;
+	}
+
+	function onEpisodeThumbnailError(event: Event) {
+		const image = event.currentTarget as HTMLImageElement;
+		if (image.dataset.original && image.dataset.fallback !== '1' && data.anime.cover) {
+			image.dataset.fallback = '1';
+			image.src = proxyImage(data.anime.cover);
+			return;
+		}
+		image.src = coverNotFound;
+		image.onerror = null;
 	}
 
 	async function selectEpisode(episode: AnimeEpisode) {
@@ -1345,18 +1362,61 @@
 										<button
 											type="button"
 											onclick={() => selectEpisode(episode)}
-											class="detail-chapter-text episode-card group relative flex min-h-[60px] w-full min-w-0 flex-col justify-center rounded-[10px] border px-3 py-3 pr-12 text-left hover:border-blue-500/40"
+											class="detail-chapter-text episode-card group relative flex min-h-[60px] w-full min-w-0 rounded-[10px] border px-3 py-3 pr-12 text-left hover:border-blue-500/40"
+											class:flex-col={viewMode !== 'list'}
+											class:justify-center={viewMode !== 'list'}
+											class:flex-row={viewMode === 'list'}
+											class:items-center={viewMode === 'list'}
+											class:gap-3={viewMode === 'list'}
 											class:episode-card-active={selectedEpisode?.id === episode.id}
 											class:episode-card-read={isEpisodeRead(episode)}
 										>
-											<span class="detail-title whitespace-nowrap text-[12px] leading-tight font-bold">
-												Episode {episode.number}
-											</span>
-											{#if episode.date}
-												<span class="detail-muted mt-1 whitespace-nowrap text-[10px]">
-													{formatEpisodeDate(episode.date)}
-												</span>
+											{#if viewMode === 'list'}
+												<img
+													src={episodeThumbnail(episode)}
+													data-original={episode.thumbnail?.trim() || ''}
+													alt=""
+													aria-hidden="true"
+													loading="lazy"
+													class="h-16 w-12 shrink-0 rounded-md object-cover"
+													onerror={onEpisodeThumbnailError}
+												/>
 											{/if}
+											{#if viewMode === 'grid-thumb'}
+												<img
+													src={episodeThumbnail(episode)}
+													data-original={episode.thumbnail?.trim() || ''}
+													alt=""
+													aria-hidden="true"
+													loading="lazy"
+													class="pointer-events-none absolute inset-0 h-full w-full object-cover"
+													onerror={onEpisodeThumbnailError}
+												/>
+												<span
+													class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/10"
+												></span>
+											{/if}
+											<div
+												class="min-w-0"
+												class:flex-1={viewMode === 'list'}
+												class:w-full={viewMode !== 'list'}
+												class:relative={viewMode === 'grid-thumb'}
+												class:z-10={viewMode === 'grid-thumb'}
+												class:mt-auto={viewMode === 'grid-thumb'}
+											>
+												<span
+													class="detail-title block truncate whitespace-nowrap text-[12px] leading-tight font-bold"
+												>
+													Episode {episode.number}
+												</span>
+												{#if episode.date}
+													<span
+														class="detail-muted mt-1 block whitespace-nowrap text-[10px]"
+													>
+														{formatEpisodeDate(episode.date)}
+													</span>
+												{/if}
+											</div>
 										</button>
 										{#if activeEpisodeTab === 'offline'}
 											<button
@@ -1955,6 +2015,7 @@
 	}
 	.episode-thumbs .episode-card {
 		aspect-ratio: 1;
+		overflow: hidden;
 		align-items: flex-start;
 		justify-content: flex-end;
 		padding: 0.5rem;
