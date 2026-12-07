@@ -129,16 +129,24 @@ export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
 	}
 
 	private async fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-		const res = await fetch(url, {
-			...init,
-			headers: this.apiHeaders(init?.headers as Record<string, string>)
-		});
+		const headers = this.apiHeaders(init?.headers as Record<string, string>);
 
-		const text = await res.text();
+		let res: Response;
+		let text: string;
+
+		const anyThis = this as any;
+		if (typeof anyThis.fetchWithCf === 'function') {
+			res = await anyThis.fetchWithCf(url, { ...init, headers });
+			text = await res.text();
+		} else {
+			res = await fetch(url, { ...init, headers });
+			text = await res.text();
+		}
+
 		if (
 			!res.ok ||
-			/just a moment|cf-browser-verification|challenge-platform|attention required/i.test(
-				text.slice(0, 800)
+			/just a moment|cf-browser-verification|challenge-platform|attention required|cloudflare/i.test(
+				text.slice(0, 1200)
 			)
 		) {
 			throw new Error(
@@ -156,6 +164,7 @@ export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
 	private parseSearchHits(raw: unknown): HtSearchHit[] {
 		const data = raw as { hits?: string | HtSearchHit[] };
 		if (!data) return [];
+
 		if (typeof data.hits === 'string') {
 			try {
 				return JSON.parse(data.hits) as HtSearchHit[];
@@ -163,6 +172,7 @@ export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
 				return [];
 			}
 		}
+
 		if (Array.isArray(data.hits)) return data.hits;
 		return [];
 	}
@@ -170,12 +180,15 @@ export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
 	private hitsToAnime(hits: HtSearchHit[]): Anime[] {
 		const out: Anime[] = [];
 		const seen = new Set<string>();
+
 		for (const v of hits) {
 			const slug = (v.slug || String(v.id || '')).trim();
 			if (!slug) continue;
+
 			const id = `/${slug}`;
 			if (seen.has(id)) continue;
 			seen.add(id);
+
 			out.push({
 				id,
 				title: v.name || slug,
@@ -185,6 +198,7 @@ export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
 				latestEpisode: 1
 			});
 		}
+
 		return out;
 	}
 
@@ -209,6 +223,7 @@ export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
 			method: 'POST',
 			body: JSON.stringify(body)
 		});
+
 		return this.parseSearchHits(raw);
 	}
 
@@ -227,6 +242,14 @@ export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
 			if (list.length) return list;
 		} catch (e) {
 			console.warn('[hanime] search latest failed:', e);
+		}
+
+		try {
+			const hits = await this.searchHits('', page0, 'views', 'desc');
+			const list = this.hitsToAnime(hits);
+			if (list.length) return list;
+		} catch (e) {
+			console.warn('[hanime] search by views failed:', e);
 		}
 
 		try {
@@ -249,6 +272,7 @@ export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
 	): Promise<Anime[]> {
 		const q = String(query || '').trim();
 		if (!q) return [];
+
 		const page0 = Math.max(0, (Number(opts?.page) || 1) - 1);
 
 		try {
@@ -281,6 +305,7 @@ export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
 			data.hentai_tags?.map((t) => t.text || '').filter(Boolean) ||
 			v.hentai_tags?.map((t) => t.text || '').filter(Boolean) ||
 			[];
+
 		const genres = tags.map((t) => t.replace(/_/g, ' '));
 
 		const episodeSource = related.length ? related : [v];
@@ -291,6 +316,7 @@ export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
 			const epSlug = (ep.slug || String(ep.id || '')).trim();
 			if (!epSlug || seen.has(epSlug)) return;
 			seen.add(epSlug);
+
 			episodes.push({
 				id: `/${epSlug}`,
 				title: ep.name || `Episode ${idx + 1}`,
@@ -338,15 +364,26 @@ export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
 
 		for (const server of data.videos_manifest?.servers || []) {
 			const serverName = server.name || 'Server';
+
 			for (const s of server.streams || []) {
 				const url = (s.url || '').trim();
 				if (!url || seen.has(url)) continue;
 				if (s.is_premium_only && !url) continue;
+
 				seen.add(url);
 
 				const h = s.height || 0;
 				const quality =
-					h >= 1080 ? '1080p' : h >= 720 ? '720p' : h >= 480 ? '480p' : h >= 360 ? '360p' : '';
+					h >= 1080
+						? '1080p'
+						: h >= 720
+							? '720p'
+							: h >= 480
+								? '480p'
+								: h >= 360
+									? '360p'
+									: '';
+
 				const label = [serverName, quality].filter(Boolean).join(' · ') || 'Stream';
 
 				streams.push({
