@@ -183,6 +183,71 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 		return 'embed';
 	}
 
+	private isPublicMediaUrl(url: URL): boolean {
+		const host = url.hostname.toLowerCase().replace(/\.$/, '');
+		return (
+			(url.protocol === 'http:' || url.protocol === 'https:') &&
+			!url.username &&
+			!url.password &&
+			host !== 'localhost' &&
+			!host.endsWith('.localhost') &&
+			!host.endsWith('.local') &&
+			!host.endsWith('.internal') &&
+			!host.includes(':') &&
+			!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)
+		);
+	}
+
+	private extractDirectMediaUrls(markup: string, baseUrl: string): string[] {
+		const normalized = markup
+			.replace(/\\u0026/gi, '&')
+			.replace(/\\x26/gi, '&')
+			.replace(/\\\//g, '/')
+			.replace(/&amp;/gi, '&');
+		const found = new Set<string>();
+		const add = (raw: string) => {
+			try {
+				const url = new URL(raw.trim().replace(/[),;]+$/, ''), baseUrl);
+				if (!this.isPublicMediaUrl(url) || this.detectStreamType(url.href) === 'embed') return;
+				found.add(url.href);
+			} catch {
+				/* ignore malformed media URLs */
+			}
+		};
+
+		const $ = cheerio.load(normalized);
+		$('video, source, [data-file], [data-src], [data-url]').each((_, el) => {
+			const $el = $(el);
+			for (const attr of ['src', 'data-src', 'data-file', 'data-url', 'file']) {
+				const value = $el.attr(attr);
+				if (value) add(value);
+			}
+		});
+
+		const patterns = [
+			/(?:file|src|source|url)\s*[:=]\s*["']([^"']+)["']/gi,
+			/https?:\/\/[^"'`\s<>]+/gi
+		];
+		for (const pattern of patterns) {
+			const matcher = new RegExp(pattern.source, pattern.flags);
+			let match: RegExpExecArray | null;
+			while ((match = matcher.exec(normalized)) !== null) {
+				add(match[1] || match[0]);
+			}
+		}
+
+		return Array.from(found).slice(0, 8);
+	}
+
+	private async resolveEmbedMedia(embedUrl: string): Promise<string[]> {
+		const url = new URL(embedUrl);
+		if (!this.isPublicMediaUrl(url)) return [];
+		if (this.detectStreamType(url.href) !== 'embed') return [url.href];
+
+		const markup = await this.fetchHtml(url.href);
+		return this.extractDirectMediaUrls(markup, url.href);
+	}
+
 	private isLockedCard($el: cheerio.Cheerio<any>): boolean {
 		const blob = `${$el.attr('class') || ''} ${$el.html() || ''} ${$el.text()}`;
 		return /paywall|premium|locked|gembok|members?\s*only|\bvip\b|subscription/i.test(blob);
@@ -507,7 +572,10 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 	}
 
 	// ── Episode streams ──────────────────────────────────────────────────────
-	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
+	async getEpisodeStreams(
+		episodeId: string,
+		streamOptions?: { resolveEmbeds?: boolean }
+	): Promise<AnimeStreamSource[]> {
 		const path = this.cleanId(episodeId);
 		const pagePath = path.endsWith('/') ? path : `${path}/`;
 		const html = await this.fetchHtml(pagePath);
@@ -515,7 +583,7 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 		const streams: AnimeStreamSource[] = [];
 		const seen = new Set<string>();
 
-		const push = (label: string, url: string) => {
+		const push = (label: string, url: string, referer = `${this.baseUrl}/`) => {
 			const u = (url || '').trim();
 			if (!u || seen.has(u)) return;
 			if (
@@ -530,7 +598,7 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 				url: this.absUrl(u),
 				type: this.detectStreamType(u),
 				headers: {
-					Referer: this.baseUrl + '/',
+					Referer: referer,
 					'User-Agent': this.headers['User-Agent']
 				}
 			});
@@ -572,6 +640,33 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 			if (!/\.(mp4|mkv|webm|m3u8)(\?|$)/i.test(href)) return;
 			push($(el).text().trim() || 'Direct', href);
 		});
+
+		if (streamOptions?.resolveEmbeds) {
+			const embeds = streams.filter((stream) => stream.type === 'embed').slice(0, 12);
+			await Promise.all(
+				embeds.map(async (stream) => {
+					try {
+						const mediaUrls = await this.resolveEmbedMedia(stream.url);
+						for (const mediaUrl of mediaUrls) {
+							const mediaType = this.detectStreamType(mediaUrl);
+							if (mediaType === 'mp4' || mediaType === 'hls') {
+								push(
+									`${stream.label} · ${mediaType.toUpperCase()}`,
+									mediaUrl,
+									stream.url
+								);
+							}
+						}
+					} catch (error) {
+						const host = new URL(stream.url).hostname;
+						console.warn(
+							`[nekopoi] unable to resolve direct media from ${host}`,
+							error instanceof Error ? error.name : 'unknown error'
+						);
+					}
+				})
+			);
+		}
 
 		return streams;
 	}
