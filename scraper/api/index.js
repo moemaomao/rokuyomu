@@ -137312,6 +137312,66 @@ app.get("/:sourceId/manga-from-chapter", async (req, res) => {
     res.status(500).json({ error: e?.message || "resolve failed" });
   }
 });
+app.get("/proxy", async (req, res) => {
+  const target = req.query.url;
+  if (typeof target !== "string" || !target) {
+    return res.status(400).json({ error: "Missing url" });
+  }
+  let url;
+  try {
+    url = new URL(target);
+  } catch {
+    return res.status(400).json({ error: "Invalid url" });
+  }
+  const isAllowedProxyUrl = (url2) => url2.protocol === "https:" && ["anilist.co", "pixeldrain.com", "pixeldra.in"].some((domain) => url2.hostname === domain || url2.hostname.endsWith(`.${domain}`));
+  if (!isAllowedProxyUrl(url)) {
+    return res.status(400).json({ error: "Unsupported proxy URL" });
+  }
+  const refererParam = req.query.referer;
+  let referer = `${url.origin}/`;
+  if (typeof refererParam === "string") {
+    try {
+      const parsedReferer = new URL(refererParam);
+      if (parsedReferer.protocol !== "https:") {
+        return res.status(400).json({ error: "Invalid referer" });
+      }
+      referer = parsedReferer.toString();
+    } catch {
+      return res.status(400).json({ error: "Invalid referer" });
+    }
+  }
+  try {
+    let response;
+    for (let redirects = 0; ; redirects++) {
+      response = await fetch(url, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          Referer: referer,
+          ...(req.headers.range ? { Range: req.headers.range } : {})
+        },
+        redirect: "manual"
+      });
+      const location = response.headers.get("location");
+      if (response.status < 300 || response.status >= 400 || !location) break;
+      if (redirects >= 5) {
+        return res.status(502).json({ error: "Upstream redirect limit exceeded" });
+      }
+      url = new URL(location, url);
+      if (!isAllowedProxyUrl(url)) {
+        return res.status(502).json({ error: "Upstream redirected to an unsupported URL" });
+      }
+    }
+    res.status(response.status);
+    for (const header of ["content-type", "content-range", "content-length", "accept-ranges"]) {
+      const value = response.headers.get(header);
+      if (value) res.setHeader(header, value);
+    }
+    res.send(Buffer.from(await response.arrayBuffer()));
+  } catch (error) {
+    console.error("[proxy]", error);
+    res.status(502).json({ error: String(error) });
+  }
+});
 app.use((_req, res) => res.status(404).json({ error: "Not found" }));
 if (!process.env.VERCEL) {
   app.listen(PORT, () => {
