@@ -6,20 +6,16 @@
  * Detail  : /anime/{slug}/
  * Episode : /{slug}-episode-{n}/
  * Streams : player options (data-post/data-nume) → POST /wp-admin/admin-ajax.php
- *           action=player_ajax  (+ CF session cookies dari fetchWithCf)
+ *           action=player_ajax
  *           + Download section (direct MP4 only)
  *
  * ID format:
  *   anime   : /anime/{slug}
  *   episode : /{slug}-episode-{n}   (pathname only)
- *
- * Fix: semua server (Blogspot / VIP / Mega 480p–1080p) di-resolve via AJAX
- * dengan cookie CF, bukan hanya fallback iframe tunggal.
  */
 
 import * as cheerio from 'cheerio';
 import { BaseAnimeSource } from '../../BaseAnimeSource';
-import { applyCfSessionHeaders, getCfSession } from '../../../lib/cfCookieJar';
 import type {
 	Anime,
 	AnimeDetails,
@@ -81,71 +77,6 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		return 'embed';
 	}
 
-	private isPublicMediaUrl(url: URL): boolean {
-		const host = url.hostname.toLowerCase().replace(/\.$/, '');
-		return (
-			(url.protocol === 'http:' || url.protocol === 'https:') &&
-			!url.username &&
-			!url.password &&
-			host !== 'localhost' &&
-			!host.endsWith('.localhost') &&
-			!host.endsWith('.local') &&
-			!host.endsWith('.internal') &&
-			!host.includes(':') &&
-			!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)
-		);
-	}
-
-	private extractDirectMediaUrls(markup: string, baseUrl: string): string[] {
-		const normalized = markup
-			.replace(/\\u0026/gi, '&')
-			.replace(/\\x26/gi, '&')
-			.replace(/\\\//g, '/')
-			.replace(/&amp;/gi, '&');
-		const found = new Set<string>();
-		const add = (raw: string) => {
-			try {
-				const url = new URL(raw.trim().replace(/[),;]+$/, ''), baseUrl);
-				if (!this.isPublicMediaUrl(url) || this.detectStreamType(url.href) === 'embed') return;
-				found.add(url.href);
-			} catch {
-				/* ignore malformed media URLs */
-			}
-		};
-
-		const $ = cheerio.load(normalized);
-		$('video, source, [data-file], [data-src], [data-url]').each((_, el) => {
-			const $el = $(el);
-			for (const attr of ['src', 'data-src', 'data-file', 'data-url', 'file']) {
-				const value = $el.attr(attr);
-				if (value) add(value);
-			}
-		});
-
-		const patterns = [
-			/(?:file|src|source|url)\s*[:=]\s*["']([^"']+)["']/gi,
-			/https?:\/\/[^"'`\s<>]+/gi
-		];
-		for (const pattern of patterns) {
-			const matcher = new RegExp(pattern.source, pattern.flags);
-			let match: RegExpExecArray | null;
-			while ((match = matcher.exec(normalized)) !== null) {
-				add(match[1] || match[0]);
-			}
-		}
-
-		return Array.from(found).slice(0, 8);
-	}
-
-	private async resolveEmbedMedia(embedUrl: string): Promise<string[]> {
-		const url = new URL(embedUrl);
-		if (!this.isPublicMediaUrl(url)) return [];
-		if (this.detectStreamType(url.href) !== 'embed') return [url.href];
-
-		const markup = await this.fetchHtml(url.href);
-		return this.extractDirectMediaUrls(markup, url.href);
-	}
-
 	private extractPlayerUrl(raw: string): string | null {
 		const candidates = [raw.trim()];
 		const seen = new Set<string>();
@@ -171,8 +102,13 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 
 			if (/^[a-z\d+/]+=*$/i.test(value) && value.length > 32) {
 				try {
-					const decoded = Buffer.from(value, 'base64').toString('utf8');
-					if (/<(?:iframe|video|source)\b|https?:\/\//i.test(decoded)) {
+					const decoded =
+						typeof atob === 'function'
+							? atob(value)
+							: typeof Buffer !== 'undefined'
+								? Buffer.from(value, 'base64').toString('utf8')
+								: '';
+					if (decoded && /<(?:iframe|video|source)\b|https?:\/\//i.test(decoded)) {
 						candidates.push(decoded);
 					}
 				} catch {
@@ -421,7 +357,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			type: dtype
 		});
 
-		const baseHeaders: Record<string, string> = {
+		const headers: Record<string, string> = {
 			...this.headers,
 			'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
 			Accept: '*/*',
@@ -429,12 +365,6 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			Origin: this.baseUrl,
 			'X-Requested-With': 'XMLHttpRequest'
 		};
-
-		const headers = applyCfSessionHeaders(ajaxUrl, baseHeaders);
-		const session = getCfSession(ajaxUrl);
-		if (session?.userAgent) {
-			headers['User-Agent'] = session.userAgent;
-		}
 
 		try {
 			const res = await fetch(ajaxUrl, {
@@ -685,12 +615,44 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		};
 	}
 
-	async getEpisodeStreams(
-		episodeId: string,
-		streamOptions?: { resolveEmbeds?: boolean }
-	): Promise<AnimeStreamSource[]> {
+	private isDownloadHost(url: string, text = ''): boolean {
+		const u = `${url} ${text}`.toLowerCase();
+		return /gofile|filedon|acefile|pixeldrain|mediafire|krakenfiles|mega\.nz|zippyshare|racaty|hxfile|upstream|streamlare|solidfiles|userscloud|dbree|anonfiles|ouo\.io|ouo\.press|linkvertise|ouo/i.test(
+			u
+		);
+	}
+
+	private qualityNear($a: cheerio.Cheerio<any>): string {
+		const rowText = $a
+			.closest('li, tr, div, p')
+			.text()
+			.replace(/\s+/g, ' ')
+			.trim();
+		const m =
+			rowText.match(/\b(360p|480p|720p|1080p|1440p|2160p|4k|mp4hd|fullhd|hd)\b/i) ||
+			rowText.match(/\b(mkv|mp4|x265|x264)\b/i);
+		return m ? m[1].toUpperCase() : '';
+	}
+
+	private formatNear($a: cheerio.Cheerio<any>): string {
+		const candidates = [
+			$a.closest('ul, table, ol').prevAll('h2, h3, h4, p, div, b, strong').first().text(),
+			$a.closest('ul, table, ol').parent().children('h2, h3, h4, b, strong, p').first().text(),
+			$a.closest('li, tr').parent().prev().text(),
+			$a.closest('.download-eps, .download, .dl-box, .list-download, .box-download, #download').find('h2, h3, h4').first().text()
+		];
+		for (const raw of candidates) {
+			const t = String(raw || '').replace(/\s+/g, ' ').trim();
+			const m = t.match(/\b(MKV|MP4|x265|x264|HEVC)\b/i);
+			if (m) return m[1].toUpperCase();
+		}
+		return '';
+	}
+
+	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
 		const path = this.cleanId(episodeId);
 		const pagePath = path.endsWith('/') ? path : `${path}/`;
+
 		const html = await this.fetchHtml(pagePath);
 		const $ = cheerio.load(html);
 		const streams: AnimeStreamSource[] = [];
@@ -699,19 +661,24 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		const pushStream = (
 			label: string,
 			url: string,
-			opts: { forceMp4?: boolean; referer?: string } = {}
+			opts: { forceMp4?: boolean; asDownload?: boolean } = {}
 		) => {
 			const abs = this.absUrl(url);
 			if (!abs || seen.has(abs)) return;
 			if (/chatango|discord\.com|doubleclick|googlesyndication/i.test(abs)) return;
 			seen.add(abs);
 
-			const type: AnimeStreamType = opts.forceMp4 ? 'mp4' : this.detectStreamType(abs);
+			const type: AnimeStreamType = opts.asDownload
+				? 'download'
+				: opts.forceMp4
+					? 'mp4'
+					: this.detectStreamType(abs);
+
 			streams.push({
-				label: label || 'Server',
+				label: label || (opts.asDownload ? 'Download' : 'Server'),
 				url: abs,
 				type,
-				headers: { Referer: opts.referer || this.baseUrl + '/' }
+				headers: { Referer: this.baseUrl + '/' }
 			});
 		};
 
@@ -719,12 +686,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		if (options.length) {
 			const results = await Promise.all(
 				options.map(async (opt) => {
-					const src = await this.resolvePlayerAjax(
-						opt.post,
-						opt.nume,
-						opt.dtype,
-						pagePath
-					);
+					const src = await this.resolvePlayerAjax(opt.post, opt.nume, opt.dtype, pagePath);
 					return src ? { label: opt.label, src } : null;
 				})
 			);
@@ -733,7 +695,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			}
 		}
 
-		if (!streams.length) {
+		if (!streams.some((s) => s.type !== 'download')) {
 			$(
 				'#pembed iframe, .player-embed iframe, .playerarea iframe, #player-embed iframe, #embed_holder iframe, .video-content iframe, iframe'
 			).each((i, el) => {
@@ -756,7 +718,8 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			'.downloady',
 			'.rld',
 			'.download-link',
-			'.dlbox'
+			'.dlbox',
+			'.entry-content'
 		].join(', ');
 
 		$(downloadSelectors)
@@ -767,48 +730,48 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 				if (!href || href === '#' || /^javascript:/i.test(href)) return;
 				const isDirectVideo = /\.(mp4|mkv|webm)(\?|$)/i.test(href);
 				const isHls = /\.m3u8(\?|$)/i.test(href);
-				if (!isDirectVideo && !isHls) return;
-				const label = $a.text().replace(/\s+/g, ' ').trim() || 'Direct video';
-				pushStream(label, href, { forceMp4: isDirectVideo });
+				if (isDirectVideo || isHls) {
+					const label = $a.text().replace(/\s+/g, ' ').trim() || 'Direct video';
+					pushStream(label, href, { forceMp4: isDirectVideo });
+				}
 			});
 
-		if (streamOptions?.resolveEmbeds) {
-			const embeds = streams.filter((stream) => stream.type === 'embed').slice(0, 12);
-			const resolutionFailures: string[] = [];
-			await Promise.all(
-				embeds.map(async (stream) => {
-					try {
-						const mediaUrls = await this.resolveEmbedMedia(stream.url);
-						for (const mediaUrl of mediaUrls) {
-							const mediaType = this.detectStreamType(mediaUrl);
-							if (mediaType === 'mp4' || mediaType === 'hls') {
-								pushStream(`${stream.label} · ${mediaType.toUpperCase()}`, mediaUrl, {
-									forceMp4: mediaType === 'mp4',
-									referer: stream.url
-								});
-							}
-						}
-					} catch (error) {
-						const host = new URL(stream.url).hostname;
-						const message = error instanceof Error ? error.message : String(error);
-						const failure = /cloudflare|challenge|just a moment|captcha/i.test(message)
-							? `${host} is protected by an anti-bot challenge.`
-							: `${host} could not be inspected.`;
-						resolutionFailures.push(failure);
-						console.warn(`[samehadaku] unable to resolve direct media from ${host}`, error);
-					}
-				})
-			);
-			if (
-				!streams.some((stream) => stream.type === 'mp4' || stream.type === 'hls') &&
-				resolutionFailures.length
-			) {
-				throw new Error(
-					`No direct video stream was found. ${resolutionFailures[0]} The embed host must allow server-side access or provide an authorized direct stream URL.`
-				);
-			}
-		}
+		const hosterRe =
+			/gofile|filedon|acefile|pixeldrain|mediafire|krakenfiles|mega\.nz|racaty|hxfile|upstream|solidfiles|userscloud|dbree|anonfiles/i;
+
+		$(downloadSelectors)
+			.find('a[href]')
+			.each((_, el) => {
+				const $a = $(el);
+				const href = ($a.attr('href') || '').trim();
+				if (!href || href === '#' || /^javascript:/i.test(href)) return;
+				if (/\.(mp4|mkv|webm|m3u8)(\?|$)/i.test(href)) return;
+
+				const hostText = $a.text().replace(/\s+/g, ' ').trim();
+				if (!this.isDownloadHost(href, hostText) && !hosterRe.test(href) && !hosterRe.test(hostText)) {
+					return;
+				}
+
+				if (/ouo\.|linkvertise|shrink|bit\.ly/i.test(href) && !hosterRe.test(hostText)) {
+					return;
+				}
+
+				const quality = this.qualityNear($a);
+				const fmt = this.formatNear($a);
+				const hostLabel =
+					hostText ||
+					(href.match(
+						/(gofile|filedon|acefile|pixeldrain|mediafire|krakenfiles|mega)/i
+					)?.[1] ?? 'Download');
+
+				const parts = [fmt, quality, hostLabel].filter(Boolean);
+				const label = parts.length ? parts.join(' · ') : hostLabel;
+
+				pushStream(label, href, { asDownload: true });
+			});
 
 		return streams;
 	}
 }
+
+export default SamehadakuSource;

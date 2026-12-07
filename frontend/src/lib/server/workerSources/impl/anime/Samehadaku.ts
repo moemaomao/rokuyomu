@@ -12,9 +12,6 @@
  * ID format:
  *   anime   : /anime/{slug}
  *   episode : /{slug}-episode-{n}   (pathname only)
- *
- * Frontend Worker version — TANPA cfCookieJar (itu hanya di scraper Node).
- * AJAX pakai header biasa + Referer halaman episode.
  */
 
 import * as cheerio from 'cheerio';
