@@ -119,6 +119,71 @@ export class AnisailSource extends BaseAnimeSource {
 		}
 	}
 
+	private isPublicMediaUrl(url: URL): boolean {
+		const host = url.hostname.toLowerCase().replace(/\.$/, '');
+		return (
+			(url.protocol === 'http:' || url.protocol === 'https:') &&
+			!url.username &&
+			!url.password &&
+			host !== 'localhost' &&
+			!host.endsWith('.localhost') &&
+			!host.endsWith('.local') &&
+			!host.endsWith('.internal') &&
+			!host.includes(':') &&
+			!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)
+		);
+	}
+
+	private extractDirectMediaUrls(markup: string, baseUrl: string): string[] {
+		const normalized = markup
+			.replace(/\\u0026/gi, '&')
+			.replace(/\\x26/gi, '&')
+			.replace(/\\\//g, '/')
+			.replace(/&amp;/gi, '&');
+		const found = new Set<string>();
+		const add = (raw: string) => {
+			try {
+				const url = new URL(raw.trim().replace(/[),;]+$/, ''), baseUrl);
+				if (!this.isPublicMediaUrl(url) || this.detectStreamType(url.href) === 'embed') return;
+				found.add(url.href);
+			} catch {
+				/* ignore malformed media URLs */
+			}
+		};
+
+		const $ = cheerio.load(normalized);
+		$('video, source, [data-file], [data-src], [data-url]').each((_, el) => {
+			const $el = $(el);
+			for (const attr of ['src', 'data-src', 'data-file', 'data-url', 'file']) {
+				const value = $el.attr(attr);
+				if (value) add(value);
+			}
+		});
+
+		const patterns = [
+			/(?:file|src|source|url)\s*[:=]\s*["']([^"']+)["']/gi,
+			/https?:\/\/[^"'`\s<>]+/gi
+		];
+		for (const pattern of patterns) {
+			const matcher = new RegExp(pattern.source, pattern.flags);
+			let match: RegExpExecArray | null;
+			while ((match = matcher.exec(normalized)) !== null) {
+				add(match[1] || match[0]);
+			}
+		}
+
+		return Array.from(found).slice(0, 8);
+	}
+
+	private async resolveEmbedMedia(embedUrl: string): Promise<string[]> {
+		const url = new URL(embedUrl);
+		if (!this.isPublicMediaUrl(url)) return [];
+		if (this.detectStreamType(url.href) !== 'embed') return [url.href];
+
+		const markup = await this.fetchHtml(url.href);
+		return this.extractDirectMediaUrls(markup, url.href);
+	}
+
 	// ── Latest ──────────────────────────────────────────────────────────────
 	async getLatestAnime(
 		page: number,
@@ -626,7 +691,10 @@ export class AnisailSource extends BaseAnimeSource {
 	}
 
 	// ── Streams ─────────────────────────────────────────────────────────────
-	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
+	async getEpisodeStreams(
+		episodeId: string,
+		streamOptions?: { resolveEmbeds?: boolean }
+	): Promise<AnimeStreamSource[]> {
 		const path = this.cleanId(episodeId);
 		const pagePath = path.endsWith('/') ? path : `${path}/`;
 		const html = await this.fetchHtml(pagePath);
@@ -634,7 +702,12 @@ export class AnisailSource extends BaseAnimeSource {
 		const streams: AnimeStreamSource[] = [];
 		const seen = new Set<string>();
 
-		const push = (label: string, url: string, asDownload = false) => {
+		const push = (
+			label: string,
+			url: string,
+			asDownload = false,
+			referer = this.baseUrl
+		) => {
 			const rawUrl = url.trim();
 			if (!rawUrl || rawUrl === '#' || /^javascript:/i.test(rawUrl)) return;
 			const abs = this.absUrl(rawUrl);
@@ -644,7 +717,7 @@ export class AnisailSource extends BaseAnimeSource {
 				label: label || (asDownload ? 'Download' : 'Server'),
 				url: abs,
 				type: asDownload ? 'download' : this.detectStreamType(abs),
-				headers: { Referer: this.baseUrl }
+				headers: { Referer: referer }
 			});
 		};
 
@@ -788,6 +861,34 @@ export class AnisailSource extends BaseAnimeSource {
 				const src = $(el).attr('src') || $(el).attr('data-src') || '';
 				if (src) push('Embed', src);
 			});
+		}
+
+		if (streamOptions?.resolveEmbeds) {
+			const embeds = streams.filter((stream) => stream.type === 'embed').slice(0, 12);
+			await Promise.all(
+				embeds.map(async (stream) => {
+					try {
+						const mediaUrls = await this.resolveEmbedMedia(stream.url);
+						for (const mediaUrl of mediaUrls) {
+							const mediaType = this.detectStreamType(mediaUrl);
+							if (mediaType === 'mp4' || mediaType === 'hls') {
+								push(
+									`${stream.label} · ${mediaType.toUpperCase()}`,
+									mediaUrl,
+									false,
+									stream.url
+								);
+							}
+						}
+					} catch (error) {
+						const host = new URL(stream.url).hostname;
+						console.warn(
+							`[anisail] unable to resolve direct media from ${host}`,
+							error instanceof Error ? error.name : 'unknown error'
+						);
+					}
+				})
+			);
 		}
 
 		const downloadPageUrls = new Set<string>();

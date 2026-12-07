@@ -185,17 +185,19 @@ export async function remoteAnimeDetails(
 
 export async function remoteEpisodeStreams(
 	sourceId: string,
-	episodeId: string
+	episodeId: string,
+	options: { resolveEmbeds?: boolean } = {}
 ): Promise<AnimeStreamSource[]> {
 	const id = encodePathId(episodeId);
+	const resolveParam = options.resolveEmbeds ? '?resolveEmbeds=1' : '';
 	// Stream URLs are short-lived, so this method intentionally has no cache.
 	return withWorkerAnimeFallback(
 		sourceId,
 		async () => {
 			const source = await getWorkerAnimeSource(sourceId);
-			return source.getEpisodeStreams(episodeId);
+			return source.getEpisodeStreams(episodeId, options);
 		},
-		() => scraperFetch(`/anime/${encodeURIComponent(sourceId)}/episode/${id}`)
+		() => scraperFetch(`/anime/${encodeURIComponent(sourceId)}/episode/${id}${resolveParam}`)
 	);
 }
 

@@ -275,7 +275,11 @@
 		downloadSelectionLoading = true;
 		const request = ++downloadSelectionRequest;
 		try {
-			const params = new URLSearchParams({ source: data.source, id: episode.id });
+			const params = new URLSearchParams({
+				source: data.source,
+				id: episode.id,
+				resolveEmbeds: '1'
+			});
 			const response = await fetch(`/api/anime/episode-streams?${params}`);
 			const result = (await response.json()) as {
 				streams?: AnimeStreamSource[];
@@ -288,7 +292,7 @@
 				(stream) => stream.type === 'mp4' || stream.type === 'hls'
 			);
 			if (!options.length) {
-				throw new Error('This source has no downloadable MP4 or HLS streams.');
+				throw new Error('No direct MP4 or HLS stream could be found in the available embeds.');
 			}
 			if (request !== downloadSelectionRequest) return;
 			downloadSelectionStreams = options;

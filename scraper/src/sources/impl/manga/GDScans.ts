@@ -53,7 +53,7 @@ export class GDScansSource extends MadaraSource {
 		return super.normalizeTitle(raw, 'GD Scans').replace(/\s*GD\s*Scans.*$/i, '').trim();
 	}
 
-	private async fetchCatalogPages(
+	protected async fetchCatalogPages(
 		buildPath: (sitePage: number) => string,
 		appPage: number
 	): Promise<Manga[]> {

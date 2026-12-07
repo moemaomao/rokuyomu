@@ -53,5 +53,8 @@ export interface IAnimeSource {
 		opts?: { page?: number; type?: string }
 	): Promise<Anime[]>;
 	getAnimeDetails(animeId: string): Promise<AnimeDetails>;
-	getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]>;
+	getEpisodeStreams(
+		episodeId: string,
+		options?: { resolveEmbeds?: boolean }
+	): Promise<AnimeStreamSource[]>;
 }

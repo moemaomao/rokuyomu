@@ -9,7 +9,9 @@ export const GET: RequestHandler = async ({ url }) => {
 	}
 
 	try {
-		const streams = await remoteEpisodeStreams(sourceId, episodeId);
+		const streams = await remoteEpisodeStreams(sourceId, episodeId, {
+			resolveEmbeds: url.searchParams.get('resolveEmbeds') === '1'
+		});
 		return json({ streams }, { headers: { 'Cache-Control': 'private, no-store' } });
 	} catch (error) {
 		console.error(`[Anime Episode API] ${sourceId}${episodeId} failed:`, error);

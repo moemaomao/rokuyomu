@@ -114,7 +114,9 @@ app.get('/anime/:sourceId/episode/*', requireAnimeSource, async (req, res) => {
 
   try {
     // Stream URLs expire quickly; keep this endpoint uncached.
-    const data = await getAnimeSource(req.params.sourceId).getEpisodeStreams(episodeId);
+    const data = await getAnimeSource(req.params.sourceId).getEpisodeStreams(episodeId, {
+      resolveEmbeds: req.query.resolveEmbeds === '1'
+    });
     res.json(Array.isArray(data) ? data : []);
   } catch (error) {
     sendAnimeRouteError('episode', req.params.sourceId, res, error);
