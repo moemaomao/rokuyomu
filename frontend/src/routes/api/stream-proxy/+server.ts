@@ -1,30 +1,24 @@
 /**
- * Generic stream proxy for MP4 / HLS (m3u8 + segments).
+ * Generic stream proxy for MP4 / HLS (m3u8 + segments)
+ * + special handling for Pixeldrain (anti-hotlink / 403)
  *
  * Query params:
  *   url      (required)  target stream / playlist / segment URL
- *   referer  (optional)  Referer + Origin header (defaults to target origin)
+ *   referer  (optional)  Referer + Origin header
  *   headers  (optional)  base64url(JSON) extra request headers
- *                        e.g. { "x-embed-ticket": "...", "Cookie": "..." }
- *
- * Behaviour:
- *   - Blocks private / local addresses
- *   - Follows redirects (max 5)
- *   - Supports Range requests
- *   - If response is an HLS playlist, rewrites every segment / key URI
- *     so they also go through this proxy (with the same referer + headers)
- *   - Adds CORS headers so browser clients can download
- *
- * NOTE: Do NOT export helper functions from this file.
- * SvelteKit only allows GET/POST/OPTIONS/… as named exports.
- * IMPORTANT: Hati-hati terhadap lubang yang mirip memek, karena itu bukan memek.
  */
 
 import type { RequestHandler } from './$types';
 
 const USER_AGENT =
-	'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+	'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const MAX_REDIRECTS = 5;
+
+const PIXELDRAIN_BYPASS = [
+	'https://pd.cybar.xyz/',
+	'https://cdn.pixeldrain.eu.cc/',
+	'https://pixeldrain-bypass.gamedrive.org/'
+];
 
 function isPrivateOrLocal(hostname: string): boolean {
 	const host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
@@ -73,6 +67,22 @@ function isHttpUrl(value: URL): boolean {
 		!value.username &&
 		!value.password
 	);
+}
+
+function isPixeldrain(url: URL): boolean {
+	const host = url.hostname.toLowerCase();
+	return (
+		host === 'pixeldrain.com' ||
+		host === 'pixeldra.in' ||
+		host.endsWith('.pixeldrain.com') ||
+		host.endsWith('.pixeldra.in')
+	);
+}
+
+function extractPixeldrainId(url: URL): string | null {
+	// /u/xxxxx  atau  /api/file/xxxxx
+	const match = url.pathname.match(/\/(?:u|api\/file)\/([a-zA-Z0-9_-]+)/i);
+	return match ? match[1] : null;
 }
 
 function decodeProxyHeaders(encoded: string | null): Record<string, string> {
@@ -149,16 +159,48 @@ function isRedirect(status: number): boolean {
 }
 
 function jsonError(status: number, message: string, extra?: Record<string, unknown>) {
-	return new Response(
-		JSON.stringify({ ok: false, error: message, ...extra }, null, 0),
-		{
-			status,
-			headers: {
-				'Content-Type': 'application/json; charset=utf-8',
-				'Access-Control-Allow-Origin': '*'
-			}
+	return new Response(JSON.stringify({ ok: false, error: message, ...extra }, null, 0), {
+		status,
+		headers: {
+			'Content-Type': 'application/json; charset=utf-8',
+			'Access-Control-Allow-Origin': '*'
 		}
-	);
+	});
+}
+
+async function fetchWithRedirects(
+	startUrl: URL,
+	headers: Record<string, string>
+): Promise<{ response: Response; finalUrl: URL }> {
+	let finalUrl = startUrl;
+	let upstream: Response | undefined;
+
+	for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+		if (isPrivateOrLocal(finalUrl.hostname)) {
+			throw new Error('Private/local addresses are not allowed after redirect');
+		}
+
+		upstream = await fetch(finalUrl.toString(), {
+			method: 'GET',
+			headers,
+			redirect: 'manual'
+		});
+
+		if (!isRedirect(upstream.status)) break;
+
+		const location = upstream.headers.get('location');
+		if (!location || redirects === MAX_REDIRECTS) {
+			throw new Error(`Upstream redirect limit exceeded (${upstream.status})`);
+		}
+
+		finalUrl = new URL(location, finalUrl);
+		if (!isHttpUrl(finalUrl)) {
+			throw new Error('Upstream redirected to an unsupported URL');
+		}
+	}
+
+	if (!upstream) throw new Error('Upstream fetch failed');
+	return { response: upstream, finalUrl };
 }
 
 export const GET: RequestHandler = async ({ url, request }) => {
@@ -191,6 +233,10 @@ export const GET: RequestHandler = async ({ url, request }) => {
 		}
 	}
 
+	if (isPixeldrain(parsed)) {
+		referer = 'https://pixeldrain.com/';
+	}
+
 	const extraHeadersEncoded = url.searchParams.get('headers') || '';
 	const extraHeaders = decodeProxyHeaders(extraHeadersEncoded);
 
@@ -209,6 +255,19 @@ export const GET: RequestHandler = async ({ url, request }) => {
 		...extraHeaders
 	};
 
+	if (isPixeldrain(parsed)) {
+		headers['Accept'] =
+			'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8';
+		headers['Accept-Language'] = 'en-US,en;q=0.9,id;q=0.8';
+		headers['Sec-Fetch-Dest'] = 'document';
+		headers['Sec-Fetch-Mode'] = 'navigate';
+		headers['Sec-Fetch-Site'] = 'none';
+		headers['Sec-Fetch-User'] = '?1';
+		headers['Upgrade-Insecure-Requests'] = '1';
+		headers['Cache-Control'] = 'no-cache';
+		headers['Pragma'] = 'no-cache';
+	}
+
 	delete headers['Host'];
 	delete headers['host'];
 
@@ -217,32 +276,73 @@ export const GET: RequestHandler = async ({ url, request }) => {
 
 	let upstream: Response | undefined;
 	let finalUrl = parsed;
+
 	try {
-		for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
-			if (isPrivateOrLocal(finalUrl.hostname)) {
-				return jsonError(403, 'Private/local addresses are not allowed after redirect');
+
+		if (isPixeldrain(parsed)) {
+			const fileId = extractPixeldrainId(parsed);
+
+			const candidates: URL[] = [];
+
+			if (fileId) {
+				candidates.push(new URL(`https://pixeldrain.com/api/file/${fileId}?download`));
+				candidates.push(new URL(`https://pixeldrain.com/api/file/${fileId}`));
+				candidates.push(new URL(`https://pixeldrain.com/u/${fileId}`));
+			}
+			candidates.push(parsed);
+
+			let success = false;
+
+			for (const candidate of candidates) {
+				try {
+					const result = await fetchWithRedirects(candidate, headers);
+					if (result.response.ok || result.response.status === 206) {
+						upstream = result.response;
+						finalUrl = result.finalUrl;
+						success = true;
+						break;
+					}
+			
+					if (result.response.status !== 403) {
+						upstream = result.response;
+						finalUrl = result.finalUrl;
+						success = true;
+						break;
+					}
+				} catch {
+				}
 			}
 
-			upstream = await fetch(finalUrl.toString(), {
-				method: 'GET',
-				headers,
-				redirect: 'manual'
-			});
+			if (!success && fileId) {
+				for (const base of PIXELDRAIN_BYPASS) {
+					try {
+						const bypassUrl = new URL(base + fileId);
+						const result = await fetchWithRedirects(bypassUrl, {
+							...headers,
+							Referer: 'https://pixeldrain.com/',
+							Origin: 'https://pixeldrain.com'
+						});
+						if (result.response.ok || result.response.status === 206) {
+							upstream = result.response;
+							finalUrl = result.finalUrl;
+							success = true;
+							break;
+						}
+					} catch {
+					}
+				}
+			}
 
-			if (!isRedirect(upstream.status)) break;
-
-			const location = upstream.headers.get('location');
-			if (!location || redirects === MAX_REDIRECTS) {
-				return jsonError(502, 'Upstream redirect limit exceeded', {
-					status: upstream.status,
-					url: finalUrl.toString().slice(0, 200)
+			if (!success || !upstream) {
+				return jsonError(403, 'Pixeldrain blocked the request (hotlink / rate-limit / captcha)', {
+					url: parsed.toString().slice(0, 200),
+					hint: 'Try Animeverse source or download manually from pixeldrain.com'
 				});
 			}
-
-			finalUrl = new URL(location, finalUrl);
-			if (!isHttpUrl(finalUrl)) {
-				return jsonError(502, 'Upstream redirected to an unsupported URL');
-			}
+		} else {
+			const result = await fetchWithRedirects(parsed, headers);
+			upstream = result.response;
+			finalUrl = result.finalUrl;
 		}
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
@@ -252,7 +352,9 @@ export const GET: RequestHandler = async ({ url, request }) => {
 		});
 	}
 
-	if (!upstream) return jsonError(502, 'Upstream fetch failed');
+	if (!upstream) {
+		return jsonError(502, 'Upstream fetch failed (no response)');
+	}
 
 	if (!upstream.ok && upstream.status !== 206) {
 		const text = await upstream.text().catch(() => '');
