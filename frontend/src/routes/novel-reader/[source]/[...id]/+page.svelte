@@ -1473,16 +1473,6 @@ onMount(() => {
 							>
 								{chapter.title || `Chapter ${chapter.number ?? ''}`}
 							</button>
-							{#if isOfflineChapter(String(chapter.id ?? ''), downloadedChapterIds)}
-								<span
-									class="flex h-8 w-8 shrink-0 items-center justify-center text-emerald-500"
-									role="status"
-									title="Chapter available offline"
-									aria-label="Chapter available offline"
-								>
-									<WifiOff class="h-4 w-4" />
-								</span>
-							{/if}
 							<button
 								type="button"
 								class="ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition
@@ -1503,7 +1493,7 @@ onMount(() => {
 								{#if downloadingChapterId === String(chapter.id ?? '')}
 									<span class="text-[9px] font-semibold tabular-nums">{downloadProgress}%</span>
 								{:else if isOfflineChapter(String(chapter.id ?? ''), downloadedChapterIds)}
-									<Check class="h-4 w-4" strokeWidth={3} />
+									<WifiOff class="h-4 w-4" />
 								{:else}
 									<Download class="h-4 w-4" />
 								{/if}

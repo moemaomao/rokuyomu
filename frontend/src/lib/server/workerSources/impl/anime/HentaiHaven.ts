@@ -1,0 +1,599 @@
+/**
+ * HentaiHaven (hentaihaven.xxx)
+ *
+ * Latest  : /  (Recently Updated)  &  /watch/?sort=latest&page={n}
+ * Search  : /?s={q}  or  /watch/?s={q}
+ * Detail  : /watch/{slug}/
+ * Episode : /watch/{slug}/episode-{n}/
+ * Streams : iframe player (same as website) + download links if present
+ *
+ * ID format:
+ *   anime   : /watch/{slug}
+ *   episode : /watch/{slug}/episode-{n}
+ *
+ * Catatan CF:
+ *   Site heavily protected by Cloudflare. Always use fetchWithCf via BaseAnimeSource.fetchHtml.
+ *   Target 24 titles on homepage listing.
+ */
+
+import * as cheerio from 'cheerio';
+import { BaseAnimeSource } from '../../BaseAnimeSource';
+import type {
+	Anime,
+	AnimeDetails,
+	AnimeEpisode,
+	AnimeStreamSource,
+	AnimeStreamType,
+	IAnimeSource
+} from '../../types-anime';
+
+const PER_PAGE_TARGET = 24;
+
+export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
+	id = 'hentaihaven';
+	name = 'HentaiHaven';
+	baseUrl = 'https://hentaihaven.xxx';
+
+	private absUrl(url: string): string {
+		if (!url) return '';
+		if (url.startsWith('http')) return url;
+		if (url.startsWith('//')) return `https:${url}`;
+		return `${this.baseUrl}${url.startsWith('/') ? '' : '/'}${url}`;
+	}
+
+	private cleanId(link: string): string {
+		let id = (link || '').trim();
+		if (id.startsWith('http')) {
+			try {
+				id = new URL(id).pathname;
+			} catch {
+				/* ignore */
+			}
+		}
+		if (!id.startsWith('/')) id = `/${id}`;
+		return id.replace(/\/+$/, '').split('?')[0] || '/';
+	}
+
+	private slugFromAnimeId(animeId: string): string {
+		const id = this.cleanId(animeId);
+		const m = id.match(/\/watch\/([^/]+)/i);
+		if (m?.[1]) return decodeURIComponent(m[1]);
+		return id.replace(/^\//, '').replace(/\/episode-\d+$/i, '');
+	}
+
+	private episodeNumberFromPath(path: string): number {
+		const m = path.match(/\/episode-(\d+(?:\.\d+)?)/i);
+		return m ? parseFloat(m[1]) : 0;
+	}
+
+	private parseEpisodeNumber(text: string, path = ''): number {
+		const fromPath = this.episodeNumberFromPath(path);
+		if (fromPath) return fromPath;
+		const fromText = String(text).match(/(?:episode|ep)\s*[#:]?\s*(\d+(?:\.\d+)?)/i);
+		if (fromText) return parseFloat(fromText[1]);
+		const bare = String(text).match(/\b(\d+(?:\.\d+)?)\b/);
+		return bare ? parseFloat(bare[1]) : 0;
+	}
+
+	private detectStreamType(url: string): AnimeStreamType {
+		const u = url.toLowerCase();
+		if (u.includes('.m3u8') || u.includes('/hls')) return 'hls';
+		if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return 'mp4';
+		if (/download|gofile|mediafire|pixeldrain|mega\.nz|krakenfiles/i.test(u)) return 'download';
+		return 'embed';
+	}
+
+	private imgSrc($el: cheerio.Cheerio<any>): string {
+		return (
+			$el.attr('data-src') ||
+			$el.attr('data-lazy-src') ||
+			$el.attr('data-original') ||
+			$el.attr('src') ||
+			''
+		).trim();
+	}
+
+	private extractCover($: cheerio.CheerioAPI, $card?: cheerio.Cheerio<any>): string {
+		const root = $card || $.root();
+		const selectors = [
+			'img.poster',
+			'img.cover',
+			'.poster img',
+			'.cover img',
+			'.thumb img',
+			'.thumbnail img',
+			'.c-image img',
+			'img[itemprop="image"]',
+			'.series-poster img',
+			'img'
+		];
+
+		for (const sel of selectors) {
+			const $img = root.find(sel).first();
+			const src = this.imgSrc($img);
+			if (src && !/favicon|logo|sprite|emoji|avatar|badge|placeholder/i.test(src)) {
+				return this.absUrl(src);
+			}
+		}
+
+		// background-image fallback
+		const style = root.find('[style*="background"]').first().attr('style') || '';
+		const m = style.match(/url\((['"]?)([^'")]+)\1\)/i);
+		if (m?.[2]) return this.absUrl(m[2]);
+
+		return '';
+	}
+
+	private parseListCards($: cheerio.CheerioAPI): Anime[] {
+		const out: Anime[] = [];
+		const seen = new Set<string>();
+
+		const cardSelectors = [
+			'.c-tabs-item',
+			'.item',
+			'.post',
+			'.series-item',
+			'.anime-card',
+			'.video-item',
+			'.c-blog_item',
+			'article',
+			'.grid-item',
+			'.browse-item',
+			'a[href*="/watch/"]'
+		];
+
+		const candidates: cheerio.Cheerio<any>[] = [];
+
+		for (const sel of cardSelectors) {
+			const nodes = $(sel).toArray();
+			if (nodes.length >= 3) {
+				for (const n of nodes) candidates.push($(n));
+				break;
+			}
+		}
+
+		if (!candidates.length) {
+			$('a[href*="/watch/"]').each((_, el) => {
+				const href = ($(el).attr('href') || '').trim();
+				if (/\/watch\/[^/]+\/?(?:$|\?)/i.test(href) && !/episode-/i.test(href)) {
+					candidates.push($(el).closest('div, article, li, .item') || $(el));
+				}
+			});
+		}
+
+		for (const $card of candidates) {
+			const $link =
+				$card.find('a[href*="/watch/"]').filter((_, a) => {
+					const h = ($(a).attr('href') || '').trim();
+					return /\/watch\/[^/]+\/?(?:$|\?)/i.test(h) && !/episode-/i.test(h);
+				}).first() ||
+				$card.filter('a[href*="/watch/"]').first();
+
+			const href = ($link.attr('href') || $card.attr('href') || '').trim();
+			if (!href || /episode-/i.test(href)) continue;
+
+			const id = this.cleanId(href);
+			if (!id.startsWith('/watch/') || seen.has(id)) continue;
+			seen.add(id);
+
+			const title =
+				$link.attr('title') ||
+				$link.find('h2, h3, .title, .name').first().text().replace(/\s+/g, ' ').trim() ||
+				$card.find('h2, h3, .title, .name, .c-title').first().text().replace(/\s+/g, ' ').trim() ||
+				$link.text().replace(/\s+/g, ' ').trim() ||
+				id.split('/').pop() ||
+				'';
+
+			if (!title || title.length < 2) continue;
+
+			const cover = this.extractCover($, $card);
+			const epBadge =
+				$card.find('.episode, .ep, .badge, .c-episode, .latest-episode, .ep-num').first().text().trim() ||
+				$card.find('[class*="episode"], [class*="ep-"]').first().text().trim();
+
+			const latestEpisode = this.parseEpisodeNumber(epBadge) || undefined;
+
+			out.push({
+				id,
+				title,
+				cover,
+				sourceId: this.id,
+				type: 'Hentai',
+				latestEpisode
+			});
+
+			if (out.length >= PER_PAGE_TARGET) break;
+		}
+
+		return out;
+	}
+
+	// ── Latest ──────────────────────────────────────────────────────────────
+	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
+		const p = Math.max(1, Number(page) || 1);
+
+		const paths =
+			p === 1
+				? ['/', '/watch/?sort=latest', '/watch/?sort=latest&page=1']
+				: [`/watch/?sort=latest&page=${p}`, `/watch/page/${p}/?sort=latest`, `/page/${p}/`];
+
+		for (const path of paths) {
+			try {
+				const html = await this.fetchHtml(path);
+				if (/just a moment|cf-browser-verification|challenge-platform|attention required/i.test(html.slice(0, 1500))) {
+					console.warn('[hentaihaven] CF challenge on', path);
+					continue;
+				}
+				const $ = cheerio.load(html);
+				const list = this.parseListCards($);
+				if (list.length) return list.slice(0, PER_PAGE_TARGET);
+			} catch (e) {
+				console.warn('[hentaihaven] latest failed on', path, e);
+			}
+		}
+
+		return [];
+	}
+
+	// ── Search ──────────────────────────────────────────────────────────────
+	async searchAnime(
+		query: string,
+		opts?: { page?: number; type?: string }
+	): Promise<Anime[]> {
+		const q = String(query || '').trim();
+		if (!q) return [];
+
+		const p = Math.max(1, Number(opts?.page) || 1);
+		const encoded = encodeURIComponent(q);
+
+		const paths = [
+			`/?s=${encoded}`,
+			`/watch/?s=${encoded}`,
+			`/search/?q=${encoded}`,
+			p > 1 ? `/?s=${encoded}&page=${p}` : null,
+			p > 1 ? `/page/${p}/?s=${encoded}` : null
+		].filter(Boolean) as string[];
+
+		for (const path of paths) {
+			try {
+				const html = await this.fetchHtml(path);
+				if (/just a moment|cf-browser-verification|challenge-platform/i.test(html.slice(0, 1500))) {
+					continue;
+				}
+				const $ = cheerio.load(html);
+				const list = this.parseListCards($);
+				if (list.length) return list.slice(0, PER_PAGE_TARGET);
+			} catch (e) {
+				console.warn('[hentaihaven] search failed on', path, e);
+			}
+		}
+
+		return [];
+	}
+
+	async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
+		const slug = this.slugFromAnimeId(animeId);
+		if (!slug) throw new Error('Invalid HentaiHaven id');
+
+		const path = `/watch/${slug}/`;
+		const html = await this.fetchHtml(path);
+		if (/just a moment|cf-browser-verification|challenge-platform/i.test(html.slice(0, 1500))) {
+			throw new Error('HentaiHaven CF blocked on detail page. Need stronger fetchWithCf.');
+		}
+
+		const $ = cheerio.load(html);
+
+		const title =
+			$('h1').first().text().replace(/\s+/g, ' ').trim() ||
+			$('meta[property="og:title"]').attr('content')?.replace(/\s*[-|].*$/, '').trim() ||
+			slug.replace(/-/g, ' ');
+
+		const cover =
+			this.extractCover($) ||
+			$('meta[property="og:image"]').attr('content') ||
+			$('meta[name="twitter:image"]').attr('content') ||
+			'';
+
+		const description =
+			$('.description, .synopsis, .summary, .entry-content p, [itemprop="description"], .c-content')
+				.first()
+				.text()
+				.replace(/\s+/g, ' ')
+				.trim() ||
+			$('meta[property="og:description"]').attr('content') ||
+			$('meta[name="description"]').attr('content') ||
+			'';
+
+		const genres: string[] = [];
+		const genreSeen = new Set<string>();
+		$(
+			'.genres a, .genre a, a[href*="/series/"], a[href*="/genre/"], .tags a, .c-genres a'
+		).each((_, el) => {
+			const t = $(el).text().replace(/\s+/g, ' ').trim();
+			if (t && t.length < 40 && !genreSeen.has(t.toLowerCase())) {
+				genreSeen.add(t.toLowerCase());
+				genres.push(t);
+			}
+		});
+
+		const meta: Record<string, string> = {};
+		const setMeta = (k: string, v: string) => {
+			const key = k.toLowerCase().replace(/\s+/g, ' ').trim();
+			if (key && v) meta[key] = v.trim();
+		};
+
+		$('.info, .details, .meta, .c-info, .series-info, .post-meta, .entry-meta')
+			.find('li, div, span, p')
+			.each((_, el) => {
+				const $el = $(el);
+				const $b = $el.find('b, strong, .label').first();
+				if ($b.length) {
+					const label = $b.text().replace(/:/g, '').trim();
+					const value = $el
+						.clone()
+						.children('b, strong, .label')
+						.remove()
+						.end()
+						.text()
+						.replace(/^[:\s]+/, '')
+						.trim();
+					if (label && value) setMeta(label, value);
+					return;
+				}
+				const t = $el.text().replace(/\s+/g, ' ').trim();
+				const colon = t.match(/^([A-Za-z][A-Za-z\s]{1,25}?)\s*:\s*(.+)$/);
+				if (colon) setMeta(colon[1], colon[2]);
+			});
+
+		let year: number | undefined;
+		const yearMatch =
+			meta['released']?.match(/(20\d{2}|19\d{2})/) ||
+			$('a[href*="/release/"]').first().text().match(/(20\d{2}|19\d{2})/) ||
+			description.match(/(20\d{2}|19\d{2})/);
+		if (yearMatch) year = parseInt(yearMatch[1], 10);
+
+		const released =
+			meta['released'] ||
+			meta['release'] ||
+			meta['aired'] ||
+			$('a[href*="/release/"]').first().text().trim() ||
+			undefined;
+
+		const studios = this.splitList(meta['studio'] || meta['studios'] || meta['animation studio']);
+		const producers = this.splitList(meta['producer'] || meta['producers'] || meta['production']);
+		const status = meta['status'] || 'Completed';
+		const score = meta['score'] || meta['rating'] || $('.rating, .score, [itemprop="ratingValue"]').first().text().replace(/[^\d.]/g, '').trim() || undefined;
+		const duration = meta['duration'] || meta['runtime'] || undefined;
+		const japaneseTitle = meta['japanese'] || meta['japanese title'] || meta['native'] || undefined;
+		const englishTitle = meta['english'] || meta['english title'] || undefined;
+		const synonyms = this.splitList(meta['synonyms'] || meta['alternative'] || meta['aka'] || meta['other names']);
+
+		const episodes: AnimeEpisode[] = [];
+		const epSeen = new Set<string>();
+
+		const epSelectors = [
+			'.episodes a',
+			'.episode-list a',
+			'.c-episodes a',
+			'.ep-list a',
+			'a[href*="/episode-"]',
+			'.list-episode a',
+			'.episode-item a'
+		];
+
+		for (const sel of epSelectors) {
+			$(sel).each((_, el) => {
+				const $a = $(el);
+				const href = ($a.attr('href') || '').trim();
+				if (!href || !/episode-/i.test(href)) return;
+
+				const id = this.cleanId(href);
+				if (epSeen.has(id)) return;
+				epSeen.add(id);
+
+				const epTitle =
+					$a.find('.title, .name, .ep-title').text().replace(/\s+/g, ' ').trim() ||
+					$a.attr('title') ||
+					$a.text().replace(/\s+/g, ' ').trim() ||
+					`Episode ${this.episodeNumberFromPath(id)}`;
+
+				const number = this.parseEpisodeNumber(epTitle, id) || episodes.length + 1;
+				const date =
+					$a.closest('li, div, .item').find('.date, time, .ep-date').first().text().replace(/\s+/g, ' ').trim() ||
+					undefined;
+
+				episodes.push({
+					id,
+					title: epTitle || `Episode ${number}`,
+					number,
+					date
+				});
+			});
+			if (episodes.length) break;
+		}
+
+		if (!episodes.length) {
+			$('body').find('*').each((_, el) => {
+				const txt = $(el).text().replace(/\s+/g, ' ').trim();
+				const m = txt.match(/^EP\s*0*(\d+)\s*(?:Episode\s*\d+)?\s*(.*)$/i);
+				if (m) {
+					const num = parseInt(m[1], 10);
+					const id = `/watch/${slug}/episode-${num}`;
+					if (epSeen.has(id)) return;
+					epSeen.add(id);
+					episodes.push({
+						id,
+						title: `Episode ${num}`,
+						number: num,
+						date: m[2]?.trim() || undefined
+					});
+				}
+			});
+		}
+
+		episodes.sort((a, b) => a.number - b.number);
+
+		const latestEpisode = episodes.length ? episodes[episodes.length - 1].number : undefined;
+		const totalEpisodes = episodes.length ? String(episodes.length) : meta['total episodes'] || meta['episodes'] || undefined;
+
+		return {
+			id: `/watch/${slug}`,
+			title,
+			cover: this.absUrl(cover),
+			sourceId: this.id,
+			type: 'Hentai',
+			status,
+			description,
+			genres,
+			studios,
+			producers,
+			japaneseTitle,
+			englishTitle,
+			synonyms,
+			duration,
+			totalEpisodes,
+			released,
+			year,
+			score,
+			episodes,
+			latestEpisode
+		};
+	}
+
+	private splitList(value?: string): string[] | undefined {
+		if (!value) return undefined;
+		const items = value
+			.split(/[,;/|]/)
+			.map((s) => s.trim())
+			.filter((s) => s && s.length < 60);
+		return items.length ? items : undefined;
+	}
+
+	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
+		const path = this.cleanId(episodeId);
+		const pagePath = path.endsWith('/') ? path : `${path}/`;
+
+		const html = await this.fetchHtml(pagePath);
+		if (/just a moment|cf-browser-verification|challenge-platform/i.test(html.slice(0, 1500))) {
+			throw new Error('HentaiHaven CF blocked on episode page. Need stronger fetchWithCf.');
+		}
+
+		const $ = cheerio.load(html);
+		const streams: AnimeStreamSource[] = [];
+		const seen = new Set<string>();
+
+		const push = (label: string, url: string, forceType?: AnimeStreamType) => {
+			const u = this.absUrl(url.trim());
+			if (!u || seen.has(u)) return;
+			if (/chatango|discord|ads|facebook|twitter|googlesyndication|doubleclick/i.test(u)) return;
+			seen.add(u);
+			streams.push({
+				label: label || 'Stream',
+				url: u,
+				type: forceType || this.detectStreamType(u),
+				headers: {
+					Referer: this.baseUrl + '/',
+					Origin: this.baseUrl
+				}
+			});
+		};
+
+		const iframeSelectors = [
+			'#player iframe',
+			'.player iframe',
+			'.video-player iframe',
+			'.embed-responsive iframe',
+			'#pembed iframe',
+			'.player-embed iframe',
+			'.c-video iframe',
+			'.watch-iframe iframe',
+			'iframe[src*="player"]',
+			'iframe[src*="embed"]',
+			'iframe[data-src]',
+			'iframe'
+		];
+
+		for (const sel of iframeSelectors) {
+			$(sel).each((i, el) => {
+				const $ifr = $(el);
+				const src = ($ifr.attr('src') || $ifr.attr('data-src') || $ifr.attr('data-lazy-src') || '').trim();
+				if (!src) return;
+				const label =
+					$ifr.attr('title') ||
+					$ifr.closest('.tab, .server, .mirror, li, .nav-item').find('a, span, button').first().text().replace(/\s+/g, ' ').trim() ||
+					`Server ${i + 1}`;
+				push(label || `Server ${i + 1}`, src);
+			});
+			if (streams.length) break;
+		}
+
+		$('[data-src], [data-url], [data-embed], [data-player]').each((_, el) => {
+			const $el = $(el);
+			const src =
+				$el.attr('data-src') ||
+				$el.attr('data-url') ||
+				$el.attr('data-embed') ||
+				$el.attr('data-player') ||
+				'';
+			if (src && /^https?:\/\//i.test(src) && !seen.has(src)) {
+				push($el.attr('title') || 'Player', src);
+			}
+		});
+
+		$('video source, video[src], source[src]').each((_, el) => {
+			const src = ($(el).attr('src') || '').trim();
+			if (src) push('Direct', src);
+		});
+
+		const downloadSelectors = [
+			'.download',
+			'.dl-box',
+			'.list-download',
+			'.download-eps',
+			'.mirror',
+			'#download',
+			'.download-link',
+			'.box-download',
+			'.entry-content'
+		].join(', ');
+
+		$(downloadSelectors)
+			.find('a[href]')
+			.each((_, el) => {
+				const $a = $(el);
+				const href = ($a.attr('href') || '').trim();
+				if (!href || href === '#' || /^javascript:/i.test(href)) return;
+
+				const isDirect = /\.(mp4|mkv|webm)(\?|$)/i.test(href);
+				const isHls = /\.m3u8(\?|$)/i.test(href);
+				const isHoster =
+					/gofile|mediafire|pixeldrain|mega\.nz|krakenfiles|racaty|hxfile|upstream|solidfiles|dbree|anonfiles|zippyshare/i.test(
+						href
+					);
+
+				if (isDirect || isHls) {
+					const label = $a.text().replace(/\s+/g, ' ').trim() || 'Direct Download';
+					push(label, href, isDirect ? 'mp4' : 'hls');
+				} else if (isHoster) {
+					const label = $a.text().replace(/\s+/g, ' ').trim() || 'Download';
+					push(label, href, 'download');
+				}
+			});
+
+		streams.sort((a, b) => {
+			const order = (t: AnimeStreamType) =>
+				t === 'hls' ? 0 : t === 'mp4' ? 1 : t === 'embed' ? 2 : 3;
+			return order(a.type) - order(b.type);
+		});
+
+		if (!streams.length) {
+			throw new Error(
+				`No streams found for ${path} (CF blocked, empty player, or page structure changed)`
+			);
+		}
+
+		return streams;
+	}
+}
+
+export default HentaiHavenSource;

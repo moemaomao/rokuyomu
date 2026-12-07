@@ -18,7 +18,7 @@
 		isLibraryReady,
 		type LibraryChapterRef
 	} from '$lib/stores/download.svelte';
-	import { Bell, BellOff, Bookmark, Check, Share2 } from 'lucide-svelte';
+	import { Bell, BellOff, Bookmark, Check, Share2, WifiOff } from 'lucide-svelte';
 	import { chapterHref, isNovelSource } from '$lib/utils/novelSources';
 	import coverNotFound from '$lib/assets/cover not found.jpg';
 
@@ -1578,9 +1578,8 @@
 					<div class="flex items-center gap-2">
 						<button
 							type="button"
-							class="flex h-[38px] w-[38px] items-center justify-center rounded-[10px] border {sortNewest
-								? 'border-fuchsia-400 bg-fuchsia-500 text-white'
-								: 'border-amber-500 bg-amber-500 text-white'}"
+							class="detail-view-btn flex h-[38px] w-[38px] items-center justify-center rounded-[10px] border"
+							class:detail-view-active={sortNewest}
 							onclick={toggleSort}
 							title={sortNewest ? 'Urutkan dari terlama' : 'Urutkan dari terbaru'}
 						>
@@ -1598,56 +1597,75 @@
 							</svg>
 						</button>
 						<button
-	type="button"
-	class="detail-view-btn flex h-[38px] w-[38px] items-center justify-center rounded-[10px] border {viewMode === 'grid-text'
-		? 'border-blue-500 bg-blue-500 text-white'
-		: ''}"
-	onclick={() => setViewMode('grid-text')}
-	title="Tampilan grid teks"
-	aria-label="Tampilan grid teks"
->
-	<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-		<rect x="3" y="4" width="18" height="4" rx="1" />
-		<rect x="3" y="10" width="18" height="4" rx="1" />
-		<rect x="3" y="16" width="18" height="4" rx="1" />
-	</svg>
-</button>
+							type="button"
+							class="detail-view-btn flex h-[38px] w-[38px] items-center justify-center rounded-[10px] border"
+							class:detail-view-active={viewMode === 'grid-text'}
+							onclick={() => setViewMode('grid-text')}
+							title="Tampilan grid teks"
+							aria-label="Tampilan grid teks"
+						>
+							<svg
+								xmlns="http://www.w3.org/2000/svg"
+								width="15"
+								height="15"
+								viewBox="0 0 24 24"
+								fill="currentColor"
+							>
+								<rect x="3" y="4" width="18" height="4" rx="1" />
+								<rect x="3" y="10" width="18" height="4" rx="1" />
+								<rect x="3" y="16" width="18" height="4" rx="1" />
+							</svg>
+						</button>
 
-<button
-	type="button"
-	class="detail-view-btn flex h-[38px] w-[38px] items-center justify-center rounded-[10px] border {viewMode === 'grid-thumb'
-		? 'border-red-500 bg-red-500 text-white'
-		: ''}"
-	onclick={() => setViewMode('grid-thumb')}
-	title="Tampilan grid thumbnail"
-	aria-label="Tampilan grid thumbnail"
->
-	<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-		<rect width="7" height="7" x="3" y="3" rx="1" />
-		<rect width="7" height="7" x="14" y="3" rx="1" />
-		<rect width="7" height="7" x="14" y="14" rx="1" />
-		<rect width="7" height="7" x="3" y="14" rx="1" />
-	</svg>
-</button>
+						<button
+							type="button"
+							class="detail-view-btn flex h-[38px] w-[38px] items-center justify-center rounded-[10px] border"
+							class:detail-view-active={viewMode === 'grid-thumb'}
+							onclick={() => setViewMode('grid-thumb')}
+							title="Tampilan grid thumbnail"
+							aria-label="Tampilan grid thumbnail"
+						>
+							<svg
+								xmlns="http://www.w3.org/2000/svg"
+								width="15"
+								height="15"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+							>
+								<rect width="7" height="7" x="3" y="3" rx="1" />
+								<rect width="7" height="7" x="14" y="3" rx="1" />
+								<rect width="7" height="7" x="14" y="14" rx="1" />
+								<rect width="7" height="7" x="3" y="14" rx="1" />
+							</svg>
+						</button>
 
-<button
-	type="button"
-	class="detail-view-btn flex h-[38px] w-[38px] items-center justify-center rounded-[10px] border {viewMode === 'list-thumb'
-		? 'border-green-500 bg-green-500 text-white'
-		: ''}"
-	onclick={() => setViewMode('list-thumb')}
-	title="Tampilan list thumbnail"
-	aria-label="Tampilan list thumbnail"
->
-	<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-		<line x1="8" x2="21" y1="6" y2="6" />
-		<line x1="8" x2="21" y1="12" y2="12" />
-		<line x1="8" x2="21" y1="18" y2="18" />
-		<line x1="3" x2="3.01" y1="6" y2="6" />
-		<line x1="3" x2="3.01" y1="12" y2="12" />
-		<line x1="3" x2="3.01" y1="18" y2="18" />
-	</svg>
-</button>
+						<button
+							type="button"
+							class="detail-view-btn flex h-[38px] w-[38px] items-center justify-center rounded-[10px] border"
+							class:detail-view-active={viewMode === 'list-thumb'}
+							onclick={() => setViewMode('list-thumb')}
+							title="Tampilan list thumbnail"
+							aria-label="Tampilan list thumbnail"
+						>
+							<svg
+								xmlns="http://www.w3.org/2000/svg"
+								width="15"
+								height="15"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+							>
+								<line x1="8" x2="21" y1="6" y2="6" />
+								<line x1="8" x2="21" y1="12" y2="12" />
+								<line x1="8" x2="21" y1="18" y2="18" />
+								<line x1="3" x2="3.01" y1="6" y2="6" />
+								<line x1="3" x2="3.01" y1="12" y2="12" />
+								<line x1="3" x2="3.01" y1="18" y2="18" />
+							</svg>
+						</button>
 					</div>
 				</div>
 
@@ -1704,9 +1722,7 @@
 											<path d="M21 12a9 9 0 1 1-6.219-8.56" />
 										</svg>
 									{:else if isOffline(chapter.id)}
-										<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-											<path d="M20 6 9 17l-5-5" />
-										</svg>
+										<WifiOff class="h-3 w-3" />
 									{:else}
 										<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round">
 											<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -1741,7 +1757,7 @@
 							{/each}
 						</div>
 					{:else if viewMode === 'grid-text'}
-						<div class="grid grid-cols-2 gap-2.5 pb-8 sm:grid-cols-3 md:grid-cols-5">
+						<div class="grid grid-cols-2 gap-2.5 pb-8 md:grid-cols-3 lg:grid-cols-5">
 							{#each chaptersForView as chapter}
 								<div class="relative overflow-hidden rounded-[10px]">
 									{#if isDownloading(chapter.id)}
@@ -1754,7 +1770,7 @@
 									{/if}
 									<a
 										href={chapterHref(source, chapter.id)}
-										class="detail-chapter-text flex min-h-[60px] flex-col justify-center rounded-[10px] border px-3 py-3 pr-9 hover:border-blue-500/40 {chapter.isLocked ? 'opacity-70' : ''} {isChapterRead(chapter) ? 'chapter-read' : ''}"
+										class="detail-chapter-text chapter-episode-card flex min-h-[60px] w-full min-w-0 flex-col justify-center rounded-[10px] border px-3 py-3 pr-10 text-left hover:border-blue-500/40 {chapter.isLocked ? 'opacity-70' : ''} {isChapterRead(chapter) ? 'chapter-read' : ''}"
 									>
 										<p class="detail-title flex items-center gap-1.5 text-[12px] leading-tight font-bold">
 											{#if chapter.isLocked}
@@ -1768,8 +1784,8 @@
 													class="fi fi-{chapterFlag(chapter.lang)} shrink-0 rounded-[2px] text-[14px]"
 												></span>
 											{/if}
-											<span class="min-w-0 md:hidden">{displayChapterTitle(chapter)}</span>
-											<span class="min-w-0 hidden md:inline">{chapter.title}</span>
+											<span class="min-w-0 truncate md:hidden">{displayChapterTitle(chapter)}</span>
+											<span class="min-w-0 truncate hidden md:inline">{chapter.title}</span>
 										</p>
 										{#if chapter.date}
 											<p class="detail-muted mt-1 text-[10px] opacity-70">
@@ -1779,9 +1795,8 @@
 									</a>
 									<button
 										type="button"
-										class="absolute top-1.5 right-1.5 z-10 flex h-7 w-7 items-center justify-center rounded-md border transition disabled:opacity-50 {isOffline(chapter.id)
-											? 'border-emerald-400/70 bg-emerald-600/35 text-emerald-100 shadow-[0_0_8px_rgba(16,185,129,0.4)]'
-											: 'border-blue-400/55 bg-blue-500/20 text-blue-300 hover:bg-blue-500/40 hover:text-blue-100'}"
+										class="chapter-download-button absolute top-1/2 right-1 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md transition disabled:opacity-70"
+										class:chapter-download-offline={isOffline(chapter.id)}
 										title={!offlineReady ? "Checking offline…" : isOffline(chapter.id) ? "Read offline" : "Download chapter"}
 										aria-label={isOffline(chapter.id) ? `Read offline ${chapter.title}` : `Download ${chapter.title}`}
 										disabled={isDownloading(chapter.id) || !offlineReady}
@@ -1794,9 +1809,7 @@
 											<path d="M21 12a9 9 0 1 1-6.219-8.56" />
 										</svg>
 									{:else if isOffline(chapter.id)}
-										<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-											<path d="M20 6 9 17l-5-5" />
-										</svg>
+										<WifiOff class="h-3.5 w-3.5" />
 									{:else}
 										<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round">
 											<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -1872,9 +1885,7 @@
 											<path d="M21 12a9 9 0 1 1-6.219-8.56" />
 										</svg>
 									{:else if isOffline(chapter.id)}
-										<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-											<path d="M20 6 9 17l-5-5" />
-										</svg>
+										<WifiOff class="h-4 w-4" />
 									{:else}
 										<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round">
 											<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -2319,14 +2330,34 @@
 		border-color: rgba(255, 255, 255, 0.204);
 		backdrop-filter: none;
 	}
+	.chapter-episode-card {
+		background: rgba(255, 255, 255, 0.06);
+		border-color: rgba(255, 255, 255, 0.16);
+		color: #f4f4f5;
+	}
+	.chapter-download-button {
+		color: #a1a1aa;
+	}
+	.chapter-download-button.chapter-download-offline {
+		color: #10b981;
+	}
+	.chapter-download-button:hover:not(:disabled) {
+		background: rgba(255, 255, 255, 0.08);
+		color: #fff;
+	}
 	.detail-chapter-list {
 		background: rgba(0, 0, 0, 0.2);
 		border-color: rgba(255, 255, 255, 0.1);
 	}
-	.detail-view-btn:not(.border-blue-500):not(.border-red-500):not(.border-green-500) {
+	.detail-view-btn:not(.detail-view-active) {
 		border-color: rgba(255, 255, 255, 0.15);
 		background: rgba(255, 255, 255, 0.05);
 		color: #d4d4d8;
+	}
+	.detail-view-active {
+		border-color: #3b82f6;
+		background: #3b82f6;
+		color: #fff;
 	}
 	.chapter-language-trigger {
 		border-color: color-mix(in srgb, var(--accent) 55%, transparent);
@@ -2464,10 +2495,21 @@
 		background: rgba(0, 0, 0, 0.04);
 		border-color: rgba(0, 0, 0, 0.1);
 	}
-	:global(html.light) .detail-view-btn:not(.border-blue-500):not(.border-red-500):not(.border-green-500) {
+	:global(html.light) .detail-view-btn:not(.detail-view-active) {
 		border-color: rgba(0, 0, 0, 0.12);
 		background: rgba(0, 0, 0, 0.04);
 		color: #3f3f46;
+	}
+	:global(html.light) .chapter-episode-card {
+		background: rgba(0, 0, 0, 0.1);
+		border-color: rgba(0, 0, 0, 0.14);
+		color: #18181b;
+	}
+	:global(html.light) .chapter-download-button.chapter-download-offline {
+		color: #059669;
+	}
+	:global(html.light) .chapter-download-button {
+		color: #71717a;
 	}
 	:global(html.light) .chapter-language-trigger {
 		border-color: color-mix(in srgb, var(--accent) 48%, rgba(0, 0, 0, 0.18));
