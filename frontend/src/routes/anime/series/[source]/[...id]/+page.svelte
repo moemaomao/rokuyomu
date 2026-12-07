@@ -27,6 +27,8 @@
 		Share2,
 		Star,
 		Download,
+		FolderOpen,
+		HardDrive,
 		Trash2,
 		X,
 		WifiOff
@@ -44,7 +46,9 @@
 	} from '$lib/utils/readChapters';
 	import {
 		getLibraryDir,
+		getLibraryFolderStatus,
 		getLibraryRoot,
+		pickLibraryRoot,
 		requestStoredLibraryRoot,
 		sanitizePathSegment,
 		saveAnimeMetaToDisk,
@@ -97,6 +101,10 @@
 	let downloadingEpisodes = $state<Set<string>>(new Set());
 	let downloadProgress = new SvelteMap<string, number>();
 	let episodeDownloadError = $state('');
+	let permissionPromptEpisode = $state<AnimeEpisode | null>(null);
+	let permissionPromptStatus = $state<'unlinked' | 'permission-needed'>('unlinked');
+	let permissionPromptBusy = $state(false);
+	let permissionPromptMessage = $state('');
 	let offlineObjectUrl = '';
 	let scrollBeforePlayer: number | null = null;
 
@@ -236,14 +244,63 @@
 		if (downloadingEpisodes.has(episode.id) || episodeIsOffline(episode)) return;
 
 		episodeDownloadError = '';
-		markEpisodeDownloading(episode.id, true);
+		try {
+			const rootHandle = await getLibraryRoot();
+			if (!rootHandle) {
+				const folderStatus = await getLibraryFolderStatus();
+				if (folderStatus === 'unsupported') {
+					throw new Error('This browser does not support saving videos to a folder.');
+				}
+				permissionPromptStatus =
+					folderStatus === 'permission-needed' ? 'permission-needed' : 'unlinked';
+				permissionPromptMessage = '';
+				permissionPromptEpisode = episode;
+				return;
+			}
+			await saveEpisodeToDisk(episode, rootHandle);
+		} catch (error) {
+			console.error('[download anime episode]', data.source, episode.id, error);
+			episodeDownloadError =
+				error instanceof Error
+					? error.message
+					: 'Unable to save this episode offline. The stream may block downloads.';
+		}
+	}
+
+	async function grantVideoDownloadFolder() {
+		if (permissionPromptBusy) return;
+		permissionPromptBusy = true;
+		permissionPromptMessage = '';
 		try {
 			const rootHandle =
-				(await getLibraryRoot()) ?? (await requestStoredLibraryRoot());
+				permissionPromptStatus === 'permission-needed'
+					? await requestStoredLibraryRoot()
+					: await pickLibraryRoot();
 			if (!rootHandle) {
-				throw new Error('Connect your library folder before downloading episodes.');
+				permissionPromptMessage =
+					permissionPromptStatus === 'permission-needed'
+						? 'Permission was not granted. Tap Grant access to try again.'
+						: 'Folder not selected. Choose a folder to continue.';
+				return;
 			}
 
+			const episode = permissionPromptEpisode;
+			permissionPromptEpisode = null;
+			if (episode) await saveEpisodeToDisk(episode, rootHandle);
+		} catch (error) {
+			console.error('[anime download folder permission]', error);
+			permissionPromptMessage = 'Could not open folder permission. Try again.';
+		} finally {
+			permissionPromptBusy = false;
+		}
+	}
+
+	async function saveEpisodeToDisk(
+		episode: AnimeEpisode,
+		rootHandle: FileSystemDirectoryHandle
+	) {
+		markEpisodeDownloading(episode.id, true);
+		try {
 			const params = new URLSearchParams({ source: data.source, id: episode.id });
 			const streamResponse = await fetch(`/api/anime/episode-streams?${params}`);
 			const streamResult = (await streamResponse.json()) as {
@@ -1321,6 +1378,86 @@
 		</div>
 	</div>
 </div>
+
+{#if permissionPromptEpisode}
+	<div
+		class="fixed inset-0 z-[900] flex items-end justify-center bg-black/55 p-4 sm:items-center"
+		role="dialog"
+		aria-modal="true"
+		aria-labelledby="video-folder-permission-title"
+	>
+		<button
+			type="button"
+			class="absolute inset-0 cursor-default"
+			aria-label="Dismiss"
+			onclick={() => (permissionPromptEpisode = null)}
+			disabled={permissionPromptBusy}
+		></button>
+
+		<div
+			class="relative z-10 w-full max-w-md rounded-2xl border border-violet-300/50 bg-white p-5 shadow-2xl dark:border-violet-700/50 dark:bg-zinc-900"
+		>
+			<button
+				type="button"
+				class="absolute right-3 top-3 rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+				aria-label="Close"
+				onclick={() => (permissionPromptEpisode = null)}
+				disabled={permissionPromptBusy}
+			>
+				<X class="h-4 w-4" />
+			</button>
+
+			<div class="flex items-start gap-3 pr-6">
+				<div
+					class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300"
+				>
+					<HardDrive class="h-5 w-5" />
+				</div>
+				<div class="min-w-0 flex-1">
+					<h2
+						id="video-folder-permission-title"
+						class="text-base font-semibold text-zinc-900 dark:text-zinc-50"
+					>
+						Save this video offline?
+					</h2>
+					<p class="mt-1.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
+						Grant access to your download folder to save this episode for offline viewing.
+					</p>
+				</div>
+			</div>
+
+			{#if permissionPromptMessage}
+				<p class="mt-3 text-xs text-amber-700 dark:text-amber-300" role="status">
+					{permissionPromptMessage}
+				</p>
+			{/if}
+
+			<div class="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
+				<button
+					type="button"
+					onclick={() => (permissionPromptEpisode = null)}
+					disabled={permissionPromptBusy}
+					class="order-2 rounded-xl border border-zinc-200 px-4 py-2.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 sm:order-1"
+				>
+					Not now
+				</button>
+				<button
+					type="button"
+					onclick={grantVideoDownloadFolder}
+					disabled={permissionPromptBusy}
+					class="order-1 inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50 sm:order-2"
+				>
+					<FolderOpen class="h-4 w-4" />
+					{permissionPromptBusy
+						? 'Allow in browser…'
+						: permissionPromptStatus === 'permission-needed'
+							? 'Grant access'
+							: 'Choose folder'}
+				</button>
+			</div>
+		</div>
+	</div>
+{/if}
 
 <style>
 	.anime-hero-grid {
