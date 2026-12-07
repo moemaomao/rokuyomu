@@ -81,6 +81,71 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		return 'embed';
 	}
 
+	private isPublicMediaUrl(url: URL): boolean {
+		const host = url.hostname.toLowerCase().replace(/\.$/, '');
+		return (
+			(url.protocol === 'http:' || url.protocol === 'https:') &&
+			!url.username &&
+			!url.password &&
+			host !== 'localhost' &&
+			!host.endsWith('.localhost') &&
+			!host.endsWith('.local') &&
+			!host.endsWith('.internal') &&
+			!host.includes(':') &&
+			!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)
+		);
+	}
+
+	private extractDirectMediaUrls(markup: string, baseUrl: string): string[] {
+		const normalized = markup
+			.replace(/\\u0026/gi, '&')
+			.replace(/\\x26/gi, '&')
+			.replace(/\\\//g, '/')
+			.replace(/&amp;/gi, '&');
+		const found = new Set<string>();
+		const add = (raw: string) => {
+			try {
+				const url = new URL(raw.trim().replace(/[),;]+$/, ''), baseUrl);
+				if (!this.isPublicMediaUrl(url) || this.detectStreamType(url.href) === 'embed') return;
+				found.add(url.href);
+			} catch {
+				/* ignore malformed media URLs */
+			}
+		};
+
+		const $ = cheerio.load(normalized);
+		$('video, source, [data-file], [data-src], [data-url]').each((_, el) => {
+			const $el = $(el);
+			for (const attr of ['src', 'data-src', 'data-file', 'data-url', 'file']) {
+				const value = $el.attr(attr);
+				if (value) add(value);
+			}
+		});
+
+		const patterns = [
+			/(?:file|src|source|url)\s*[:=]\s*["']([^"']+)["']/gi,
+			/https?:\/\/[^"'`\s<>]+/gi
+		];
+		for (const pattern of patterns) {
+			const matcher = new RegExp(pattern.source, pattern.flags);
+			let match: RegExpExecArray | null;
+			while ((match = matcher.exec(normalized)) !== null) {
+				add(match[1] || match[0]);
+			}
+		}
+
+		return Array.from(found).slice(0, 8);
+	}
+
+	private async resolveEmbedMedia(embedUrl: string): Promise<string[]> {
+		const url = new URL(embedUrl);
+		if (!this.isPublicMediaUrl(url)) return [];
+		if (this.detectStreamType(url.href) !== 'embed') return [url.href];
+
+		const markup = await this.fetchHtml(url.href);
+		return this.extractDirectMediaUrls(markup, url.href);
+	}
+
 	private extractPlayerUrl(raw: string): string | null {
 		const candidates = [raw.trim()];
 		const seen = new Set<string>();
@@ -620,7 +685,10 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		};
 	}
 
-	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
+	async getEpisodeStreams(
+		episodeId: string,
+		streamOptions?: { resolveEmbeds?: boolean }
+	): Promise<AnimeStreamSource[]> {
 		const path = this.cleanId(episodeId);
 		const pagePath = path.endsWith('/') ? path : `${path}/`;
 		const html = await this.fetchHtml(pagePath);
@@ -628,18 +696,22 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		const streams: AnimeStreamSource[] = [];
 		const seen = new Set<string>();
 
-		const pushStream = (label: string, url: string, forceMp4 = false) => {
+		const pushStream = (
+			label: string,
+			url: string,
+			opts: { forceMp4?: boolean; referer?: string } = {}
+		) => {
 			const abs = this.absUrl(url);
 			if (!abs || seen.has(abs)) return;
 			if (/chatango|discord\.com|doubleclick|googlesyndication/i.test(abs)) return;
 			seen.add(abs);
 
-			const type: AnimeStreamType = forceMp4 ? 'mp4' : this.detectStreamType(abs);
+			const type: AnimeStreamType = opts.forceMp4 ? 'mp4' : this.detectStreamType(abs);
 			streams.push({
 				label: label || 'Server',
 				url: abs,
 				type,
-				headers: { Referer: this.baseUrl + '/' }
+				headers: { Referer: opts.referer || this.baseUrl + '/' }
 			});
 		};
 
@@ -697,8 +769,45 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 				const isHls = /\.m3u8(\?|$)/i.test(href);
 				if (!isDirectVideo && !isHls) return;
 				const label = $a.text().replace(/\s+/g, ' ').trim() || 'Direct video';
-				pushStream(label, href, isDirectVideo);
+				pushStream(label, href, { forceMp4: isDirectVideo });
 			});
+
+		if (streamOptions?.resolveEmbeds) {
+			const embeds = streams.filter((stream) => stream.type === 'embed').slice(0, 12);
+			const resolutionFailures: string[] = [];
+			await Promise.all(
+				embeds.map(async (stream) => {
+					try {
+						const mediaUrls = await this.resolveEmbedMedia(stream.url);
+						for (const mediaUrl of mediaUrls) {
+							const mediaType = this.detectStreamType(mediaUrl);
+							if (mediaType === 'mp4' || mediaType === 'hls') {
+								pushStream(`${stream.label} · ${mediaType.toUpperCase()}`, mediaUrl, {
+									forceMp4: mediaType === 'mp4',
+									referer: stream.url
+								});
+							}
+						}
+					} catch (error) {
+						const host = new URL(stream.url).hostname;
+						const message = error instanceof Error ? error.message : String(error);
+						const failure = /cloudflare|challenge|just a moment|captcha/i.test(message)
+							? `${host} is protected by an anti-bot challenge.`
+							: `${host} could not be inspected.`;
+						resolutionFailures.push(failure);
+						console.warn(`[samehadaku] unable to resolve direct media from ${host}`, error);
+					}
+				})
+			);
+			if (
+				!streams.some((stream) => stream.type === 'mp4' || stream.type === 'hls') &&
+				resolutionFailures.length
+			) {
+				throw new Error(
+					`No direct video stream was found. ${resolutionFailures[0]} The embed host must allow server-side access or provide an authorized direct stream URL.`
+				);
+			}
+		}
 
 		return streams;
 	}
