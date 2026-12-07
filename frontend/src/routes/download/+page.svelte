@@ -24,6 +24,7 @@
 		Trash2,
 		HardDrive,
 		BookOpen,
+		BookMarked,
 		Download,
 		Clapperboard,
 		Play,
@@ -63,6 +64,14 @@
 	};
 
 	let items = $state<LibraryEntry[]>([]);
+	let selectedDownloadCategory = $state<'comic' | 'novel' | 'anime'>('comic');
+	let categoryItems = $derived(
+		selectedDownloadCategory === 'anime'
+			? []
+			: items.filter((item) => entryIsNovel(item) === (selectedDownloadCategory === 'novel'))
+	);
+	let comicDownloadCount = $derived(items.filter((item) => !entryIsNovel(item)).length);
+	let novelDownloadCount = $derived(items.filter((item) => entryIsNovel(item)).length);
 	let prefs = $state<AppPreferences>(getPreferences());
 	let busy = $state(false);
 	let offlineMangaCount = $state(0);
@@ -619,9 +628,19 @@
 
 	async function playOfflineAnime(episode: OfflineAnimeEpisode) {
 		try {
-			const file = episode.fileHandle
-				? await episode.fileHandle.getFile()
-				: episode.video;
+			let file = episode.video;
+			if (episode.fileHandle) {
+				const fileHandle = episode.fileHandle as FileSystemFileHandle & {
+					requestPermission?: (descriptor: { mode: 'read' }) => Promise<PermissionState>;
+				};
+				if (typeof fileHandle.requestPermission === 'function') {
+					const permission = await fileHandle.requestPermission({ mode: 'read' });
+					if (permission !== 'granted') {
+						throw new Error('Allow read access to the download folder, then try again.');
+					}
+				}
+				file = await episode.fileHandle.getFile();
+			}
 			if (!file) throw new Error('The saved video file is unavailable.');
 
 			if (activeAnimeVideoUrl) URL.revokeObjectURL(activeAnimeVideoUrl);
@@ -645,6 +664,11 @@
 		if (activeAnimeVideoUrl) URL.revokeObjectURL(activeAnimeVideoUrl);
 		activeAnimeVideoUrl = '';
 		activeAnimeEpisode = null;
+	}
+
+	function setDownloadCategory(category: 'comic' | 'novel' | 'anime') {
+		if (category !== 'anime' && activeAnimeEpisode) closeOfflineAnimePlayer();
+		selectedDownloadCategory = category;
 	}
 
 	async function handleRemoveOfflineAnimeGroup(group: OfflineAnimeGroup) {
@@ -1108,7 +1132,7 @@
 				Download
 			</h1>
 			<p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-				{items.length} title(s) · {offlineAnimeEpisodes.length} anime video(s) · files on your disk
+				Offline library · files on your disk
 			</p>
 		</div>
 		<div class="flex flex-wrap gap-2">
@@ -1215,7 +1239,7 @@
 		</p>
 	{/if}
 
-	{#if activeAnimeEpisode && activeAnimeVideoUrl}
+	{#if selectedDownloadCategory === 'anime' && activeAnimeEpisode && activeAnimeVideoUrl}
 		<section
 			bind:this={animePlayerSection}
 			class="mb-6 scroll-mt-24 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900/40"
@@ -1326,15 +1350,72 @@
 		</div>
 	</div>
 
-	{#if offlineAnimeEpisodes.length > 0}
-		<section class="mb-6">
-			<div class="mb-3 flex items-center justify-between border-b border-zinc-200 pb-2 dark:border-zinc-800">
-				<h2 class="flex items-center gap-2 text-base font-semibold text-zinc-900 dark:text-zinc-100">
-					<Clapperboard class="h-5 w-5 text-emerald-500" />
-					Offline anime videos
-				</h2>
-				<span class="text-xs text-zinc-500 dark:text-zinc-400">{offlineAnimeEpisodes.length} episode(s)</span>
-			</div>
+	<div
+		class="mb-5 flex w-full max-w-md overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-zinc-700 dark:bg-zinc-900"
+		role="group"
+		aria-label="Filter downloads by category"
+	>
+		<button
+			type="button"
+			onclick={() => setDownloadCategory('comic')}
+			aria-pressed={selectedDownloadCategory === 'comic'}
+			class="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition {selectedDownloadCategory ===
+			'comic'
+				? 'bg-violet-600 text-white shadow'
+				: 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}"
+		>
+			<BookMarked class="h-4 w-4" />
+			Comic
+			<span
+				class="rounded-full px-1.5 py-0.5 text-[10px] leading-none {selectedDownloadCategory ===
+				'comic'
+					? 'bg-white/20 text-white'
+					: 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}"
+				>{comicDownloadCount}</span
+			>
+		</button>
+		<button
+			type="button"
+			onclick={() => setDownloadCategory('novel')}
+			aria-pressed={selectedDownloadCategory === 'novel'}
+			class="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition {selectedDownloadCategory ===
+			'novel'
+				? 'bg-amber-600 text-white shadow'
+				: 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}"
+		>
+			<BookOpen class="h-4 w-4" />
+			Novel
+			<span
+				class="rounded-full px-1.5 py-0.5 text-[10px] leading-none {selectedDownloadCategory ===
+				'novel'
+					? 'bg-white/20 text-white'
+					: 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}"
+				>{novelDownloadCount}</span
+			>
+		</button>
+		<button
+			type="button"
+			onclick={() => setDownloadCategory('anime')}
+			aria-pressed={selectedDownloadCategory === 'anime'}
+			class="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition {selectedDownloadCategory ===
+			'anime'
+				? 'bg-sky-600 text-white shadow'
+				: 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}"
+		>
+			<Clapperboard class="h-4 w-4" />
+			Anime
+			<span
+				class="rounded-full px-1.5 py-0.5 text-[10px] leading-none {selectedDownloadCategory ===
+				'anime'
+					? 'bg-white/20 text-white'
+					: 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}"
+				>{offlineAnimeEpisodes.length}</span
+			>
+		</button>
+	</div>
+
+	{#if selectedDownloadCategory === 'anime' && offlineAnimeEpisodes.length > 0}
+		<div class="mb-6">
 			<div class="grid grid-cols-3 gap-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
 				{#each offlineAnimeGroups as group (group.key)}
 					{@const episode = group.latestEpisode}
@@ -1409,7 +1490,7 @@
 								<button
 									type="button"
 									onclick={() => void playOfflineAnime(episode)}
-									class="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
+									class="flex h-8 w-8 items-center justify-center rounded-lg border-0 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
 									title="Play latest downloaded episode"
 									aria-label="Play {episode.animeTitle} episode {episode.episodeNumber}"
 								>
@@ -1418,7 +1499,7 @@
 								<button
 									type="button"
 									onclick={() => void handleRemoveOfflineAnimeGroup(group)}
-									class="flex h-8 w-8 items-center justify-center rounded-lg border border-red-400/40 bg-red-50 text-red-600 transition hover:bg-red-500 hover:text-white dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400"
+									class="flex h-8 w-8 items-center justify-center rounded-lg border-0 bg-red-50 text-red-600 transition hover:bg-red-500 hover:text-white dark:bg-red-500/10 dark:text-red-400"
 									title="Delete all offline episodes"
 									aria-label="Delete all offline {group.animeTitle} episodes"
 								>
@@ -1429,20 +1510,21 @@
 					</article>
 				{/each}
 			</div>
-		</section>
+		</div>
 	{/if}
 
-	{#if items.length === 0 && offlineMangaCount === 0 && offlineAnimeEpisodes.length === 0}
-		<div
-			class="flex flex-col items-center justify-center py-16 text-center text-zinc-500 dark:text-zinc-500"
-		>
-			<BookOpen class="mb-3 h-12 w-12 opacity-40" />
-			<p class="text-base font-medium text-zinc-700 dark:text-zinc-400">No downloads yet.</p>
-			<p class="mt-1 max-w-sm text-xs text-zinc-500 opacity-80">
-				Download an episode or chapter, or click <strong>Sync Bookmarks</strong> — saved items will show up here.
-			</p>
-		</div>
-	{:else if items.length === 0 && offlineMangaCount > 0}
+	{#if selectedDownloadCategory === 'anime'}
+		{#if offlineAnimeEpisodes.length === 0}
+			<div
+				class="flex flex-col items-center justify-center py-16 text-center text-zinc-500 dark:text-zinc-500"
+			>
+				<Clapperboard class="mb-3 h-12 w-12 opacity-40" />
+				<p class="text-base font-medium text-zinc-700 dark:text-zinc-400">
+					No offline anime videos yet.
+				</p>
+			</div>
+		{/if}
+	{:else if selectedDownloadCategory === 'comic' && categoryItems.length === 0 && offlineMangaCount > 0}
 		<div class="col-span-full rounded-xl border border-zinc-200 p-6 text-center dark:border-zinc-800">
 			<p class="text-sm font-medium text-zinc-800 dark:text-zinc-200">
 				{offlineMangaCount} offline manga chapter(s) are ready to export.
@@ -1451,9 +1533,18 @@
 				Use <strong>Export offline manga</strong> above to copy them to your computer.
 			</p>
 		</div>
-	{:else if items.length > 0}
+	{:else if categoryItems.length === 0}
+		<div
+			class="flex flex-col items-center justify-center py-16 text-center text-zinc-500 dark:text-zinc-500"
+		>
+			<BookOpen class="mb-3 h-12 w-12 opacity-40" />
+			<p class="text-base font-medium text-zinc-700 dark:text-zinc-400">
+				No offline {selectedDownloadCategory} downloads yet.
+			</p>
+		</div>
+	{:else}
 		<div class="grid grid-cols-3 gap-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-			{#each items as e (e.key)}
+			{#each categoryItems as e (e.key)}
 				<div
 					class="group relative flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm transition hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/10 dark:shadow-none dark:hover:border-zinc-700"
 				>
@@ -1528,7 +1619,7 @@
 							{#if offlineHrefs[e.key] || offlineReadHref(e)}
 								<a
 									href={offlineHrefs[e.key] || offlineReadHref(e) || '#'}
-									class="flex h-8 w-8 items-center justify-center rounded-lg border border-sky-500/40 bg-sky-500/10 text-sky-700 transition hover:bg-sky-500 hover:text-white dark:text-sky-400"
+									class="flex h-8 w-8 items-center justify-center rounded-lg border-0 bg-sky-500/10 text-sky-700 transition hover:bg-sky-500 hover:text-white dark:text-sky-400"
 									title="Read offline"
 									aria-label="Read offline"
 								>
@@ -1539,7 +1630,7 @@
 								type="button"
 								onclick={() => openBatchWarn(e)}
 								disabled={batch.active || busy}
-								class="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500 hover:text-white disabled:opacity-50 dark:text-emerald-400"
+								class="flex h-8 w-8 items-center justify-center rounded-lg border-0 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500 hover:text-white disabled:opacity-50 dark:text-emerald-400"
 								title="Download all remaining chapters"
 								aria-label="Download all"
 							>
@@ -1549,7 +1640,7 @@
 								type="button"
 								onclick={() => handleSyncOne(e)}
 								disabled={batch.active || busy}
-								class="flex h-8 w-8 items-center justify-center rounded-lg border border-sky-500/40 bg-sky-500/10 text-sky-700 transition hover:bg-sky-500 hover:text-white disabled:opacity-50 dark:text-sky-400"
+								class="flex h-8 w-8 items-center justify-center rounded-lg border-0 bg-sky-500/10 text-sky-700 transition hover:bg-sky-500 hover:text-white disabled:opacity-50 dark:text-sky-400"
 								title="Check for new chapters and rebuild metadata (this title only)"
 								aria-label="Check for new chapters and rebuild metadata"
 							>
@@ -1559,7 +1650,7 @@
 								type="button"
 								onclick={() => handleRemove(e)}
 								disabled={batch.active || busy || removingKeys.has(e.key)}
-								class="flex h-8 w-8 items-center justify-center rounded-lg border border-red-400/40 bg-red-50 text-red-600 transition hover:bg-red-500 hover:text-white disabled:opacity-50 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400"
+								class="flex h-8 w-8 items-center justify-center rounded-lg border-0 bg-red-50 text-red-600 transition hover:bg-red-500 hover:text-white disabled:opacity-50 dark:bg-red-500/10 dark:text-red-400"
 								title={
 									removingKeys.has(e.key)
 										? 'Removing offline data…'

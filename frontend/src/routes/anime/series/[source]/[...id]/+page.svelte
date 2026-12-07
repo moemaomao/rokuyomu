@@ -101,7 +101,13 @@
 	let downloadingEpisodes = $state<Set<string>>(new Set());
 	let downloadProgress = new SvelteMap<string, number>();
 	let episodeDownloadError = $state('');
+	let downloadSelectionEpisode = $state<AnimeEpisode | null>(null);
+	let downloadSelectionStreams = $state<AnimeStreamSource[]>([]);
+	let downloadSelectionLoading = $state(false);
+	let downloadSelectionError = $state('');
+	let downloadSelectionRequest = 0;
 	let permissionPromptEpisode = $state<AnimeEpisode | null>(null);
+	let permissionPromptStream = $state<AnimeStreamSource | null>(null);
 	let permissionPromptStatus = $state<'unlinked' | 'permission-needed'>('unlinked');
 	let permissionPromptBusy = $state(false);
 	let permissionPromptMessage = $state('');
@@ -202,6 +208,11 @@
 		);
 	}
 
+	function formatEpisodeDate(date: string): string {
+		const isoDate = date.match(/^\d{4}-\d{2}-\d{2}/);
+		return isoDate?.[0] ?? date;
+	}
+
 	function showAllEpisodes() {
 		visibleEpisodeCount = episodesForTab.length;
 	}
@@ -232,15 +243,79 @@
 	}
 
 	function toStreamProxy(url: string, referer?: string): string {
-		if (/^(blob:|data:)/i.test(url)) return url;
+		if (/^(blob:|data:)/i.test(url) || /^\/api\/stream-proxy(?:\?|$)/i.test(url)) return url;
 		const params = new URLSearchParams({ url });
 		if (referer) params.set('referer', referer);
 		return `/api/stream-proxy?${params.toString()}`;
 	}
 
-	async function downloadEpisode(episode: AnimeEpisode, event: MouseEvent) {
+	function closeDownloadSelection() {
+		downloadSelectionRequest++;
+		downloadSelectionEpisode = null;
+		downloadSelectionStreams = [];
+		downloadSelectionLoading = false;
+		downloadSelectionError = '';
+	}
+
+	async function openDownloadSelection(episode: AnimeEpisode, event: MouseEvent) {
 		event.preventDefault();
 		event.stopPropagation();
+		if (
+			downloadSelectionLoading ||
+			downloadingEpisodes.has(episode.id) ||
+			episodeIsOffline(episode)
+		) {
+			return;
+		}
+
+		episodeDownloadError = '';
+		downloadSelectionEpisode = episode;
+		downloadSelectionStreams = [];
+		downloadSelectionError = '';
+		downloadSelectionLoading = true;
+		const request = ++downloadSelectionRequest;
+		try {
+			const params = new URLSearchParams({ source: data.source, id: episode.id });
+			const response = await fetch(`/api/anime/episode-streams?${params}`);
+			const result = (await response.json()) as {
+				streams?: AnimeStreamSource[];
+				error?: string;
+			};
+			if (!response.ok) {
+				throw new Error(result.error || 'Could not load episode streams.');
+			}
+			const options = (result.streams || []).filter(
+				(stream) => stream.type === 'mp4' || stream.type === 'hls'
+			);
+			if (!options.length) {
+				throw new Error('This source has no downloadable MP4 or HLS streams.');
+			}
+			if (request !== downloadSelectionRequest) return;
+			downloadSelectionStreams = options;
+		} catch (error) {
+			if (request !== downloadSelectionRequest) return;
+			console.error('[anime download options]', data.source, episode.id, error);
+			downloadSelectionError =
+				error instanceof Error ? error.message : 'Unable to load video quality options.';
+		} finally {
+			if (request === downloadSelectionRequest) downloadSelectionLoading = false;
+		}
+	}
+
+	function selectDownloadStream(stream: AnimeStreamSource) {
+		const episode = downloadSelectionEpisode;
+		closeDownloadSelection();
+		if (episode) void downloadEpisode(episode, stream);
+	}
+
+	function dismissVideoFolderPermission() {
+		if (permissionPromptBusy) return;
+		permissionPromptEpisode = null;
+		permissionPromptStream = null;
+		permissionPromptMessage = '';
+	}
+
+	async function downloadEpisode(episode: AnimeEpisode, stream: AnimeStreamSource) {
 		if (downloadingEpisodes.has(episode.id) || episodeIsOffline(episode)) return;
 
 		episodeDownloadError = '';
@@ -255,9 +330,10 @@
 					folderStatus === 'permission-needed' ? 'permission-needed' : 'unlinked';
 				permissionPromptMessage = '';
 				permissionPromptEpisode = episode;
+				permissionPromptStream = stream;
 				return;
 			}
-			await saveEpisodeToDisk(episode, rootHandle);
+			await saveEpisodeToDisk(episode, rootHandle, stream);
 		} catch (error) {
 			console.error('[download anime episode]', data.source, episode.id, error);
 			episodeDownloadError =
@@ -285,8 +361,11 @@
 			}
 
 			const episode = permissionPromptEpisode;
+			const stream = permissionPromptStream;
 			permissionPromptEpisode = null;
-			if (episode) await saveEpisodeToDisk(episode, rootHandle);
+			permissionPromptStream = null;
+			if (!episode || !stream) throw new Error('Choose a video quality before downloading.');
+			await saveEpisodeToDisk(episode, rootHandle, stream);
 		} catch (error) {
 			console.error('[anime download folder permission]', error);
 			permissionPromptMessage = 'Could not open folder permission. Try again.';
@@ -297,34 +376,11 @@
 
 	async function saveEpisodeToDisk(
 		episode: AnimeEpisode,
-		rootHandle: FileSystemDirectoryHandle
+		rootHandle: FileSystemDirectoryHandle,
+		stream: AnimeStreamSource
 	) {
 		markEpisodeDownloading(episode.id, true);
 		try {
-			const params = new URLSearchParams({ source: data.source, id: episode.id });
-			const streamResponse = await fetch(`/api/anime/episode-streams?${params}`);
-			const streamResult = (await streamResponse.json()) as {
-				streams?: AnimeStreamSource[];
-				error?: string;
-			};
-			if (!streamResponse.ok) {
-				throw new Error(streamResult.error || 'Could not load episode streams.');
-			}
-			const downloadableStreams =
-				streamResult.streams?.filter((item) => item.type === 'mp4' || item.type === 'hls') || [];
-			const selectedStream =
-				selectedEpisode?.id === episode.id &&
-				(activeStream?.type === 'mp4' || activeStream?.type === 'hls')
-					? activeStream
-					: undefined;
-			const stream =
-				selectedStream ||
-				downloadableStreams.find((item) => item.type === 'mp4') ||
-				downloadableStreams.find((item) => item.type === 'hls');
-			if (!stream) {
-				throw new Error('This source has no downloadable MP4 or HLS stream.');
-			}
-
 			const sourceReferers: Record<string, string> = {
 				anisail: 'https://anisail.com/',
 				samehadaku: 'https://v2.samehadaku.how/'
@@ -1285,15 +1341,17 @@
 										<button
 											type="button"
 											onclick={() => selectEpisode(episode)}
-											class="detail-chapter-text episode-card group relative flex min-h-[60px] w-full min-w-0 flex-col justify-center rounded-[10px] border px-3 py-3 pr-24 text-left hover:border-blue-500/40"
+											class="detail-chapter-text episode-card group relative flex min-h-[60px] w-full min-w-0 flex-col justify-center rounded-[10px] border px-3 py-3 pr-12 text-left hover:border-blue-500/40"
 											class:episode-card-active={selectedEpisode?.id === episode.id}
 											class:episode-card-read={isEpisodeRead(episode)}
 										>
-											<span class="detail-title line-clamp-2 text-[12px] leading-tight font-bold">
+											<span class="detail-title whitespace-nowrap text-[12px] leading-tight font-bold">
 												Episode {episode.number}
 											</span>
 											{#if episode.date}
-												<span class="detail-muted mt-1 text-[10px]">{episode.date}</span>
+												<span class="detail-muted mt-1 whitespace-nowrap text-[10px]">
+													{formatEpisodeDate(episode.date)}
+												</span>
 											{/if}
 										</button>
 										{#if activeEpisodeTab === 'offline'}
@@ -1318,7 +1376,7 @@
 										{:else}
 											<button
 												type="button"
-												onclick={(event) => downloadEpisode(episode, event)}
+												onclick={(event) => openDownloadSelection(episode, event)}
 												disabled={downloadingEpisodes.has(episode.id)}
 												class="episode-download-button absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md disabled:opacity-70"
 												title={downloadingEpisodes.has(episode.id)
@@ -1370,7 +1428,7 @@
 					{/if}
 					{#if activeEpisodeTab === 'episodes'}
 						<p class="detail-muted mt-2 text-[11px]">
-							Choose a quality in Video server before downloading. Otherwise, the first MP4 stream (or HLS if unavailable) is used.
+							Select the download icon to choose a video quality without playing the episode.
 						</p>
 					{/if}
 				</section>
@@ -1378,6 +1436,91 @@
 		</div>
 	</div>
 </div>
+
+{#if downloadSelectionEpisode}
+	<div
+		class="fixed inset-0 z-[900] flex items-end justify-center bg-black/55 p-4 sm:items-center"
+		role="dialog"
+		aria-modal="true"
+		aria-labelledby="download-quality-title"
+	>
+		<button
+			type="button"
+			class="absolute inset-0 cursor-default"
+			aria-label="Close quality selection"
+			onclick={closeDownloadSelection}
+		></button>
+
+		<div
+			class="relative z-10 w-full max-w-md rounded-2xl border border-violet-300/50 bg-white p-5 shadow-2xl dark:border-violet-700/50 dark:bg-zinc-900"
+		>
+			<button
+				type="button"
+				class="absolute right-3 top-3 rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+				aria-label="Close quality selection"
+				onclick={closeDownloadSelection}
+			>
+				<X class="h-4 w-4" />
+			</button>
+
+			<div class="pr-6">
+				<h2
+					id="download-quality-title"
+					class="text-base font-semibold text-zinc-900 dark:text-zinc-50"
+				>
+					Choose video quality
+				</h2>
+				<p class="mt-1 text-sm text-zinc-600 dark:text-zinc-300">
+					{downloadSelectionEpisode.title || `Episode ${downloadSelectionEpisode.number}`}
+				</p>
+				<p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+					Select a resolution such as 480p or 720p. Playback is not required.
+				</p>
+			</div>
+
+			{#if downloadSelectionLoading}
+				<div class="mt-5 flex items-center justify-center gap-2 py-4 text-sm text-zinc-500">
+					<Loader2 class="h-4 w-4 animate-spin" />
+					Loading available qualities…
+				</div>
+			{:else if downloadSelectionError}
+				<p class="mt-4 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-600 dark:text-red-300" role="status">
+					{downloadSelectionError}
+				</p>
+			{:else}
+				<div class="mt-4 max-h-[50vh] space-y-2 overflow-y-auto">
+					{#each downloadSelectionStreams as stream, index (`${stream.url}-${index}`)}
+						<button
+							type="button"
+							onclick={() => selectDownloadStream(stream)}
+							class="flex w-full items-center justify-between gap-3 rounded-xl border border-zinc-200 px-4 py-3 text-left transition hover:border-violet-500/60 hover:bg-violet-50 dark:border-zinc-700 dark:hover:bg-violet-950/40"
+						>
+							<span class="min-w-0">
+								<span class="block truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+									{stream.label || `Video option ${index + 1}`}
+								</span>
+								<span class="mt-0.5 block text-xs text-zinc-500 dark:text-zinc-400">
+									{stream.type.toUpperCase()}
+								</span>
+							</span>
+							<Download class="h-4 w-4 shrink-0 text-violet-600 dark:text-violet-300" />
+						</button>
+					{/each}
+				</div>
+			{/if}
+
+			<div class="mt-4 flex justify-end">
+				<button
+					type="button"
+					onclick={closeDownloadSelection}
+					class="rounded-xl border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+				>
+					Cancel
+				</button>
+			</div>
+		</div>
+	</div>
+{/if}
 
 {#if permissionPromptEpisode}
 	<div
@@ -1390,8 +1533,7 @@
 			type="button"
 			class="absolute inset-0 cursor-default"
 			aria-label="Dismiss"
-			onclick={() => (permissionPromptEpisode = null)}
-			disabled={permissionPromptBusy}
+			onclick={dismissVideoFolderPermission}
 		></button>
 
 		<div
@@ -1401,7 +1543,7 @@
 				type="button"
 				class="absolute right-3 top-3 rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
 				aria-label="Close"
-				onclick={() => (permissionPromptEpisode = null)}
+				onclick={dismissVideoFolderPermission}
 				disabled={permissionPromptBusy}
 			>
 				<X class="h-4 w-4" />
@@ -1435,7 +1577,7 @@
 			<div class="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
 				<button
 					type="button"
-					onclick={() => (permissionPromptEpisode = null)}
+					onclick={dismissVideoFolderPermission}
 					disabled={permissionPromptBusy}
 					class="order-2 rounded-xl border border-zinc-200 px-4 py-2.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 sm:order-1"
 				>

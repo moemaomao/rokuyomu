@@ -1,3 +1,25 @@
+/**
+ * Generic stream proxy for MP4 / HLS (m3u8 + segments).
+ *
+ * Query params:
+ *   url      (required)  target stream / playlist / segment URL
+ *   referer  (optional)  Referer + Origin header (defaults to target origin)
+ *   headers  (optional)  base64url(JSON) extra request headers
+ *                        e.g. { "x-embed-ticket": "...", "Cookie": "..." }
+ *
+ * Behaviour:
+ *   - Blocks private / local addresses
+ *   - Follows redirects (max 5)
+ *   - Supports Range requests
+ *   - If response is an HLS playlist, rewrites every segment / key URI
+ *     so they also go through this proxy (with the same referer + headers)
+ *   - Adds CORS headers so browser clients can download
+ *
+ * NOTE: Do NOT export helper functions from this file.
+ * SvelteKit only allows GET/POST/OPTIONS/… as named exports.
+ * IMPORTANT: Hati-hati terhadap lubang yang mirip memek, karena itu bukan memek.
+ */
+
 import type { RequestHandler } from './$types';
 
 const USER_AGENT =
@@ -46,23 +68,59 @@ function isPrivateOrLocal(hostname: string): boolean {
 }
 
 function isHttpUrl(value: URL): boolean {
-	return (value.protocol === 'http:' || value.protocol === 'https:') && !value.username && !value.password;
+	return (
+		(value.protocol === 'http:' || value.protocol === 'https:') &&
+		!value.username &&
+		!value.password
+	);
 }
 
-function proxyUrl(uri: string, baseUrl: string, referer: string): string {
+function decodeProxyHeaders(encoded: string | null): Record<string, string> {
+	if (!encoded) return {};
+	try {
+		const b64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
+		const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+		const json =
+			typeof atob === 'function'
+				? atob(b64 + pad)
+				: Buffer.from(b64 + pad, 'base64').toString('utf8');
+		const obj = JSON.parse(json) as Record<string, unknown>;
+		const out: Record<string, string> = {};
+		for (const [k, v] of Object.entries(obj)) {
+			if (typeof v === 'string' && v) out[k] = v;
+		}
+		return out;
+	} catch (e) {
+		console.warn('[stream-proxy] failed to decode headers param', e);
+		return {};
+	}
+}
+
+function proxyUrl(
+	uri: string,
+	baseUrl: string,
+	referer: string,
+	extraHeadersEncoded: string
+): string {
 	try {
 		const target = new URL(uri, baseUrl);
 		if (!isHttpUrl(target)) return uri;
 
 		const params = new URLSearchParams({ url: target.toString() });
 		if (referer) params.set('referer', referer);
+		if (extraHeadersEncoded) params.set('headers', extraHeadersEncoded);
 		return `/api/stream-proxy?${params.toString()}`;
 	} catch {
 		return uri;
 	}
 }
 
-function rewritePlaylist(playlist: string, baseUrl: string, referer: string): string {
+function rewritePlaylist(
+	playlist: string,
+	baseUrl: string,
+	referer: string,
+	extraHeadersEncoded: string
+): string {
 	return playlist
 		.split(/\r?\n/)
 		.map((line) => {
@@ -70,15 +128,18 @@ function rewritePlaylist(playlist: string, baseUrl: string, referer: string): st
 			if (!trimmed) return line;
 
 			if (trimmed.startsWith('#')) {
-				return line.replace(/URI=(?:"([^"]+)"|'([^']+)'|([^,\s]+))/g, (_match, double, single, bare) => {
-					const uri = double ?? single ?? bare;
-					return `URI="${proxyUrl(uri, baseUrl, referer)}"`;
-				});
+				return line.replace(
+					/URI=(?:"([^"]+)"|'([^']+)'|([^,\s]+))/g,
+					(_match, double, single, bare) => {
+						const uri = double ?? single ?? bare;
+						return `URI="${proxyUrl(uri, baseUrl, referer, extraHeadersEncoded)}"`;
+					}
+				);
 			}
 
 			const leading = line.match(/^\s*/)?.[0] || '';
 			const trailing = line.match(/\s*$/)?.[0] || '';
-			return `${leading}${proxyUrl(trimmed, baseUrl, referer)}${trailing}`;
+			return `${leading}${proxyUrl(trimmed, baseUrl, referer, extraHeadersEncoded)}${trailing}`;
 		})
 		.join('\n');
 }
@@ -87,20 +148,35 @@ function isRedirect(status: number): boolean {
 	return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
 }
 
+function jsonError(status: number, message: string, extra?: Record<string, unknown>) {
+	return new Response(
+		JSON.stringify({ ok: false, error: message, ...extra }, null, 0),
+		{
+			status,
+			headers: {
+				'Content-Type': 'application/json; charset=utf-8',
+				'Access-Control-Allow-Origin': '*'
+			}
+		}
+	);
+}
+
 export const GET: RequestHandler = async ({ url, request }) => {
 	const target = url.searchParams.get('url');
-	if (!target) return new Response('Missing url parameter', { status: 400 });
+	if (!target) return jsonError(400, 'Missing url parameter');
 
 	let parsed: URL;
 	try {
 		parsed = new URL(target.startsWith('//') ? `https:${target}` : target);
 	} catch {
-		return new Response('Invalid url', { status: 400 });
+		return jsonError(400, 'Invalid url', { target: target.slice(0, 200) });
 	}
 
-	if (!isHttpUrl(parsed)) return new Response('Only public http/https URLs are allowed', { status: 400 });
+	if (!isHttpUrl(parsed)) {
+		return jsonError(400, 'Only public http/https URLs are allowed');
+	}
 	if (isPrivateOrLocal(parsed.hostname)) {
-		return new Response('Private/local addresses are not allowed', { status: 403 });
+		return jsonError(403, 'Private/local addresses are not allowed');
 	}
 
 	const refererParam = url.searchParams.get('referer') || '';
@@ -111,17 +187,31 @@ export const GET: RequestHandler = async ({ url, request }) => {
 			if (!isHttpUrl(parsedReferer)) throw new Error('Invalid referer');
 			referer = parsedReferer.toString();
 		} catch {
-			return new Response('Invalid referer', { status: 400 });
+			return jsonError(400, 'Invalid referer', { referer: refererParam.slice(0, 120) });
 		}
 	}
+
+	const extraHeadersEncoded = url.searchParams.get('headers') || '';
+	const extraHeaders = decodeProxyHeaders(extraHeadersEncoded);
 
 	const headers: Record<string, string> = {
 		'User-Agent': USER_AGENT,
 		Accept: '*/*',
 		'Accept-Encoding': 'identity',
 		Referer: referer,
-		Origin: new URL(referer).origin
+		Origin: (() => {
+			try {
+				return new URL(referer).origin;
+			} catch {
+				return parsed.origin;
+			}
+		})(),
+		...extraHeaders
 	};
+
+	delete headers['Host'];
+	delete headers['host'];
+
 	const range = request.headers.get('Range');
 	if (range) headers.Range = range;
 
@@ -130,47 +220,69 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	try {
 		for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
 			if (isPrivateOrLocal(finalUrl.hostname)) {
-				return new Response('Private/local addresses are not allowed', { status: 403 });
+				return jsonError(403, 'Private/local addresses are not allowed after redirect');
 			}
 
-			upstream = await fetch(finalUrl, {
+			upstream = await fetch(finalUrl.toString(), {
 				method: 'GET',
 				headers,
 				redirect: 'manual'
 			});
 
 			if (!isRedirect(upstream.status)) break;
+
 			const location = upstream.headers.get('location');
 			if (!location || redirects === MAX_REDIRECTS) {
-				return new Response('Upstream redirect limit exceeded', { status: 502 });
+				return jsonError(502, 'Upstream redirect limit exceeded', {
+					status: upstream.status,
+					url: finalUrl.toString().slice(0, 200)
+				});
 			}
 
 			finalUrl = new URL(location, finalUrl);
 			if (!isHttpUrl(finalUrl)) {
-				return new Response('Upstream redirected to an unsupported URL', { status: 502 });
+				return jsonError(502, 'Upstream redirected to an unsupported URL');
 			}
 		}
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
-		return new Response(`Upstream fetch failed: ${message}`, { status: 502 });
+		console.error('[stream-proxy] upstream fetch failed', finalUrl.toString(), message);
+		return jsonError(502, `Upstream fetch failed: ${message}`, {
+			url: finalUrl.toString().slice(0, 200)
+		});
 	}
 
-	if (!upstream) return new Response('Upstream fetch failed', { status: 502 });
+	if (!upstream) return jsonError(502, 'Upstream fetch failed');
+
 	if (!upstream.ok && upstream.status !== 206) {
 		const text = await upstream.text().catch(() => '');
-		return new Response(
-			`Upstream returned ${upstream.status}: ${text.slice(0, 200)}`,
-			{ status: upstream.status === 401 || upstream.status === 403 ? 403 : 502 }
+		console.warn(
+			'[stream-proxy] upstream non-ok',
+			upstream.status,
+			finalUrl.toString().slice(0, 180),
+			text.slice(0, 200)
+		);
+		return jsonError(
+			upstream.status === 401 || upstream.status === 403 ? 403 : 502,
+			`Upstream returned ${upstream.status}`,
+			{
+				upstreamStatus: upstream.status,
+				body: text.slice(0, 300),
+				url: finalUrl.toString().slice(0, 200)
+			}
 		);
 	}
 
 	const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
 	const isPlaylist =
 		/\.m3u8$/i.test(finalUrl.pathname) ||
-		/\/m3u8(?:\/|$)/i.test(finalUrl.pathname) ||
-		/mpegurl/i.test(contentType);
+		/\/m3u8(?:\/|$|\?)/i.test(finalUrl.pathname + finalUrl.search) ||
+		/mpegurl|m3u8/i.test(contentType);
+
 	const responseHeaders = new Headers({
-		'Content-Type': isPlaylist ? 'application/vnd.apple.mpegurl; charset=utf-8' : contentType,
+		'Content-Type': isPlaylist
+			? 'application/vnd.apple.mpegurl; charset=utf-8'
+			: contentType,
 		'Access-Control-Allow-Origin': '*',
 		'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges',
 		'Cache-Control': 'no-store',
@@ -184,11 +296,28 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	responseHeaders.set('Accept-Ranges', acceptRanges || 'bytes');
 
 	if (isPlaylist) {
-		const playlist = await upstream.text();
-		return new Response(rewritePlaylist(playlist, finalUrl.toString(), referer), {
-			status: upstream.status,
-			headers: responseHeaders
-		});
+		try {
+			const playlist = await upstream.text();
+			if (!playlist || !playlist.trim()) {
+				return jsonError(502, 'Empty playlist from upstream', {
+					url: finalUrl.toString().slice(0, 200)
+				});
+			}
+			const rewritten = rewritePlaylist(
+				playlist,
+				finalUrl.toString(),
+				referer,
+				extraHeadersEncoded
+			);
+			return new Response(rewritten, {
+				status: upstream.status,
+				headers: responseHeaders
+			});
+		} catch (e) {
+			const message = e instanceof Error ? e.message : String(e);
+			console.error('[stream-proxy] playlist rewrite failed', message);
+			return jsonError(500, `Playlist rewrite failed: ${message}`);
+		}
 	}
 
 	const contentLength = upstream.headers.get('content-length');

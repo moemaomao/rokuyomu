@@ -16,8 +16,9 @@
  *   1) iframe embed Anixo — PRIMARY, type: embed
  *      https://anixo.buzz/embed/mal/{mal}?ep={n}&track=sub
  *   2) HLS via embed page (__INITIAL_STREAM__ / resolve + x-embed-ticket)
- *      Catatan: m3u8 Anixo CORS hanya izinkan origin anixo.buzz, jadi HLS
- *      langsung di browser app sering gagal; iframe embed yang andal.
+ *      Catatan: m3u8 Anixo CORS hanya izinkan origin anixo.buzz.
+ *      Solusi: wrap URL HLS dengan /api/stream-proxy (referer + optional ticket)
+ *      supaya browser app bisa download / play.
  */
 
 import * as cheerio from 'cheerio';
@@ -32,6 +33,33 @@ import type {
 } from '../../types-anime';
 
 const PER_PAGE_TARGET = 24;
+
+/** Encode extra headers as base64url(JSON) for /api/stream-proxy?headers= */
+function encodeProxyHeaders(headers: Record<string, string>): string {
+	const json = JSON.stringify(headers);
+	const b64 =
+		typeof btoa === 'function'
+			? btoa(json)
+			: Buffer.from(json, 'utf8').toString('base64');
+	return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/**
+ * Build a proxied stream URL that goes through the Worker stream-proxy.
+ * Frontend / download code should treat this as a normal HLS/MP4 URL.
+ */
+function toStreamProxyUrl(
+	rawUrl: string,
+	opts: { referer?: string; headers?: Record<string, string> } = {}
+): string {
+	const params = new URLSearchParams({ url: rawUrl });
+	if (opts.referer) params.set('referer', opts.referer);
+	if (opts.headers && Object.keys(opts.headers).length) {
+		params.set('headers', encodeProxyHeaders(opts.headers));
+	}
+	// Relative path — works both on rokuyomu.workers.dev and local dev
+	return `/api/stream-proxy?${params.toString()}`;
+}
 
 export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 	id = 'animego';
@@ -550,8 +578,8 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 		episode: string,
 		ticket?: string,
 		extra?: { anilistId?: string; title?: string }
-	): Promise<{ label: string; url: string }[]> {
-		const out: { label: string; url: string }[] = [];
+	): Promise<{ label: string; url: string; ticket?: string }[]> {
+		const out: { label: string; url: string; ticket?: string }[] = [];
 		const origin = (base || 'https://anixo.buzz').replace(/\/$/, '');
 		const ep = episode && episode !== '0' ? episode : '1';
 
@@ -582,13 +610,17 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 			};
 
 			if (data?.success && data.streamUrl) {
-				out.push({ label: data.server || 'Anixo HLS', url: data.streamUrl });
+				out.push({
+					label: data.server || 'Anixo HLS',
+					url: data.streamUrl,
+					ticket
+				});
 				(data.fallbackStreams || []).forEach((u, i) => {
-					if (u) out.push({ label: `Anixo fallback ${i + 1}`, url: u });
+					if (u) out.push({ label: `Anixo fallback ${i + 1}`, url: u, ticket });
 				});
 			}
 		} catch {
-
+			/* ignore */
 		}
 
 		return out;
@@ -611,10 +643,34 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 			if (!u || !/^https?:\/\//i.test(u)) return;
 			if (seen.has(u)) return;
 			seen.add(u);
+
+			const detected = type || this.detectStreamType(u);
+
+			// For HLS / MP4 that need special headers or have CORS, route via stream-proxy
+			let finalUrl = u;
+			if (detected === 'hls' || detected === 'mp4') {
+				const needsProxy =
+					/anixo\.buzz/i.test(u) ||
+					(extraHeaders && Object.keys(extraHeaders).length > 0);
+
+				if (needsProxy) {
+					finalUrl = toStreamProxyUrl(u, {
+						referer: extraHeaders?.Referer || extraHeaders?.Origin || 'https://anixo.buzz/',
+						headers: extraHeaders
+							? Object.fromEntries(
+									Object.entries(extraHeaders).filter(
+										([k]) => !/^referer$|^origin$|^user-agent$/i.test(k)
+									)
+								)
+							: undefined
+					});
+				}
+			}
+
 			streams.push({
 				label,
-				url: u,
-				type: type || this.detectStreamType(u),
+				url: finalUrl,
+				type: detected,
 				headers: {
 					Referer: extraHeaders?.Referer || this.baseUrl + '/',
 					'User-Agent': this.headers['User-Agent'],
@@ -638,6 +694,7 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 
 		const origin = base.replace(/\/$/, '');
 
+		// Always keep the embed as fallback for in-player viewing
 		if (mal) {
 			const embedUrl = `${origin}/embed/mal/${mal}?ep=${encodeURIComponent(ep)}&track=sub`;
 			push('Anixo Player', embedUrl, 'embed', {
@@ -652,13 +709,17 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		}
 
+		// Try to extract real HLS and proxy it
 		if (mal) {
 			try {
 				const scraped = await this.scrapeAnixoEmbed(origin, mal, ep);
-				const anixoHeaders = {
+				const anixoHeaders: Record<string, string> = {
 					Referer: origin + '/',
 					Origin: origin
 				};
+				if (scraped.ticket) {
+					anixoHeaders['x-embed-ticket'] = scraped.ticket;
+				}
 
 				const initEp = scraped.episode != null ? String(scraped.episode) : '';
 				if (scraped.streamUrl && (initEp === ep || initEp === '' || ep === '1')) {
@@ -677,13 +738,16 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 						{ anilistId: scraped.anilistId, title: scraped.title }
 					);
 					for (const h of resolved) {
-						push(h.label, h.url, 'hls', anixoHeaders);
+						const headers = { ...anixoHeaders };
+						if (h.ticket) headers['x-embed-ticket'] = h.ticket;
+						push(h.label, h.url, 'hls', headers);
 					}
 				}
 
 				if (!streams.some((s) => s.type === 'hls') && scraped.streamUrl) {
 					push(
-						(scraped.server || 'Anixo HLS') + (initEp && initEp !== ep ? ` (ep ${initEp})` : ''),
+						(scraped.server || 'Anixo HLS') +
+							(initEp && initEp !== ep ? ` (ep ${initEp})` : ''),
 						scraped.streamUrl,
 						'hls',
 						anixoHeaders
@@ -697,6 +761,7 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 			}
 		}
 
+		// Other player slots (1, 2, 3)
 		for (const slot of [1, 2, 3]) {
 			try {
 				const player = await this.fetchPlayer(animeId, slot);
