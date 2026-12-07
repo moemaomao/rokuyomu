@@ -643,6 +643,7 @@ async getEpisodeStreams(
 
 	if (streamOptions?.resolveEmbeds) {
 		const embeds = streams.filter((stream) => stream.type === 'embed').slice(0, 12);
+		const resolutionFailures: string[] = [];
 		await Promise.all(
 			embeds.map(async (stream) => {
 				try {
@@ -659,13 +660,26 @@ async getEpisodeStreams(
 					}
 				} catch (error) {
 					const host = new URL(stream.url).hostname;
+					const message = error instanceof Error ? error.message : String(error);
+					const failure = /cloudflare|challenge|just a moment|captcha/i.test(message)
+						? `${host} is protected by an anti-bot challenge.`
+						: `${host} could not be inspected.`;
+					resolutionFailures.push(failure);
 					console.warn(
 						`[nekopoi] unable to resolve direct media from ${host}`,
-						error instanceof Error ? error.name : 'unknown error'
+						error
 					);
 				}
 			})
 		);
+		if (
+			!streams.some((stream) => stream.type === 'mp4' || stream.type === 'hls') &&
+			resolutionFailures.length
+		) {
+			throw new Error(
+				`No direct video stream was found. ${resolutionFailures[0]} The embed host must allow server-side access or provide an authorized direct stream URL.`
+			);
+		}
 	}
 
 	return streams;
