@@ -1,24 +1,31 @@
 /**
- * Generic stream proxy for MP4 / HLS (m3u8 + segments)
- * + special handling for Pixeldrain (anti-hotlink / 403)
- *
- * Query params:
- *   url      (required)  target stream / playlist / segment URL
- *   referer  (optional)  Referer + Origin header
- *   headers  (optional)  base64url(JSON) extra request headers
+ * Stream proxy for MP4 / HLS + special handling for Pixeldrain & blocked hosts
  */
 
 import type { RequestHandler } from './$types';
+import { env } from '$env/dynamic/private';
 
 const USER_AGENT =
 	'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const MAX_REDIRECTS = 5;
+
+const BLOCKED_ON_WORKERS = [
+	'anilist.co',
+	's4.anilist.co',
+	'pixeldrain.com',
+	'pixeldra.in'
+];
 
 const PIXELDRAIN_BYPASS = [
 	'https://pd.cybar.xyz/',
 	'https://cdn.pixeldrain.eu.cc/',
 	'https://pixeldrain-bypass.gamedrive.org/'
 ];
+
+function isBlockedOnWorkers(hostname: string): boolean {
+	const host = hostname.toLowerCase();
+	return BLOCKED_ON_WORKERS.some((h) => host === h || host.endsWith('.' + h));
+}
 
 function isPrivateOrLocal(hostname: string): boolean {
 	const host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
@@ -80,7 +87,6 @@ function isPixeldrain(url: URL): boolean {
 }
 
 function extractPixeldrainId(url: URL): string | null {
-	// /u/xxxxx  atau  /api/file/xxxxx
 	const match = url.pathname.match(/\/(?:u|api\/file)\/([a-zA-Z0-9_-]+)/i);
 	return match ? match[1] : null;
 }
@@ -100,8 +106,7 @@ function decodeProxyHeaders(encoded: string | null): Record<string, string> {
 			if (typeof v === 'string' && v) out[k] = v;
 		}
 		return out;
-	} catch (e) {
-		console.warn('[stream-proxy] failed to decode headers param', e);
+	} catch {
 		return {};
 	}
 }
@@ -166,6 +171,14 @@ function jsonError(status: number, message: string, extra?: Record<string, unkno
 			'Access-Control-Allow-Origin': '*'
 		}
 	});
+}
+
+function getScraperBase(): string {
+	return (
+		env.SCRAPER_BASE_URL ||
+		env.SCRAPER_URL ||
+		'https://rokuyomu.vercel.app'
+	).replace(/\/$/, '');
 }
 
 async function fetchWithRedirects(
@@ -240,6 +253,39 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	const extraHeadersEncoded = url.searchParams.get('headers') || '';
 	const extraHeaders = decodeProxyHeaders(extraHeadersEncoded);
 
+	// Forward blocked hosts to scraper
+	if (isBlockedOnWorkers(parsed.hostname)) {
+		try {
+			const scraperBase = getScraperBase();
+			const forwardUrl = new URL('/proxy', scraperBase);
+			forwardUrl.searchParams.set('url', target);
+			if (refererParam) forwardUrl.searchParams.set('referer', refererParam);
+
+			const res = await fetch(forwardUrl.toString(), {
+				headers: {
+					'User-Agent': USER_AGENT,
+					Accept: '*/*'
+				}
+			});
+
+			const responseHeaders = new Headers({
+				'Access-Control-Allow-Origin': '*',
+				'Cache-Control': 'no-store'
+			});
+
+			const contentType = res.headers.get('content-type');
+			if (contentType) responseHeaders.set('Content-Type', contentType);
+
+			return new Response(res.body, {
+				status: res.status,
+				headers: responseHeaders
+			});
+		} catch (err) {
+			const message = err instanceof Error ? err.message : String(err);
+			return jsonError(502, `Failed to forward to scraper: ${message}`);
+		}
+	}
+
 	const headers: Record<string, string> = {
 		'User-Agent': USER_AGENT,
 		Accept: '*/*',
@@ -264,8 +310,6 @@ export const GET: RequestHandler = async ({ url, request }) => {
 		headers['Sec-Fetch-Site'] = 'none';
 		headers['Sec-Fetch-User'] = '?1';
 		headers['Upgrade-Insecure-Requests'] = '1';
-		headers['Cache-Control'] = 'no-cache';
-		headers['Pragma'] = 'no-cache';
 	}
 
 	delete headers['Host'];
@@ -278,10 +322,8 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	let finalUrl = parsed;
 
 	try {
-
 		if (isPixeldrain(parsed)) {
 			const fileId = extractPixeldrainId(parsed);
-
 			const candidates: URL[] = [];
 
 			if (fileId) {
@@ -302,7 +344,6 @@ export const GET: RequestHandler = async ({ url, request }) => {
 						success = true;
 						break;
 					}
-			
 					if (result.response.status !== 403) {
 						upstream = result.response;
 						finalUrl = result.finalUrl;
@@ -310,6 +351,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
 						break;
 					}
 				} catch {
+					// continue
 				}
 			}
 
@@ -329,6 +371,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
 							break;
 						}
 					} catch {
+						// continue
 					}
 				}
 			}
@@ -358,12 +401,6 @@ export const GET: RequestHandler = async ({ url, request }) => {
 
 	if (!upstream.ok && upstream.status !== 206) {
 		const text = await upstream.text().catch(() => '');
-		console.warn(
-			'[stream-proxy] upstream non-ok',
-			upstream.status,
-			finalUrl.toString().slice(0, 180),
-			text.slice(0, 200)
-		);
 		return jsonError(
 			upstream.status === 401 || upstream.status === 403 ? 403 : 502,
 			`Upstream returned ${upstream.status}`,
@@ -401,9 +438,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
 		try {
 			const playlist = await upstream.text();
 			if (!playlist || !playlist.trim()) {
-				return jsonError(502, 'Empty playlist from upstream', {
-					url: finalUrl.toString().slice(0, 200)
-				});
+				return jsonError(502, 'Empty playlist from upstream');
 			}
 			const rewritten = rewritePlaylist(
 				playlist,
@@ -417,7 +452,6 @@ export const GET: RequestHandler = async ({ url, request }) => {
 			});
 		} catch (e) {
 			const message = e instanceof Error ? e.message : String(e);
-			console.error('[stream-proxy] playlist rewrite failed', message);
 			return jsonError(500, `Playlist rewrite failed: ${message}`);
 		}
 	}
