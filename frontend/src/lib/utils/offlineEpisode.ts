@@ -42,7 +42,7 @@ export async function downloadEpisodeToDisk(
 
   try {
     writable = await fileHandle.createWritable();
-    const response = await fetch(streamUrl, { signal });
+    const response = await fetchWithRetry(streamUrl, signal);
     const contentType =
       response.headers.get("content-type")?.toLowerCase() || "";
     const isHls = isHlsUrl(streamUrl) || /mpegurl|m3u8/.test(contentType);
@@ -352,9 +352,10 @@ async function downloadHlsToWritable(params: {
       if (index >= segmentUrls.length) return;
 
       try {
-        const response = await fetch(segmentUrls[index], {
-          signal: controller.signal,
-        });
+        const response = await fetchWithRetry(
+          segmentUrls[index],
+          controller.signal,
+        );
         if (!response.ok || !response.body) {
           throw new Error(
             `Failed to download segment #${index + 1}: HTTP ${response.status}`,
@@ -435,7 +436,7 @@ async function resolveHlsSegments(
     }
 
     const variantUrl = new URL(bestVariantUri, playlistUrl).toString();
-    const response = await fetch(variantUrl, { signal });
+    const response = await fetchWithRetry(variantUrl, signal);
     if (!response.ok) {
       throw new Error(
         `Failed to fetch m3u8 variant playlist: HTTP ${response.status}`,
@@ -478,6 +479,34 @@ async function resolveHlsSegments(
   }
 
   return segments;
+}
+
+async function fetchWithRetry(
+  url: string,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const maxAttempts = 3;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    throwIfAborted(signal);
+    let response: Response;
+    try {
+      response = await fetch(url, { signal });
+    } catch (error) {
+      if (signal?.aborted || attempt === maxAttempts - 1) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 300 * 2 ** attempt));
+      continue;
+    }
+
+    if (![408, 425, 429].includes(response.status) && response.status < 500) {
+      return response;
+    }
+    if (attempt === maxAttempts - 1) return response;
+
+    await response.body?.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 300 * 2 ** attempt));
+  }
+
+  throw new Error("HLS request retry limit exceeded.");
 }
 
 function isHlsUrl(rawUrl: string): boolean {

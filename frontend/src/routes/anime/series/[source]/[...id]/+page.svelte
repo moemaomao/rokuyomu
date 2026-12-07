@@ -464,7 +464,7 @@
 				streamUrl: toStreamProxy(stream.url, referer),
 				targetDirHandle: animeDir,
 				fileName,
-				concurrency: 4,
+				concurrency: data.source === 'hentaihaven' ? 2 : 4,
 				onProgress: ({ percent }) => {
 					downloadProgress.set(episode.id, percent);
 				}
