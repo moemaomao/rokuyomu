@@ -6,7 +6,7 @@
  * Detail  : /watch/{slug}/
  * Episode : /watch/{slug}/episode-{n}/
  *
- * Fix 2026-12-08 (v9):
+ * Fix 2026-12-08 (v10):
  *   - Page 1 prioritaskan path "/" (homepage) karena /watch/?sort=latest page=1 sering kosong / beda struktur
  *   - Page >=2 tetap /watch/?sort=latest&page={n}
  *   - Selector Madara + fallback a[href*="/watch/"]
@@ -375,6 +375,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		return out;
 	}
 
+	// ── Latest ──────────────────────────────────────────────────────────────
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
 
@@ -675,7 +676,6 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		return items.length ? items : undefined;
 	}
 
-	// ── Streams ─────────────────────────────────────────────────────────────
 	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
 		const path = this.cleanId(episodeId);
 		const pagePath = path.endsWith('/') ? path : `${path}/`;
@@ -720,7 +720,6 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 
 			if (type === 'hls') {
 				headers['Accept'] = '*/*';
-				// octopusmanifest / similar CDNs often need site referer
 				if (!headers['Referer']) headers['Referer'] = this.baseUrl + '/';
 			}
 
@@ -830,7 +829,6 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 					}
 				}
 
-				// Also scan for direct m3u8/mp4 inside iframe HTML
 				const iframeM3u8 = iframeHtml.match(/https?:\/\/[^\s"'<>\\]+?\.m3u8[^\s"'<>\\]*/gi) || [];
 				for (const m of iframeM3u8) {
 					const clean = m.replace(/\\u002F/g, '/').replace(/\\+/g, '');
@@ -972,7 +970,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 
 		streams.sort((a, b) => {
 			const order = (t: AnimeStreamType) =>
-				t === 'hls' ? 0 : t === 'mp4' ? 1 : t === 'embed' ? 2 : 3;
+				t === 'mp4' ? 0 : t === 'embed' ? 1 : t === 'hls' ? 2 : 3;
 			return order(a.type) - order(b.type);
 		});
 
