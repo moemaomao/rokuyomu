@@ -136,6 +136,7 @@
 						id: episode.episodeId,
 						title: episode.episodeTitle,
 						number: episode.episodeNumber,
+						lang: undefined,
 						date: episode.date,
 						thumbnail: undefined
 					}))
@@ -388,6 +389,15 @@
 		downloadSelectionStreams = [];
 		downloadSelectionLoading = false;
 		downloadSelectionError = '';
+	}
+
+	function episodeLanguageFlag(lang?: string): string {
+		const flags: Record<string, string> = {
+			en: 'gb',
+			es: 'es',
+			ja: 'jp'
+		};
+		return flags[String(lang || '').trim().toLowerCase()] || '';
 	}
 
 	async function openDownloadSelection(episode: AnimeEpisode, event: MouseEvent) {
@@ -1584,6 +1594,7 @@
 								class:episode-thumbs={viewMode === 'grid-thumb'}
 							>
 								{#each visibleEpisodes as episode (`${episode.id}-${episode.number}`)}
+									{@const languageFlag = episodeLanguageFlag(episode.lang)}
 									<div
 										class="episode-entry relative min-w-0"
 										class:episode-entry-downloading={downloadingEpisodes.has(episode.id)}
@@ -1639,6 +1650,13 @@
 												>
 													Episode {episode.number}
 												</span>
+												{#if languageFlag}
+													<span
+														class="fi fi-{languageFlag} mt-1 inline-block rounded-[2px] text-[10px] leading-none"
+														title={episode.lang?.toUpperCase()}
+														aria-label="Language: {episode.lang?.toUpperCase()}"
+													></span>
+												{/if}
 												{#if episode.date}
 													<span
 														class="detail-muted mt-1 block whitespace-nowrap text-[10px]"

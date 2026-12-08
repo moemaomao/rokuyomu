@@ -14,6 +14,7 @@ export interface AnimeEpisode {
 	id: string;
 	title: string;
 	number: number;
+	lang?: string;
 	date?: string;
 }
 

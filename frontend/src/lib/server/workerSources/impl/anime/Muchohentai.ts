@@ -42,8 +42,6 @@ const SKIP_CATS = new Set([
 	'censored'
 ]);
 
-type EpWithLang = AnimeEpisode & { lang?: string };
-
 export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 	id = 'muchohentai';
 	name = 'MuchoHentai';
@@ -271,7 +269,7 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 		);
 		const seriesSlug = seriesHref ? seriesHref[1] : id;
 
-		const ep: EpWithLang = {
+		const ep: AnimeEpisode = {
 			id: `${seriesSlug}/${postId}`,
 			title: `Episode ${epNum}`,
 			number: epNum,
@@ -291,8 +289,8 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 		};
 	}
 
-	private parseSeriesEpisodes(html: string, seriesSlug: string): EpWithLang[] {
-		const out: EpWithLang[] = [];
+	private parseSeriesEpisodes(html: string, seriesSlug: string): AnimeEpisode[] {
+		const out: AnimeEpisode[] = [];
 		const seen = new Set<string>();
 		const re =
 			/<a class="clip-link" data-id="(\d+)" title="([^"]*)" href="([^"]+)"/gi;
