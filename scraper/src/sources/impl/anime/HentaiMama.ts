@@ -46,8 +46,16 @@ export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
 	private coverUrl(raw: string): string {
 		const abs = this.absUrl(raw);
 		if (!abs) return '';
-		if (/images\.weserv\.nl/i.test(abs)) return abs;
-		return `https://images.weserv.nl/?url=${encodeURIComponent(abs)}&n=-1`;
+		try {
+			const imageUrl = new URL(abs);
+			if (/^(?:images\.)?weserv\.nl$|^wsrv\.nl$/i.test(imageUrl.hostname)) {
+				const original = imageUrl.searchParams.get('url');
+				if (original) return this.absUrl(original);
+			}
+		} catch {
+			/* keep the original URL */
+		}
+		return abs;
 	}
 
 	private cleanId(link: string): string {

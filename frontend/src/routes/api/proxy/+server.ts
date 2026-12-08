@@ -176,8 +176,25 @@ export const GET: RequestHandler = async ({ url }) => {
 			decodedUrl = 'https:' + decodedUrl;
 		}
 
+		if (sourceId === 'hentaimama') {
+			for (let i = 0; i < 3; i++) {
+				let imageUrl: URL;
+				try {
+					imageUrl = new URL(decodedUrl);
+				} catch {
+					break;
+				}
+				if (!/^(?:images\.)?weserv\.nl$|^wsrv\.nl$/i.test(imageUrl.hostname)) break;
+				const original = imageUrl.searchParams.get('url');
+				if (!original) break;
+				decodedUrl = original.startsWith('//') ? `https:${original}` : original;
+			}
+		}
+
 		const isHitomi =
 			/hitomi\.la|gold-usergeneratedcontent\.net/i.test(decodedUrl);
+		const isHentaiMama =
+			sourceId === 'hentaimama' || /hentaimama\.io/i.test(decodedUrl);
 
 		let targetHostname = '';
 		try {
@@ -309,6 +326,7 @@ export const GET: RequestHandler = async ({ url }) => {
 
 		const skipWeserv =
 			isHitomi ||
+			isHentaiMama ||
 			isBlockedWeserv ||
 			isNhentai ||
 			isHentairead ||
@@ -388,6 +406,8 @@ export const GET: RequestHandler = async ({ url }) => {
 			referer = 'https://weloma.net/';
 		} else if (sourceId === 'nhentai' || isNhentai) {
 			referer = 'https://nhentai.net/';
+		} else if (isHentaiMama) {
+			referer = 'https://hentaimama.io/';
 		} else if (isHentairead) {
 			referer = 'https://hentairead.com/';
 		} else if (isKlz9) {
