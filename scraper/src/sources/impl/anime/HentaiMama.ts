@@ -43,6 +43,13 @@ export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
 		return `${this.baseUrl}${url.startsWith('/') ? '' : '/'}${url}`;
 	}
 
+	private coverUrl(raw: string): string {
+		const abs = this.absUrl(raw);
+		if (!abs) return '';
+		if (/images\.weserv\.nl/i.test(abs)) return abs;
+		return `https://images.weserv.nl/?url=${encodeURIComponent(abs)}&n=-1`;
+	}
+
 	private cleanId(link: string): string {
 		let id = (link || '').trim();
 		if (id.startsWith('http')) {
@@ -203,60 +210,82 @@ export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
 
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
-		const path = p <= 1 ? '/recent-episodes/' : `/recent-episodes/page/${p}/`;
-		const html = await this.fetchHtml(path);
-		const $ = cheerio.load(html);
+		const pagesPerRequest = 3;
+		const startSitePage = (p - 1) * pagesPerRequest + 1;
 		const out: Anime[] = [];
 		const seen = new Set<string>();
 
-		$('article.item.se.episodes, article.item.episodes, .items article.item').each((_, el) => {
-			const $el = $(el);
-			const $a =
-				$el.find('a.dt-ep-cover').first().length > 0
-					? $el.find('a.dt-ep-cover').first()
-					: $el.find('.poster a[href*="/episodes/"], a[href*="/episodes/"]').first();
-			const href =
-				$a.attr('href') || $el.find('a[href*="/episodes/"]').first().attr('href') || '';
-			if (!href || !/\/episodes\//i.test(href)) return;
+		for (let i = 0; i < pagesPerRequest && out.length < PER_PAGE; i++) {
+			const sitePage = startSitePage + i;
+			const path =
+				sitePage <= 1 ? '/recent-episodes/' : `/recent-episodes/page/${sitePage}/`;
+			let html = '';
+			try {
+				html = await this.fetchHtml(path);
+			} catch {
+				break;
+			}
+			const $ = cheerio.load(html);
+			let foundOnPage = 0;
 
-			const epPath = this.cleanId(href);
-			const seriesSlug = this.seriesSlugFromPath(epPath);
-			if (!seriesSlug || seen.has(seriesSlug)) return;
-			seen.add(seriesSlug);
+			$('article.item.se.episodes, article.item.episodes, .items article.item').each(
+				(_, el) => {
+					if (out.length >= PER_PAGE) return false;
+					const $el = $(el);
+					const $a =
+						$el.find('a.dt-ep-cover').first().length > 0
+							? $el.find('a.dt-ep-cover').first()
+							: $el
+									.find('.poster a[href*="/episodes/"], a[href*="/episodes/"]')
+									.first();
+					const href =
+						$a.attr('href') ||
+						$el.find('a[href*="/episodes/"]').first().attr('href') ||
+						'';
+					if (!href || !/\/episodes\//i.test(href)) return;
 
-			const title =
-				$el.find('.data h3 a').first().text().replace(/\s+/g, ' ').trim() ||
-				$el.find('.season_m .b').first().text().replace(/\s+/g, ' ').trim() ||
-				$el
-					.find('img')
-					.attr('alt')
-					?.replace(/\s*Episode\s*\d+.*$/i, '')
-					.trim() ||
-				seriesSlug.replace(/-/g, ' ');
+					const epPath = this.cleanId(href);
+					const seriesSlug = this.seriesSlugFromPath(epPath);
+					if (!seriesSlug || seen.has(seriesSlug)) return;
+					seen.add(seriesSlug);
+					foundOnPage++;
 
-			const cover = this.absUrl(this.imgSrc($el.find('.poster img, img').first()));
+					const title =
+						$el.find('.data h3 a').first().text().replace(/\s+/g, ' ').trim() ||
+						$el.find('.season_m .b').first().text().replace(/\s+/g, ' ').trim() ||
+						$el
+							.find('img')
+							.attr('alt')
+							?.replace(/\s*Episode\s*\d+.*$/i, '')
+							.trim() ||
+						seriesSlug.replace(/-/g, ' ');
 
-			const badgeText =
-				$el.find('.dt-ep-badge').first().text().trim() ||
-				$el.find('.season_m .c').first().text().trim() ||
-				'';
-			const latestEpisode = this.parseEpisodeNumber(badgeText || title, epPath) || undefined;
+					const cover = this.coverUrl(this.imgSrc($el.find('.poster img, img').first()));
 
-			const yearTag = $el.find('.card-tags .tag').first().text().trim();
-			const yearMatch = yearTag.match(/(20\d{2}|19\d{2})/);
+					const badgeText =
+						$el.find('.dt-ep-badge').first().text().trim() ||
+						$el.find('.season_m .c').first().text().trim() ||
+						'';
+					const latestEpisode =
+						this.parseEpisodeNumber(badgeText || title, epPath) || undefined;
 
-			out.push({
-				id: this.seriesId(seriesSlug),
-				title: title || seriesSlug,
-				cover,
-				sourceId: this.id,
-				type: 'Hentai',
-				latestEpisode,
-				year: yearMatch ? parseInt(yearMatch[1], 10) : undefined
-			});
+					const yearTag = $el.find('.card-tags .tag').first().text().trim();
+					const yearMatch = yearTag.match(/(20\d{2}|19\d{2})/);
 
-			if (out.length >= PER_PAGE) return false;
-		});
+					out.push({
+						id: this.seriesId(seriesSlug),
+						title: title || seriesSlug,
+						cover,
+						sourceId: this.id,
+						type: 'Hentai',
+						latestEpisode,
+						year: yearMatch ? parseInt(yearMatch[1], 10) : undefined
+					});
+				}
+			);
+
+			if (foundOnPage === 0) break;
+		}
 
 		return out;
 	}
@@ -297,7 +326,7 @@ export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
 			out.push({
 				id: this.seriesId(seriesSlug),
 				title: title || seriesSlug.replace(/-/g, ' '),
-				cover: this.absUrl(cover),
+				cover: this.coverUrl(cover),
 				sourceId: this.id,
 				type: 'Hentai',
 				latestEpisode
@@ -353,7 +382,7 @@ export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
 
 		const altTitle = $('.dsc-alt').first().text().replace(/\s+/g, ' ').trim() || undefined;
 
-		const cover = this.absUrl(
+		const cover = this.coverUrl(
 			$('meta[property="og:image"]').attr('content') ||
 				this.imgSrc($('.dsc-poster img, .poster img').first())
 		);
