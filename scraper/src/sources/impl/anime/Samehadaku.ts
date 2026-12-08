@@ -73,6 +73,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 	private detectStreamType(url: string): AnimeStreamType {
 		const u = url.toLowerCase();
 		if (u.includes('.m3u8') || u.includes('/hls')) return 'hls';
+		if (this.isDownloadHost(u)) return 'download';
 		if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return 'mp4';
 		return 'embed';
 	}
@@ -617,7 +618,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 
 	private isDownloadHost(url: string, text = ''): boolean {
 		const u = `${url} ${text}`.toLowerCase();
-		return /gofile|filedon|acefile|pixeldrain|mediafire|krakenfiles|mega\.nz|zippyshare|racaty|hxfile|upstream|streamlare|solidfiles|userscloud|dbree|anonfiles|ouo\.io|ouo\.press|linkvertise|ouo/i.test(
+		return /gofile|filedon|acefile|pixeldrain|mediafire|krakenfiles|mega\.nz|zippyshare|racaty|hxfile|upstream|streamlare|solidfiles|userscloud|dbree|anonfiles|mirrored\.to|mp4upload|buzzheavier|ouo\.io|ouo\.press|linkvertise|ouo/i.test(
 			u
 		);
 	}
@@ -722,22 +723,8 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 			'.entry-content'
 		].join(', ');
 
-		$(downloadSelectors)
-			.find('a[href]')
-			.each((_, el) => {
-				const $a = $(el);
-				const href = ($a.attr('href') || '').trim();
-				if (!href || href === '#' || /^javascript:/i.test(href)) return;
-				const isDirectVideo = /\.(mp4|mkv|webm)(\?|$)/i.test(href);
-				const isHls = /\.m3u8(\?|$)/i.test(href);
-				if (isDirectVideo || isHls) {
-					const label = $a.text().replace(/\s+/g, ' ').trim() || 'Direct video';
-					pushStream(label, href, { forceMp4: isDirectVideo });
-				}
-			});
-
 		const hosterRe =
-			/gofile|filedon|acefile|pixeldrain|mediafire|krakenfiles|mega\.nz|racaty|hxfile|upstream|solidfiles|userscloud|dbree|anonfiles/i;
+			/gofile|filedon|acefile|pixeldrain|mediafire|krakenfiles|mega\.nz|racaty|hxfile|upstream|solidfiles|userscloud|dbree|anonfiles|mirrored\.to|mp4upload|buzzheavier/i;
 
 		$(downloadSelectors)
 			.find('a[href]')
@@ -745,13 +732,20 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 				const $a = $(el);
 				const href = ($a.attr('href') || '').trim();
 				if (!href || href === '#' || /^javascript:/i.test(href)) return;
-				if (/\.(mp4|mkv|webm|m3u8)(\?|$)/i.test(href)) return;
 
 				const hostText = $a.text().replace(/\s+/g, ' ').trim();
-				if (!this.isDownloadHost(href, hostText) && !hosterRe.test(href) && !hosterRe.test(hostText)) {
+				const isHoster =
+					this.isDownloadHost(href, hostText) || hosterRe.test(href) || hosterRe.test(hostText);
+				const isHls = /\.m3u8(\?|$)/i.test(href) && !isHoster;
+				const isDirectVideo = /\.(mp4|mkv|webm)(\?|$)/i.test(href) && !isHoster;
+
+				if (isHls || isDirectVideo) {
+					const label = $a.text().replace(/\s+/g, ' ').trim() || 'Direct video';
+					pushStream(label, href, { forceMp4: isDirectVideo });
 					return;
 				}
 
+				if (!isHoster) return;
 				if (/ouo\.|linkvertise|shrink|bit\.ly/i.test(href) && !hosterRe.test(hostText)) {
 					return;
 				}
@@ -761,7 +755,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 				const hostLabel =
 					hostText ||
 					(href.match(
-						/(gofile|filedon|acefile|pixeldrain|mediafire|krakenfiles|mega)/i
+						/(gofile|filedon|acefile|pixeldrain|mediafire|krakenfiles|mega|mirrored)/i
 					)?.[1] ?? 'Download');
 
 				const parts = [fmt, quality, hostLabel].filter(Boolean);
@@ -773,5 +767,3 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		return streams;
 	}
 }
-
-export default SamehadakuSource;

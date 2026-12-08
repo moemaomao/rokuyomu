@@ -118,25 +118,19 @@ export class AnoboySource extends BaseAnimeSource implements IAnimeSource {
 		return bare ? parseFloat(bare[1]) : 0;
 	}
 
+	private isDownloadHost(url: string, text = ''): boolean {
+		const u = `${url} ${text}`.toLowerCase();
+		return /gofile\.io|mediafire|pixeldrain|mega\.nz|krakenfiles|racaty|hxfile|mirrored\.to|mp4upload|acefile|zippyshare|anonfiles|buzzheavier|solidfiles|dbree|upstream|workupload|send\.cm|desiupload|filelions|streamwish|voe\.sx|yourupload|ok\.ru|drive\.google|docs\.google|acefile\.co|pixeldrain\.com/i.test(
+			u
+		);
+	}
+
 	private detectStreamType(url: string): AnimeStreamType {
 		const u = url.toLowerCase();
 		if (/\.m3u8(\?|$)/i.test(u) || /\/hls\b/i.test(u)) return 'hls';
+		if (this.isDownloadHost(u)) return 'download';
 		if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return 'mp4';
-		if (
-			/gofile|mediafire|pixeldrain|mega\.nz|krakenfiles|racaty|hxfile|mirrored\.to|mp4upload|acefile|zippyshare|anonfiles|pixeldrain|buzzheavier|gdrive|drive\.google/i.test(
-				u
-			)
-		) {
-			return 'download';
-		}
 		return 'embed';
-	}
-
-	private isDownloadHost(url: string, text = ''): boolean {
-		const u = `${url} ${text}`.toLowerCase();
-		return /gofile|mediafire|pixeldrain|mega\.nz|krakenfiles|racaty|hxfile|mirrored\.to|mp4upload|acefile|zippyshare|anonfiles|buzzheavier|gdrive|drive\.google|solidfiles|dbree|upstream/i.test(
-			u
-		);
 	}
 
 	private titleFromSlug(slug: string): string {
@@ -202,7 +196,6 @@ export class AnoboySource extends BaseAnimeSource implements IAnimeSource {
 		return out;
 	}
 
-	/** Search / series cards (a.abch-series). */
 	private parseSeriesCards($: cheerio.CheerioAPI): Anime[] {
 		const out: Anime[] = [];
 		const seen = new Set<string>();
@@ -545,6 +538,7 @@ export class AnoboySource extends BaseAnimeSource implements IAnimeSource {
 			const t = (raw || '').trim();
 			if (!t) return null;
 			if (/^https?:\/\//i.test(t)) return t;
+			// base64 iframe html
 			try {
 				const decoded = Buffer.from(t, 'base64').toString('utf8');
 				const m =
@@ -585,12 +579,18 @@ export class AnoboySource extends BaseAnimeSource implements IAnimeSource {
 		const raw = $.html() || html;
 		const m3u8 = raw.match(/https?:\/\/[^\s"'<>\\]+?\.m3u8[^\s"'<>\\]*/gi) || [];
 		for (const m of m3u8) {
-			push('Direct HLS', m.replace(/\\u002F/g, '/').replace(/\\+/g, ''), 'hls');
+			const clean = m.replace(/\\u002F/g, '/').replace(/\\+/g, '');
+			if (this.isDownloadHost(clean)) continue;
+			push('Direct HLS', clean, 'hls');
 		}
 		const mp4 = raw.match(/https?:\/\/[^\s"'<>\\]+?\.(mp4|mkv|webm)(\?[^\s"'<>\\]*)?/gi) || [];
 		for (const m of mp4) {
 			const clean = m.replace(/\\u002F/g, '/');
 			if (/preview|thumb|sprite|sample/i.test(clean)) continue;
+			if (this.isDownloadHost(clean)) {
+				push('Mirror', clean, 'download');
+				continue;
+			}
 			push('Direct MP4', clean, 'mp4');
 		}
 
@@ -613,8 +613,9 @@ export class AnoboySource extends BaseAnimeSource implements IAnimeSource {
 					.replace(/\s+/g, ' ')
 					.trim() || '';
 
-			const isDirect = /\.(mp4|mkv|webm)(\?|$)/i.test(href);
-			const isHls = /\.m3u8(\?|$)/i.test(href);
+			const isHls = /\.m3u8(\?|$)/i.test(href) && !this.isDownloadHost(href, hostText);
+			const isDirect =
+				/\.(mp4|mkv|webm)(\?|$)/i.test(href) && !this.isDownloadHost(href, hostText);
 			const isHoster = this.isDownloadHost(href, hostText);
 
 			const labelBase = [quality, hostText || 'Download'].filter(Boolean).join(' · ');
@@ -643,5 +644,3 @@ export class AnoboySource extends BaseAnimeSource implements IAnimeSource {
 		return streams;
 	}
 }
-
-export default AnoboySource;
