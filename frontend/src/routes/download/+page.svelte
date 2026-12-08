@@ -1385,15 +1385,15 @@
 			type="button"
 			onclick={() => setDownloadCategory('comic')}
 			aria-pressed={selectedDownloadCategory === 'comic'}
-			class="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition {selectedDownloadCategory ===
+			class="flex min-w-0 flex-1 items-center justify-center gap-0.5 rounded-lg px-1 py-2 text-sm font-semibold transition sm:gap-2 sm:px-3 {selectedDownloadCategory ===
 			'comic'
 				? 'bg-violet-600 text-white shadow'
 				: 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}"
 		>
-			<BookMarked class="h-4 w-4" />
-			Comic
+			<BookMarked class="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+			<span class="min-w-0 truncate">Comic</span>
 			<span
-				class="rounded-full px-1.5 py-0.5 text-[10px] leading-none {selectedDownloadCategory ===
+				class="shrink-0 rounded-full px-1 py-0.5 text-[10px] leading-none sm:px-1.5 {selectedDownloadCategory ===
 				'comic'
 					? 'bg-white/20 text-white'
 					: 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}"
@@ -1404,15 +1404,15 @@
 			type="button"
 			onclick={() => setDownloadCategory('novel')}
 			aria-pressed={selectedDownloadCategory === 'novel'}
-			class="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition {selectedDownloadCategory ===
+			class="flex min-w-0 flex-1 items-center justify-center gap-0.5 rounded-lg px-1 py-2 text-sm font-semibold transition sm:gap-2 sm:px-3 {selectedDownloadCategory ===
 			'novel'
 				? 'bg-amber-600 text-white shadow'
 				: 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}"
 		>
-			<BookOpen class="h-4 w-4" />
-			Novel
+			<BookOpen class="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+			<span class="min-w-0 truncate">Novel</span>
 			<span
-				class="rounded-full px-1.5 py-0.5 text-[10px] leading-none {selectedDownloadCategory ===
+				class="shrink-0 rounded-full px-1 py-0.5 text-[10px] leading-none sm:px-1.5 {selectedDownloadCategory ===
 				'novel'
 					? 'bg-white/20 text-white'
 					: 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}"
@@ -1423,15 +1423,15 @@
 			type="button"
 			onclick={() => setDownloadCategory('anime')}
 			aria-pressed={selectedDownloadCategory === 'anime'}
-			class="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition {selectedDownloadCategory ===
+			class="flex min-w-0 flex-1 items-center justify-center gap-0.5 rounded-lg px-1 py-2 text-sm font-semibold transition sm:gap-2 sm:px-3 {selectedDownloadCategory ===
 			'anime'
 				? 'bg-sky-600 text-white shadow'
 				: 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}"
 		>
-			<Clapperboard class="h-4 w-4" />
-			Anime
+			<Clapperboard class="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+			<span class="min-w-0 truncate">Anime</span>
 			<span
-				class="rounded-full px-1.5 py-0.5 text-[10px] leading-none {selectedDownloadCategory ===
+				class="shrink-0 rounded-full px-1 py-0.5 text-[10px] leading-none sm:px-1.5 {selectedDownloadCategory ===
 				'anime'
 					? 'bg-white/20 text-white'
 					: 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}"

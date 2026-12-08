@@ -179,6 +179,14 @@ export const GET: RequestHandler = async ({ url }) => {
 		const isHitomi =
 			/hitomi\.la|gold-usergeneratedcontent\.net/i.test(decodedUrl);
 
+		let targetHostname = '';
+		try {
+			targetHostname = new URL(decodedUrl).hostname.toLowerCase();
+		} catch {
+			/* ignore invalid URLs; the normal fetch path will return an error */
+		}
+		const isAnilist = targetHostname === 'anilist.co' || targetHostname.endsWith('.anilist.co');
+
 		const isBlockedWeserv =
 			/ihlv1\.xyz|jfimv2\.xyz/i.test(decodedUrl);
 
@@ -287,6 +295,7 @@ export const GET: RequestHandler = async ({ url }) => {
 
 		const skipWeserv =
 			isHitomi ||
+			isAnilist ||
 			isBlockedWeserv ||
 			isNhentai ||
 			isHentairead ||
