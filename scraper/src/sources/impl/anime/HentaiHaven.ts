@@ -212,10 +212,12 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		);
 	}
 
+	/** True if text looks like a view count / rating / pure number (not a real title) */
 	private isBadTitle(text: string): boolean {
 		const t = text.replace(/\s+/g, ' ').trim();
 		if (!t || t.length < 3) return true;
 		if (/^\d+$/.test(t)) return true;
+		// view counts: 3.82.9M, 1.2K, 4.16.4M, 3.8Uncensored6.8M, etc.
 		if (/^\d[\d.,]*[KkMmBb]?$/.test(t)) return true;
 		if (/\d[\d.,]*[KkMmBb]/.test(t) && t.length < 20) return true;
 		if (/uncensored|views?|rating|score|episode\s*\d+$/i.test(t) && t.length < 25) return true;
@@ -288,6 +290,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			if (!id.startsWith('/watch/') || seen.has(id)) continue;
 			seen.add(id);
 
+			// Collect possible titles, prefer real ones
 			const candidatesTitle: string[] = [
 				$link.attr('title') || '',
 				$link.find('h2, h3, .title, .name, .entry-title, .post-title').first().text(),
@@ -306,6 +309,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 				}
 			}
 
+			// Last resort: clean slug
 			if (!title) {
 				title = this.titleFromSlug(id);
 			}
@@ -337,6 +341,8 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 	// ── Latest ──────────────────────────────────────────────────────────────
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
+
+		// Always prefer the same stable listing endpoint for every page
 		const paths: string[] = [
 			`/watch/?sort=latest&page=${p}`,
 			`/watch/?sort=latest${p === 1 ? '' : `&page=${p}`}`,
@@ -345,6 +351,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			`/page/${p}/`
 		];
 
+		// Only try bare homepage on page 1 as last resort
 		if (p === 1) {
 			paths.push('/');
 		}
@@ -799,3 +806,5 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		return streams;
 	}
 }
+
+export default HentaiHavenSource;
