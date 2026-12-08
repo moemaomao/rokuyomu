@@ -6,12 +6,13 @@
  * Detail  : /watch/{slug}/
  * Episode : /watch/{slug}/episode-{n}/
  *
- * Fix 2026-12-08 (v5):
+ * Fix 2026-12-08 (v6):
  *   - Page 1 prioritaskan path "/" (homepage) karena /watch/?sort=latest page=1 sering kosong / beda struktur
  *   - Page >=2 tetap /watch/?sort=latest&page={n}
  *   - Selector Madara + fallback a[href*="/watch/"]
  *   - Title: prioritaskan slug kalau text jelek (view count dll)
  *   - Jangan skip card hanya karena title jelek → pakai slug
+ *   - Nuclear fallback: harvest semua /watch/{slug}/ via regex kalau card parse < 5 item
  *   - Syntax path sudah benar
  */
 
@@ -253,7 +254,10 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			'.result-item',
 			'.video',
 			'.thumb',
-			'.card'
+			'.card',
+			'.col-6',
+			'.col-md-3',
+			'.col-sm-6'
 		];
 
 		const candidates: cheerio.Cheerio<any>[] = [];
@@ -266,16 +270,16 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			}
 		}
 
-		// Fallback: kumpulkan semua link /watch/ yang valid
-		if (!candidates.length) {
-			$('a[href*="/watch/"]').each((_, el) => {
-				const href = ($(el).attr('href') || '').trim();
-				if (/\/watch\/[^/]+\/?(?:$|\?)/i.test(href) && !/episode-/i.test(href)) {
-					const $parent = $(el).closest('div, article, li, .item, .card, .c-tabs-item__content, .page-item-detail');
-					candidates.push($parent.length ? $parent : $(el));
-				}
-			});
-		}
+		// Always also collect every series link (homepage often uses different wrappers)
+		$('a[href*="/watch/"]').each((_, el) => {
+			const href = ($(el).attr('href') || '').trim();
+			if (/\/watch\/[^/]+\/?(?:$|\?)/i.test(href) && !/episode-/i.test(href)) {
+				const $parent = $(el).closest(
+					'div, article, li, .item, .card, .c-tabs-item__content, .page-item-detail, .col-6, .col-md-3'
+				);
+				candidates.push($parent.length ? $parent : $(el));
+			}
+		});
 
 		for (const $card of candidates) {
 			const $link =
@@ -318,7 +322,10 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 				title = this.titleFromSlug(id);
 			}
 
-			if (!title || this.isBadTitle(title)) continue;
+			// Last resort: still keep if we have a slug-based title
+			if (!title) continue;
+			if (this.isBadTitle(title) && !this.titleFromSlug(id)) continue;
+			if (this.isBadTitle(title)) title = this.titleFromSlug(id) || title;
 
 			const cover = this.extractCover($, $card);
 			const epBadge =
@@ -341,6 +348,30 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			});
 
 			if (out.length >= PER_PAGE_TARGET) break;
+		}
+
+		// Nuclear fallback: pure regex harvest of /watch/{slug}/ from full HTML
+		if (out.length < 5) {
+			const html = $.html() || '';
+			const re = /href=["']([^"']*\/watch\/([^/"'?#]+)\/?)["']/gi;
+			let m: RegExpExecArray | null;
+			while ((m = re.exec(html)) && out.length < PER_PAGE_TARGET) {
+				const rawHref = m[1];
+				const slug = m[2];
+				if (!slug || /episode-/i.test(slug) || /^\d+$/.test(slug)) continue;
+				const id = this.cleanId(rawHref.startsWith('http') ? rawHref : `/watch/${slug}`);
+				if (!id.startsWith('/watch/') || seen.has(id)) continue;
+				seen.add(id);
+				const title = this.titleFromSlug(id);
+				if (!title) continue;
+				out.push({
+					id,
+					title,
+					cover: '',
+					sourceId: this.id,
+					type: 'Hentai'
+				});
+			}
 		}
 
 		return out;
