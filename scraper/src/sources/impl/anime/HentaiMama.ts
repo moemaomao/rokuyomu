@@ -60,12 +60,16 @@ export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
 	}
 
 	private imgSrc($el: cheerio.Cheerio<any>): string {
-		return (
+		const source =
 			$el.attr('data-src') ||
 			$el.attr('data-lazy-src') ||
+			$el.attr('data-original') ||
+			$el.attr('data-srcset') ||
+			$el.attr('srcset') ||
 			$el.attr('src') ||
-			''
-		).trim();
+			'';
+		const url = source.split(',')[0].trim().split(/\s+/)[0];
+		return /^data:image\//i.test(url) ? '' : url;
 	}
 
 	private detectStreamType(url: string): AnimeStreamType {
@@ -438,27 +442,29 @@ export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		};
 
-		let postId =
-			$('#post_report input[name="postid"], #post_report input').eq(4).attr('value') ||
+		const bodyClass = $('body').attr('class') || '';
+		const postId =
+			$('#post_report input[name="postid"]').attr('value') ||
+			$('#post_report input').eq(4).attr('value') ||
 			$('input[name="post_id"], input#post_id').attr('value') ||
-			$('[data-id]').first().attr('data-id') ||
+			$('[data-postid]').first().attr('data-postid') ||
+			bodyClass.match(/\bpostid-(\d+)\b/i)?.[1] ||
+			$('article[id^="post-"]').attr('id')?.match(/^post-(\d+)$/i)?.[1] ||
 			'';
 
-		if (!postId) {
-			const m =
-				html.match(/a\s*:\s*['"](\d+)['"]/) ||
-				html.match(/data-id=["'](\d+)["']/) ||
-				html.match(/post-(\d+)/) ||
-				html.match(/"postid"\s*:\s*"?(\d+)"?/i);
-			if (m) postId = m[1];
-		}
+		const postIdMatch =
+			html.match(/a\s*:\s*['"](\d+)['"]/) ||
+			html.match(/data-id=["'](\d+)["']/) ||
+			html.match(/post-(\d+)/) ||
+			html.match(/"postid"\s*:\s*"?(\d+)"?/i);
+		const resolvedPostId = postId || postIdMatch?.[1] || '';
 
-		if (postId) {
+		if (resolvedPostId) {
 			try {
 				const ajaxUrl = this.absUrl('/wp-admin/admin-ajax.php');
 				const body = new URLSearchParams({
 					action: 'get_player_contents',
-					a: postId
+					a: resolvedPostId
 				});
 				const res = await fetch(ajaxUrl, {
 					method: 'POST',
@@ -476,12 +482,46 @@ export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
 				if (res.ok) {
 					const raw = await res.text();
 					if (raw && !/just a moment|cf-browser-verification|challenge-platform/i.test(raw)) {
+						const getPlayerMarkup = (value: unknown): string[] => {
+							if (typeof value === 'string') {
+								try {
+									const nested = JSON.parse(value);
+									if (nested !== value) return getPlayerMarkup(nested);
+								} catch {
+									return [value];
+								}
+								return [value];
+							}
+							if (Array.isArray(value)) {
+								return value.flatMap(getPlayerMarkup);
+							}
+							if (value && typeof value === 'object') {
+								const payload = value as Record<string, unknown>;
+								return [
+									'data',
+									'html',
+									'content',
+									'contents',
+									'player',
+									'players',
+									'embed',
+									'iframe',
+									'url',
+									'src',
+									'file',
+									'sources'
+								]
+									.flatMap((key) =>
+										payload[key] === undefined ? [] : getPlayerMarkup(payload[key])
+									);
+							}
+							return [];
+						};
+
 						let list: string[] = [];
 						try {
 							const cleaned = raw.replace(/\\\//g, '/');
-							const parsed = JSON.parse(cleaned);
-							if (Array.isArray(parsed)) list = parsed.map(String);
-							else if (typeof parsed === 'string') list = [parsed];
+							list = getPlayerMarkup(JSON.parse(cleaned));
 						} catch {
 							list = [raw];
 						}
@@ -491,20 +531,30 @@ export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
 							const src =
 								$chunk('iframe').first().attr('src') ||
 								$chunk('iframe').first().attr('data-src') ||
+								$chunk('iframe').first().attr('data-lazy-src') ||
+								$chunk('iframe').first().attr('data-url') ||
 								$chunk('video source').first().attr('src') ||
 								$chunk('video').first().attr('src') ||
 								'';
 							if (src) {
 								push(`Mirror ${i + 1}`, src);
 							} else {
-								const urlMatch = String(chunk).match(/https?:\/\/[^\s"'<>]+/i);
-								if (urlMatch) push(`Mirror ${i + 1}`, urlMatch[0]);
+								const normalizedChunk = String(chunk)
+									.replace(/\\u002F/gi, '/')
+									.replace(/\\\//g, '/')
+									.replace(/&amp;/g, '&');
+								const urlMatch = normalizedChunk.match(
+									/(?:src|file|url|embed)\s*[:=]\s*["']?(https?:\/\/[^\s"'<>]+)/i
+								) || normalizedChunk.match(/https?:\/\/[^\s"'<>]+/i);
+								if (urlMatch) push(`Mirror ${i + 1}`, urlMatch[1] || urlMatch[0]);
 							}
 						});
+					} else {
+						console.warn(`[hentaimama] player request failed: ${res.status} ${res.statusText}`);
 					}
 				}
-			} catch {
-				/* ajax optional */
+			} catch (error) {
+				console.warn('[hentaimama] player request failed:', error);
 			}
 		}
 
@@ -512,11 +562,40 @@ export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
 			$(
 				'#pembed iframe, .player-embed iframe, .playerarea iframe, #player-embed iframe, #embed_holder iframe, .video-content iframe, iframe'
 			).each((i, el) => {
-				const src = ($(el).attr('src') || $(el).attr('data-src') || '').trim();
+				const src = (
+					$(el).attr('src') ||
+					$(el).attr('data-src') ||
+					$(el).attr('data-lazy-src') ||
+					$(el).attr('data-url') ||
+					$(el).attr('data-embed') ||
+					''
+				).trim();
 				if (!src) return;
 				push(`Default ${i + 1}`, src);
 			});
 		}
+
+		$('[data-src], [data-url], [data-embed], [data-player], [data-video]').each((i, el) => {
+			const $el = $(el);
+			const src =
+				$el.attr('data-src') ||
+				$el.attr('data-url') ||
+				$el.attr('data-embed') ||
+				$el.attr('data-player') ||
+				$el.attr('data-video') ||
+				'';
+			if (/^https?:\/\//i.test(src)) push(`Player ${i + 1}`, src);
+		});
+
+		const rawHtml = html.replace(/\\u002F/gi, '/').replace(/\\\//g, '/');
+		const directStreams =
+			rawHtml.match(/https?:\/\/[^\s"'<>\\]+?\.m3u8[^\s"'<>\\]*/gi) ||
+			[];
+		directStreams.forEach((url, i) => push(`HLS ${i + 1}`, url, 'hls'));
+		const directVideos =
+			rawHtml.match(/https?:\/\/[^\s"'<>\\]+?\.(?:mp4|mkv|webm)(?:\?[^\s"'<>\\]*)?/gi) ||
+			[];
+		directVideos.forEach((url, i) => push(`Video ${i + 1}`, url, 'mp4'));
 
 		$('a[href]').each((_, el) => {
 			const $a = $(el);
