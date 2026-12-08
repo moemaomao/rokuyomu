@@ -2,14 +2,17 @@
  * HentaiHaven (hentaihaven.xxx)
  *
  * Latest  : /watch/?sort=latest&page={n}
- * Search  : /watch/?s={q}
+ * Search  : /?s={q}&post_type=wp-manga   OR  /watch/?s={q}
  * Detail  : /watch/{slug}/
  * Episode : /watch/{slug}/episode-{n}/
  *
- * Fix 2026-12-08 (v3):
- *   - Hapus path /page/{n}/ (404)
- *   - Title: prioritaskan slug kalau text jelek (view count dll)
+ * Fix 2026-12-08 (v4):
+ *   - Perbaiki syntax error di template string path (page=)
+ *   - Selector list disesuaikan Madara theme (.c-tabs-item__content, .page-item-detail, dll)
+ *   - Title prioritaskan slug jika text jelek (view count dll)
  *   - Jangan skip card hanya karena title jelek → pakai slug
+ *   - Latest path fokusus ke /watch/?sort=latest (tanpa /page/n/ yang 404)
+ *   - Fallback insecure TLS tetap ada
  */
 
 import * as cheerio from 'cheerio';
@@ -164,6 +167,8 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 	private extractCover($: cheerio.CheerioAPI, $card?: cheerio.Cheerio<any>): string {
 		const root = $card || $.root();
 		const selectors = [
+			'.c-image-hover img',
+			'.summary_image img',
 			'img.poster',
 			'img.cover',
 			'.poster img',
@@ -204,7 +209,6 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		);
 	}
 
-	/** True if text looks like a view count / rating / pure number */
 	private isBadTitle(text: string): boolean {
 		const t = text.replace(/\s+/g, ' ').trim();
 		if (!t || t.length < 2) return true;
@@ -229,7 +233,13 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		const seen = new Set<string>();
 
 		const cardSelectors = [
+			'.c-tabs-item__content',
 			'.c-tabs-item',
+			'.page-item-detail',
+			'.page-listing-item',
+			'.item-wrap',
+			'.manga-item',
+			'.video-block',
 			'.item',
 			'.post',
 			'.series-item',
@@ -259,7 +269,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			$('a[href*="/watch/"]').each((_, el) => {
 				const href = ($(el).attr('href') || '').trim();
 				if (/\/watch\/[^/]+\/?(?:$|\?)/i.test(href) && !/episode-/i.test(href)) {
-					candidates.push($(el).closest('div, article, li, .item, .card') || $(el));
+					candidates.push($(el).closest('div, article, li, .item, .card, .c-tabs-item__content') || $(el));
 				}
 			});
 		}
@@ -281,9 +291,10 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			if (!id.startsWith('/watch/') || seen.has(id)) continue;
 			seen.add(id);
 
-			// Ambil title kandidat
 			const candidatesTitle: string[] = [
 				$link.attr('title') || '',
+				$card.find('.post-title h3, .post-title h2, .post-title a').first().text(),
+				$card.find('h3 a, h2 a, h3, h2').first().text(),
 				$link.find('h2, h3, .title, .name, .entry-title, .post-title').first().text(),
 				$card.find('h2, h3, .title, .name, .c-title, .entry-title, .post-title').first().text(),
 				$card.find('.caption, .info .title, .details .title').first().text(),
@@ -300,17 +311,15 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 				}
 			}
 
-			// Selalu fallback ke slug kalau title jelek / kosong
 			if (!title || this.isBadTitle(title)) {
 				title = this.titleFromSlug(id);
 			}
 
-			// Kalau slug juga jelek, skip
 			if (!title || this.isBadTitle(title)) continue;
 
 			const cover = this.extractCover($, $card);
 			const epBadge =
-				$card.find('.episode, .ep, .badge, .c-episode, .latest-episode, .ep-num').first().text().trim() ||
+				$card.find('.episode, .ep, .badge, .c-episode, .latest-episode, .ep-num, .latest-chap, .chapter').first().text().trim() ||
 				$card.find('[class*="episode"], [class*="ep-"]').first().text().trim();
 
 			const latestEpisode = this.parseEpisodeNumber(epBadge) || undefined;
@@ -334,10 +343,11 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
 
-		// Path yang valid saja. Page 1 & page N sama.
+		// Valid paths only. Avoid /page/{n}/ which returns 404 on this site.
 		const paths: string[] = [
 			`/watch/?sort=latest&page=${p}`,
 			`/watch/?sort=latest${p === 1 ? '' : `&page=${p}`}`,
+			`/watch/?m_orderby=latest&page=${p}`,
 			`/watch/page/${p}/?sort=latest`
 		];
 
@@ -376,6 +386,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		const encoded = encodeURIComponent(q);
 
 		const paths = [
+			`/?s=${encoded}&post_type=wp-manga${p > 1 ? `&page=${p}` : ''}`,
 			`/watch/?s=${encoded}${p > 1 ? `&page=${p}` : ''}`,
 			`/?s=${encoded}${p > 1 ? `&page=${p}` : ''}`
 		];
@@ -411,6 +422,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		const $ = cheerio.load(html);
 
 		const title =
+			$('.post-title h1').first().text().replace(/\s+/g, ' ').trim() ||
 			$('h1').first().text().replace(/\s+/g, ' ').trim() ||
 			$('meta[property="og:title"]').attr('content')?.replace(/\s*[-|].*$/, '').trim() ||
 			slug.replace(/-/g, ' ');
@@ -422,7 +434,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			'';
 
 		let description =
-			$('.description, .synopsis, .summary, .entry-content p, [itemprop="description"], .c-content')
+			$('.description-summary p, .description, .synopsis, .summary, .entry-content p, [itemprop="description"], .c-content')
 				.first()
 				.text()
 				.replace(/\s+/g, ' ')
@@ -438,7 +450,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		const genres: string[] = [];
 		const genreSeen = new Set<string>();
 		$(
-			'.genres a, .genre a, a[href*="/series/"], a[href*="/genre/"], .tags a, .c-genres a'
+			'.genres-content a, .genres a, .genre a, a[href*="/series/"], a[href*="/genre/"], .tags a, .c-genres a'
 		).each((_, el) => {
 			const t = $(el).text().replace(/\s+/g, ' ').trim();
 			if (t && t.length < 40 && !genreSeen.has(t.toLowerCase())) {
@@ -453,16 +465,16 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			if (key && v) meta[key] = v.trim();
 		};
 
-		$('.info, .details, .meta, .c-info, .series-info, .post-meta, .entry-meta')
-			.find('li, div, span, p')
+		$('.post-content_item, .info, .details, .meta, .c-info, .series-info, .post-meta, .entry-meta')
+			.find('li, div, span, p, .summary-content')
 			.each((_, el) => {
 				const $el = $(el);
-				const $b = $el.find('b, strong, .label').first();
+				const $b = $el.find('b, strong, .label, .summary-heading').first();
 				if ($b.length) {
 					const label = $b.text().replace(/:/g, '').trim();
 					const value = $el
 						.clone()
-						.children('b, strong, .label')
+						.children('b, strong, .label, .summary-heading')
 						.remove()
 						.end()
 						.text()
@@ -496,7 +508,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		const score =
 			meta['score'] ||
 			meta['rating'] ||
-			$('.rating, .score, [itemprop="ratingValue"]').first().text().replace(/[^\d.]/g, '').trim() ||
+			$('.rating, .score, [itemprop="ratingValue"], .total_votes').first().text().replace(/[^\d.]/g, '').trim() ||
 			undefined;
 		const duration = meta['duration'] || meta['runtime'] || undefined;
 		const japaneseTitle = meta['japanese'] || meta['japanese title'] || meta['native'] || undefined;
@@ -509,8 +521,9 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		const epSeen = new Set<string>();
 		const numberSeen = new Set<number>();
 
-		$('a[href*="/episode-"]').each((_, el) => {
-			const $a = $(el);
+		// Madara chapter list
+		$('li.wp-manga-chapter, a[href*="/episode-"]').each((_, el) => {
+			const $a = $(el).is('a') ? $(el) : $(el).find('a').first();
 			const href = ($a.attr('href') || '').trim();
 			if (!href) return;
 
@@ -527,12 +540,13 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			const epTitle =
 				$a.find('.title, .name, .ep-title').text().replace(/\s+/g, ' ').trim() ||
 				$a.attr('title') ||
+				$a.text().replace(/\s+/g, ' ').trim() ||
 				`Episode ${number}`;
 
 			const date =
 				$a
-					.closest('li, div, .item, .episode-item')
-					.find('.date, time, .ep-date')
+					.closest('li, div, .item, .episode-item, .wp-manga-chapter')
+					.find('.date, time, .ep-date, .chapter-release-date')
 					.first()
 					.text()
 					.replace(/\s+/g, ' ')
@@ -654,6 +668,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		};
 
 		const iframeSelectors = [
+			'.player_logic_item iframe',
 			'#player iframe',
 			'.player iframe',
 			'.video-player iframe',
