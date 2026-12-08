@@ -530,6 +530,41 @@ export class GogoanimeSource extends BaseAnimeSource implements IAnimeSource {
 		};
 	}
 
+	private async resolvePlayerEmbed(playerUrl: string): Promise<string | null> {
+		const abs = this.absUrl(playerUrl);
+		if (!abs) return null;
+
+		if (!/gogoanime\.by\/player\//i.test(abs) && !/\/player\/\?source=embed/i.test(abs)) {
+			return abs;
+		}
+
+		try {
+			const html = await this.fetchHtml(abs);
+
+			if (!html || /access denied|domain is not allowed/i.test(html)) {
+				return null;
+			}
+
+			const m =
+				html.match(
+					/<iframe[^>]+src=["'](https?:\/\/(?!gogoanime\.by)[^"']+)["']/i
+				) ||
+				html.match(
+					/src=["'](https?:\/\/(?:megaplay|vidtube|vidplay|vidstreaming|streamwish|filemoon|dood|mp4upload)[^"']+)["']/i
+				) ||
+				html.match(/src=["'](https?:\/\/[^"']+\/stream\/[^"']+)["']/i);
+
+			if (m?.[1]) return m[1].trim();
+
+			const any = html.match(/<iframe[^>]+src=["'](https?:\/\/[^"']+)["']/i);
+			if (any?.[1] && !/gogoanime\.by/i.test(any[1])) return any[1].trim();
+		} catch {
+			/* ignore */
+		}
+
+		return null;
+	}
+
 	async getEpisodeStreams(
 		episodeId: string,
 		_options?: { resolveEmbeds?: boolean }
@@ -560,6 +595,9 @@ export class GogoanimeSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		};
 
+		type Mirror = { label: string; playerUrl: string };
+		const mirrors: Mirror[] = [];
+
 		$('.player-type-link[data-src], li.player-type-link[data-src], [data-src*="/player/"]').each(
 			(_, el) => {
 				const $el = $(el);
@@ -580,18 +618,29 @@ export class GogoanimeSource extends BaseAnimeSource implements IAnimeSource {
 						? `${name} (${typeAttr.toUpperCase()})`
 						: name;
 
-				push(label, src);
+				mirrors.push({ label, playerUrl: src });
 			}
 		);
 
 		const iframeSrc =
 			($('#player iframe').attr('src') || '').trim() ||
 			($('.player-embed iframe').attr('src') || '').trim() ||
-			($('iframe[src*="/player/"]').attr('src') || '').trim() ||
-			($('iframe').not('[src="javascript:false"]').first().attr('src') || '').trim();
+			($('iframe[src*="/player/"]').attr('src') || '').trim();
 
 		if (iframeSrc && !/^javascript:/i.test(iframeSrc)) {
-			push('Default', iframeSrc);
+			mirrors.push({ label: 'Default', playerUrl: iframeSrc });
+		}
+
+		const batch = mirrors.slice(0, 12);
+		const resolved = await Promise.all(
+			batch.map(async (m) => {
+				const real = await this.resolvePlayerEmbed(m.playerUrl);
+				return { label: m.label, url: real || m.playerUrl, resolved: !!real };
+			})
+		);
+
+		for (const r of resolved) {
+			push(r.label, r.url);
 		}
 
 		$('a[href*="download"], .download a, .listlink a, a[href*="gdrive"], a[href*="mediafire"]').each(
@@ -613,3 +662,4 @@ export class GogoanimeSource extends BaseAnimeSource implements IAnimeSource {
 }
 
 export default GogoanimeSource;
+
