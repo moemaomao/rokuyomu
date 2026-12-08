@@ -244,6 +244,7 @@ export const SOURCE_META: Record<string, SourceMeta> = {
 	anikoto: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
 	reanime: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
 	anichi: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
+	anikura: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
 };
 
 export const DEFAULT_META: SourceMeta = {
