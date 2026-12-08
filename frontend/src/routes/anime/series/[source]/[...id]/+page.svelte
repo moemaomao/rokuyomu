@@ -767,6 +767,9 @@
 					streams = [offlineStream];
 					activeStream = offlineStream;
 					if (request !== streamRequest) return;
+					streamsLoading = false;
+					await tick();
+					if (request !== streamRequest) return;
 					await attachActiveStream();
 					return;
 				}
@@ -781,6 +784,9 @@
 			const downloads = streams.filter((s) => s.type === 'download');
 			activeStream = playable[0] || null;
 			activeDownload = downloads[0] || null;
+			if (request !== streamRequest) return;
+			streamsLoading = false;
+			await tick();
 			if (request !== streamRequest) return;
 			await attachActiveStream();
 			if (request !== streamRequest) return;
@@ -825,6 +831,9 @@
 			const downloads = streams.filter((stream) => stream.type === 'download');
 			activeStream = playable[0] || null;
 			activeDownload = downloads[0] || null;
+			if (request !== streamRequest) return;
+			streamsLoading = false;
+			await tick();
 			if (request !== streamRequest) return;
 			await attachActiveStream();
 			if (request !== streamRequest) return;
