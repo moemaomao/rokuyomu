@@ -17,7 +17,7 @@
  *   - Target 24 titles on homepage listing
  *   - Prefer embed iframe (playable) over misclassified HLS
  *   - Page 1 now uses the same stable /watch/?sort=latest path as page 2+
- *   - Title fallback improved to avoid pure numeric titles
+ *   - Title fallback improved to avoid pure numeric / view-count titles
  */
 
 import * as cheerio from 'cheerio';
@@ -181,13 +181,16 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			'.c-image img',
 			'img[itemprop="image"]',
 			'.series-poster img',
+			'img[src*="cover"]',
+			'img[src*="poster"]',
+			'img[src*="thumb"]',
 			'img'
 		];
 
 		for (const sel of selectors) {
 			const $img = root.find(sel).first();
 			const src = this.imgSrc($img);
-			if (src && !/favicon|logo|sprite|emoji|avatar|badge|placeholder/i.test(src)) {
+			if (src && !/favicon|logo|sprite|emoji|avatar|badge|placeholder|blank|1x1|pixel/i.test(src)) {
 				return this.absUrl(src);
 			}
 		}
@@ -209,6 +212,25 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		);
 	}
 
+	private isBadTitle(text: string): boolean {
+		const t = text.replace(/\s+/g, ' ').trim();
+		if (!t || t.length < 3) return true;
+		if (/^\d+$/.test(t)) return true;
+		if (/^\d[\d.,]*[KkMmBb]?$/.test(t)) return true;
+		if (/\d[\d.,]*[KkMmBb]/.test(t) && t.length < 20) return true;
+		if (/uncensored|views?|rating|score|episode\s*\d+$/i.test(t) && t.length < 25) return true;
+		return false;
+	}
+
+	private titleFromSlug(id: string): string {
+		const slug = decodeURIComponent(id.split('/').pop() || '');
+		if (!slug || /^\d+$/.test(slug)) return '';
+		return slug
+			.replace(/-/g, ' ')
+			.replace(/\b\w/g, (c) => c.toUpperCase())
+			.trim();
+	}
+
 	private parseListCards($: cheerio.CheerioAPI): Anime[] {
 		const out: Anime[] = [];
 		const seen = new Set<string>();
@@ -223,7 +245,11 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			'.c-blog_item',
 			'article',
 			'.grid-item',
-			'.browse-item'
+			'.browse-item',
+			'.result-item',
+			'.video',
+			'.thumb',
+			'.card'
 		];
 
 		const candidates: cheerio.Cheerio<any>[] = [];
@@ -240,7 +266,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			$('a[href*="/watch/"]').each((_, el) => {
 				const href = ($(el).attr('href') || '').trim();
 				if (/\/watch\/[^/]+\/?(?:$|\?)/i.test(href) && !/episode-/i.test(href)) {
-					candidates.push($(el).closest('div, article, li, .item') || $(el));
+					candidates.push($(el).closest('div, article, li, .item, .card') || $(el));
 				}
 			});
 		}
@@ -262,24 +288,29 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			if (!id.startsWith('/watch/') || seen.has(id)) continue;
 			seen.add(id);
 
-			let title =
-				$link.attr('title')?.replace(/\s+/g, ' ').trim() ||
-				$link.find('h2, h3, .title, .name, .entry-title').first().text().replace(/\s+/g, ' ').trim() ||
-				$card.find('h2, h3, .title, .name, .c-title, .entry-title').first().text().replace(/\s+/g, ' ').trim() ||
-				$link.text().replace(/\s+/g, ' ').trim() ||
-				'';
+			const candidatesTitle: string[] = [
+				$link.attr('title') || '',
+				$link.find('h2, h3, .title, .name, .entry-title, .post-title').first().text(),
+				$card.find('h2, h3, .title, .name, .c-title, .entry-title, .post-title').first().text(),
+				$card.find('.caption, .info .title, .details .title').first().text(),
+				$link.text()
+			]
+				.map((t) => t.replace(/\s+/g, ' ').trim())
+				.filter(Boolean);
 
-			// Skip pure numeric / too short titles
-			if (!title || title.length < 3 || /^\d+$/.test(title)) {
-				const slug = decodeURIComponent(id.split('/').pop() || '')
-					.replace(/-/g, ' ')
-					.replace(/\b\w/g, (c) => c.toUpperCase());
-				if (slug && slug.length >= 3 && !/^\d+$/.test(slug)) {
-					title = slug;
-				} else {
-					continue;
+			let title = '';
+			for (const t of candidatesTitle) {
+				if (!this.isBadTitle(t)) {
+					title = t;
+					break;
 				}
 			}
+
+			if (!title) {
+				title = this.titleFromSlug(id);
+			}
+
+			if (!title || this.isBadTitle(title)) continue;
 
 			const cover = this.extractCover($, $card);
 			const epBadge =
@@ -306,14 +337,17 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 	// ── Latest ──────────────────────────────────────────────────────────────
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
-
-		const paths = [
+		const paths: string[] = [
 			`/watch/?sort=latest&page=${p}`,
-			`/watch/?sort=latest${p > 1 ? `&page=${p}` : ''}`,
-			p === 1 ? '/' : null,
+			`/watch/?sort=latest${p === 1 ? '' : `&page=${p}`}`,
 			`/watch/page/${p}/?sort=latest`,
+			`/page/${p}/?sort=latest`,
 			`/page/${p}/`
-		].filter(Boolean) as string[];
+		];
+
+		if (p === 1) {
+			paths.push('/');
+		}
 
 		for (const path of paths) {
 			try {
@@ -328,7 +362,10 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 				}
 				const $ = cheerio.load(html);
 				const list = this.parseListCards($);
-				if (list.length) return list.slice(0, PER_PAGE_TARGET);
+				if (list.length) {
+					console.log(`[hentaihaven] got ${list.length} items from ${path}`);
+					return list.slice(0, PER_PAGE_TARGET);
+				}
 			} catch (e) {
 				console.warn('[hentaihaven] latest failed on', path, e);
 			}

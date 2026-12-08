@@ -639,5 +639,3 @@ export class AnichinSource extends BaseAnimeSource implements IAnimeSource {
 		return streams;
 	}
 }
-
-export default AnichinSource;

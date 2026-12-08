@@ -413,5 +413,3 @@ export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
 		return streams;
 	}
 }
-
-export default HanimeSource;

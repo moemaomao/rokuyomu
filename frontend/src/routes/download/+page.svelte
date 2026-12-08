@@ -70,8 +70,12 @@
 			? []
 			: items.filter((item) => entryIsNovel(item) === (selectedDownloadCategory === 'novel'))
 	);
-	let comicDownloadCount = $derived(items.filter((item) => !entryIsNovel(item)).length);
-	let novelDownloadCount = $derived(items.filter((item) => entryIsNovel(item)).length);
+	let comicDownloadCount = $derived(
+		new Set(items.filter((item) => !entryIsNovel(item)).map((item) => item.key)).size
+	);
+	let novelDownloadCount = $derived(
+		new Set(items.filter((item) => entryIsNovel(item)).map((item) => item.key)).size
+	);
 	let prefs = $state<AppPreferences>(getPreferences());
 	let busy = $state(false);
 	let offlineMangaCount = $state(0);
@@ -1409,7 +1413,7 @@
 				'anime'
 					? 'bg-white/20 text-white'
 					: 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}"
-				>{offlineAnimeEpisodes.length}</span
+				>{offlineAnimeGroups.length}</span
 			>
 		</button>
 	</div>

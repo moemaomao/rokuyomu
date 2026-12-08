@@ -773,5 +773,3 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 		return streams;
 	}
 }
-
-export default SamehadakuSource;

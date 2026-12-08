@@ -976,5 +976,3 @@ export class AnisailSource extends BaseAnimeSource {
 		return streams;
 	}
 }
-
-export default AnisailSource;

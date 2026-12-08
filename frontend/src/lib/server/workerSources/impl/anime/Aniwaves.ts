@@ -603,5 +603,3 @@ export class AniwavesSource extends BaseAnimeSource implements IAnimeSource {
 		return streams;
 	}
 }
-
-export default AniwavesSource;
