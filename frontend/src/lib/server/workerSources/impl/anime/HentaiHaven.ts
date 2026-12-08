@@ -6,13 +6,14 @@
  * Detail  : /watch/{slug}/
  * Episode : /watch/{slug}/episode-{n}/
  *
- * Fix 2026-12-08 (v8):
+ * Fix 2026-12-08 (v9):
  *   - Page 1 prioritaskan path "/" (homepage) karena /watch/?sort=latest page=1 sering kosong / beda struktur
  *   - Page >=2 tetap /watch/?sort=latest&page={n}
  *   - Selector Madara + fallback a[href*="/watch/"]
  *   - Title: prioritaskan slug kalau text jelek (view count dll)
  *   - Jangan skip card hanya karena title jelek → pakai slug
  *   - Nuclear fallback: harvest semua /watch/{slug}/ via regex kalau card parse < 5 item
+ *   - Episodes: filter by series slug only (hindari episode serial lain di sidebar)
  *   - Streams: embed selalu didaftarkan dulu; player-logic API + iframe HLS; header Referer iframe untuk octopusmanifest
  *   - Syntax path sudah benar
  */
@@ -376,6 +377,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
+
 		const paths: string[] =
 			p === 1
 				? [
@@ -558,14 +560,20 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		const episodes: AnimeEpisode[] = [];
 		const epSeen = new Set<string>();
 		const numberSeen = new Set<number>();
+		const slugLower = slug.toLowerCase();
+		const belongsToSeries = (idPath: string): boolean => {
+			const p = idPath.toLowerCase();
+			return p.includes(`/watch/${slugLower}/`) || p.includes(`/watch/${slugLower}?`);
+		};
 
-		$('li.wp-manga-chapter, a[href*="/episode-"]').each((_, el) => {
+		$('li.wp-manga-chapter, .listing-chapters_wrap a, .version-chap a, a[href*="/episode-"]').each((_, el) => {
 			const $a = $(el).is('a') ? $(el) : $(el).find('a').first();
 			const href = ($a.attr('href') || '').trim();
 			if (!href) return;
 
 			const id = this.cleanId(href);
 			if (!/\/episode-\d+/i.test(id)) return;
+			if (!belongsToSeries(id)) return;
 			if (epSeen.has(id)) return;
 
 			const number = this.episodeNumberFromPath(id);
@@ -580,6 +588,15 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 				$a.text().replace(/\s+/g, ' ').trim() ||
 				`Episode ${number}`;
 
+			let cleanTitle = epTitle
+				.replace(/\s+/g, ' ')
+				.replace(/Overflow\s*Episode/i, 'Episode')
+				.replace(/EP\s*0*(\d+)\s*Episode/i, 'Episode $1')
+				.trim();
+			if (!/episode/i.test(cleanTitle) || cleanTitle.length > 80) {
+				cleanTitle = `Episode ${number}`;
+			}
+
 			const date =
 				$a
 					.closest('li, div, .item, .episode-item, .wp-manga-chapter')
@@ -591,7 +608,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 
 			episodes.push({
 				id,
-				title: epTitle.includes(String(number)) ? epTitle : `Episode ${number}`,
+				title: cleanTitle.includes(String(number)) ? cleanTitle : `Episode ${number}`,
 				number,
 				date
 			});
@@ -599,7 +616,10 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 
 		if (!episodes.length) {
 			const bodyText = $('body').html() || '';
-			const re = /\/watch\/[^"'>\s]+\/episode-(\d+)/gi;
+			const re = new RegExp(
+				`/watch/${slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/episode-(\\d+)`,
+				'gi'
+			);
 			let m: RegExpExecArray | null;
 			while ((m = re.exec(bodyText))) {
 				const num = parseInt(m[1], 10);
@@ -655,6 +675,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		return items.length ? items : undefined;
 	}
 
+	// ── Streams ─────────────────────────────────────────────────────────────
 	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
 		const path = this.cleanId(episodeId);
 		const pagePath = path.endsWith('/') ? path : `${path}/`;
@@ -699,6 +720,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 
 			if (type === 'hls') {
 				headers['Accept'] = '*/*';
+				// octopusmanifest / similar CDNs often need site referer
 				if (!headers['Referer']) headers['Referer'] = this.baseUrl + '/';
 			}
 
@@ -808,6 +830,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 					}
 				}
 
+				// Also scan for direct m3u8/mp4 inside iframe HTML
 				const iframeM3u8 = iframeHtml.match(/https?:\/\/[^\s"'<>\\]+?\.m3u8[^\s"'<>\\]*/gi) || [];
 				for (const m of iframeM3u8) {
 					const clean = m.replace(/\\u002F/g, '/').replace(/\\+/g, '');
