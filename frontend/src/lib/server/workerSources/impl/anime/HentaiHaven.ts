@@ -2,14 +2,14 @@
  * HentaiHaven (hentaihaven.xxx)
  *
  * Latest  : /watch/?sort=latest&page={n}
- * Search  : /?s={q}  or  /watch/?s={q}
+ * Search  : /watch/?s={q}
  * Detail  : /watch/{slug}/
  * Episode : /watch/{slug}/episode-{n}/
  *
- * Fix 2026-12-08:
- *   - Hapus path /page/{n}/ yang 404
- *   - Page 1 & page N pakai path yang sama (/watch/?sort=latest...)
- *   - Title filter ketat (hindari view count seperti 3.82.9M)
+ * Fix 2026-12-08 (v3):
+ *   - Hapus path /page/{n}/ (404)
+ *   - Title: prioritaskan slug kalau text jelek (view count dll)
+ *   - Jangan skip card hanya karena title jelek → pakai slug
  */
 
 import * as cheerio from 'cheerio';
@@ -204,15 +204,14 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		);
 	}
 
-	/** True if text looks like a view count / rating / pure number (not a real title) */
+	/** True if text looks like a view count / rating / pure number */
 	private isBadTitle(text: string): boolean {
 		const t = text.replace(/\s+/g, ' ').trim();
-		if (!t || t.length < 3) return true;
+		if (!t || t.length < 2) return true;
 		if (/^\d+$/.test(t)) return true;
-		// view counts: 3.82.9M, 1.2K, 4.16.4M, 3.8Uncensored6.8M, etc.
 		if (/^\d[\d.,]*[KkMmBb]?$/.test(t)) return true;
-		if (/\d[\d.,]*[KkMmBb]/.test(t) && t.length < 20) return true;
-		if (/uncensored|views?|rating|score|episode\s*\d+$/i.test(t) && t.length < 25) return true;
+		if (/\d[\d.,]*[KkMmBb]/.test(t) && t.length < 18) return true;
+		if (/^(uncensored|views?|rating|score)$/i.test(t)) return true;
 		return false;
 	}
 
@@ -282,6 +281,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			if (!id.startsWith('/watch/') || seen.has(id)) continue;
 			seen.add(id);
 
+			// Ambil title kandidat
 			const candidatesTitle: string[] = [
 				$link.attr('title') || '',
 				$link.find('h2, h3, .title, .name, .entry-title, .post-title').first().text(),
@@ -300,10 +300,12 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 				}
 			}
 
-			if (!title) {
+			// Selalu fallback ke slug kalau title jelek / kosong
+			if (!title || this.isBadTitle(title)) {
 				title = this.titleFromSlug(id);
 			}
 
+			// Kalau slug juga jelek, skip
 			if (!title || this.isBadTitle(title)) continue;
 
 			const cover = this.extractCover($, $card);
@@ -332,6 +334,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
 
+		// Path yang valid saja. Page 1 & page N sama.
 		const paths: string[] = [
 			`/watch/?sort=latest&page=${p}`,
 			`/watch/?sort=latest${p === 1 ? '' : `&page=${p}`}`,
@@ -351,11 +354,8 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 				}
 				const $ = cheerio.load(html);
 				const list = this.parseListCards($);
-				if (list.length) {
-					console.log(`[hentaihaven] got ${list.length} items from ${path}`);
-					return list.slice(0, PER_PAGE_TARGET);
-				}
-				console.warn('[hentaihaven] 0 items from', path);
+				console.log(`[hentaihaven] path=${path} → ${list.length} items`);
+				if (list.length) return list.slice(0, PER_PAGE_TARGET);
 			} catch (e) {
 				console.warn('[hentaihaven] latest failed on', path, e);
 			}
@@ -377,8 +377,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 
 		const paths = [
 			`/watch/?s=${encoded}${p > 1 ? `&page=${p}` : ''}`,
-			`/?s=${encoded}${p > 1 ? `&page=${p}` : ''}`,
-			`/search/?q=${encoded}${p > 1 ? `&page=${p}` : ''}`
+			`/?s=${encoded}${p > 1 ? `&page=${p}` : ''}`
 		];
 
 		for (const path of paths) {
