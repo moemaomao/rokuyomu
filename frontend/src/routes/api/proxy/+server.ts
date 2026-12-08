@@ -185,7 +185,11 @@ export const GET: RequestHandler = async ({ url }) => {
 		} catch {
 			/* ignore invalid URLs; the normal fetch path will return an error */
 		}
-		const isAnilist = targetHostname === 'anilist.co' || targetHostname.endsWith('.anilist.co');
+		const isAnimeMetadataCdn =
+			targetHostname === 'anilist.co' ||
+			targetHostname.endsWith('.anilist.co') ||
+			targetHostname === 'myanimelist.net' ||
+			targetHostname.endsWith('.myanimelist.net');
 
 		const isBlockedWeserv =
 			/ihlv1\.xyz|jfimv2\.xyz/i.test(decodedUrl);
@@ -293,7 +297,7 @@ export const GET: RequestHandler = async ({ url }) => {
             sourceId === 'areakomik' ||
             /areakomik\.com|pic\.gudangkomik\.top|gudangkomik\.top/i.test(decodedUrl);
 
-		if (isAnilist) {
+		if (isAnimeMetadataCdn) {
 			return new Response(null, {
 				status: 302,
 				headers: {
