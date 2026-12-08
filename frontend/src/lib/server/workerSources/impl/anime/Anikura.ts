@@ -1,15 +1,16 @@
 /**
  * Anikura (anikura.club)
  *
- * Latest  : homepage id shelves + /library?ids=
+ * Latest  : homepage shelves → /library?ids=
  * Search  : GET /api/search?q={q}
- * Detail  : /anime/{id}/{slug}  (slug required — bare /anime/{id} → 403)
- * Episodes: ?ep=N links + listedEpisodes / episodeCount
+ * Detail  : /anime/{id}/{slug}
+ * Episodes: embedded episodes[] JSON on detail page (+ listedEpisodes)
  * Streams : GET /api/watch/streams?id={id}&ep={n}&lang=sub|dub → HLS
  *
  * ID format:
- *   series  : {numericId}/{slug}     e.g. 8839/black-clover-season-2
- *   episode : {numericId}/ep-{n}     e.g. 8839/ep-1
+ *   series  : {numericId}__{slug}   e.g. 10187316__gensou-suikoden
+ *             (use __ not / — Rokuyomu route strips path segments)
+ *   episode : {numericId}/ep-{n}    e.g. 10187316/ep-1
  *
  * CF: BaseAnimeSource.fetchHtml → fetchWithCf
  */
@@ -35,8 +36,6 @@ type SearchResult = {
 	alternative?: string;
 	poster?: string;
 	type?: string;
-	year?: number | string;
-	score?: string;
 	episodes?: string;
 	status?: string;
 	genres?: string[];
@@ -51,13 +50,17 @@ type StreamItem = {
 	url?: string;
 };
 
+type CardInfo = {
+	numId: string;
+	slug: string;
+	title: string;
+	cover: string;
+};
+
 export class AnikuraSource extends BaseAnimeSource implements IAnimeSource {
 	id = 'anikura';
 	name = 'Anikura';
 	baseUrl = 'https://anikura.club';
-
-	/** slug cache: numericId → slug */
-	private slugCache = new Map<string, string>();
 
 	private absUrl(url: string): string {
 		if (!url) return '';
@@ -81,7 +84,7 @@ export class AnikuraSource extends BaseAnimeSource implements IAnimeSource {
 	}
 
 	private posterUrl(id: string): string {
-		return `${this.baseUrl}/api/anime-poster/${id}?lang=en&v=23`;
+		return `${this.baseUrl}/api/anime-poster/${encodeURIComponent(id)}?lang=en&v=23`;
 	}
 
 	private async fetchApiJson<T = any>(path: string, referer?: string): Promise<T> {
@@ -101,92 +104,135 @@ export class AnikuraSource extends BaseAnimeSource implements IAnimeSource {
 		}
 	}
 
-	private parseSeriesId(input: string): { numId: string; slug: string; ep?: string } {
-		const s = String(input || '')
-			.replace(/^\/+/, '')
-			.split('?')[0]
-			.replace(/^anime\//i, '');
+	private encodeId(numId: string, slug?: string): string {
+		if (slug) return `${numId}__${slug}`;
+		return numId;
+	}
 
-		const epOnly = s.match(/^(\d+)\/ep-(\d+(?:\.\d+)?)/i);
-		if (epOnly) return { numId: epOnly[1], slug: '', ep: epOnly[2] };
+	private parseIds(input: string): { numId: string; slug: string; ep?: string } {
+		const s = String(input || '').replace(/^\/+/, '').split('?')[0];
 
-		const full = s.match(/^(\d+)\/([a-z0-9\-]+)/i);
-		if (full) {
-			this.slugCache.set(full[1], full[2]);
-			return { numId: full[1], slug: full[2] };
-		}
+		const epM = s.match(/^(\d+)\/ep-(\d+(?:\.\d+)?)/i);
+		if (epM) return { numId: epM[1], slug: '', ep: epM[2] };
 
-		if (/^\d+$/.test(s)) {
-			return { numId: s, slug: this.slugCache.get(s) || '' };
-		}
+		const enc = s.match(/^(\d+)__(.+)$/);
+		if (enc) return { numId: enc[1], slug: enc[2] };
 
-		const path = s.match(/(\d+)(?:\/([a-z0-9\-]+))?/i);
-		if (path) {
-			if (path[2]) this.slugCache.set(path[1], path[2]);
-			return { numId: path[1], slug: path[2] || this.slugCache.get(path[1]) || '' };
-		}
+		const slash = s.match(/^(\d+)\/([a-z0-9\-]+)$/i);
+		if (slash) return { numId: slash[1], slug: slash[2] };
+
+		if (/^\d+$/.test(s)) return { numId: s, slug: '' };
 
 		return { numId: '', slug: '' };
 	}
 
-	private seriesId(numId: string, slug?: string): string {
-		const s = slug || this.slugCache.get(numId) || '';
-		return s ? `${numId}/${s}` : numId;
-	}
-
-	private rememberSlug(numId: string, slug: string) {
-		if (numId && slug) this.slugCache.set(numId, slug);
-	}
-
-	private parseLibraryCards(
-		html: string
-	): Map<string, { slug: string; title: string; cover: string }> {
-		const map = new Map<string, { slug: string; title: string; cover: string }>();
+	private parseCards(html: string): Map<string, CardInfo> {
+		const map = new Map<string, CardInfo>();
 		const $ = cheerio.load(html);
 
 		$('a[href*="/anime/"]').each((_, el) => {
-			const href = $(el).attr('href') || '';
+			const href = ($(el).attr('href') || '').replace(/&amp;/g, '&');
 			const m = href.match(/\/anime\/(\d+)\/([a-z0-9\-]+)/i);
 			if (!m) return;
 			const numId = m[1];
 			const slug = m[2];
-			this.rememberSlug(numId, slug);
-
 			const $img = $(el).find('img').first();
-			const title = (
+			let title = (
 				$img.attr('alt') ||
 				$(el).attr('title') ||
 				$(el).find('[class*="title"]').first().text() ||
-				slug.replace(/-/g, ' ')
+				''
 			)
 				.replace(/\s+/g, ' ')
 				.trim();
-
+			if (!title) {
+				title = slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+			}
 			let cover = ($img.attr('src') || $img.attr('data-src') || '').replace(/&amp;/g, '&');
 			if (cover.startsWith('/')) cover = this.absUrl(cover);
 			if (!cover) cover = this.posterUrl(numId);
 
-			if (!map.has(numId)) {
-				map.set(numId, { slug, title, cover });
+			const prev = map.get(numId);
+			if (!prev || (prev.title === numId && title !== numId)) {
+				map.set(numId, { numId, slug, title, cover });
 			}
 		});
 
 		const re = /\/anime\/(\d+)\/([a-z0-9\-]+)/gi;
 		let rm: RegExpExecArray | null;
 		while ((rm = re.exec(html))) {
-			const numId = rm[1];
-			const slug = rm[2];
-			this.rememberSlug(numId, slug);
-			if (!map.has(numId)) {
-				map.set(numId, {
-					slug,
-					title: slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-					cover: this.posterUrl(numId)
-				});
+			if (map.has(rm[1])) continue;
+			map.set(rm[1], {
+				numId: rm[1],
+				slug: rm[2],
+				title: rm[2].replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+				cover: this.posterUrl(rm[1])
+			});
+		}
+		return map;
+	}
+
+	private async resolveCards(ids: string[]): Promise<Map<string, CardInfo>> {
+		const map = new Map<string, CardInfo>();
+		const unique = [...new Set(ids.filter((x) => /^\d+$/.test(x)))];
+		for (let i = 0; i < unique.length; i += 24) {
+			const chunk = unique.slice(i, i + 24);
+			try {
+				const html = await this.fetchHtml(
+					`/library?ids=${chunk.join(',')}&shelf=recently-released`
+				);
+				for (const [k, v] of this.parseCards(html)) map.set(k, v);
+			} catch {
+				/* ignore */
+			}
+		}
+		return map;
+	}
+
+	private extractEpisodes(html: string, numId: string): AnimeEpisode[] {
+		const byNum = new Map<number, string>();
+
+		for (const m of html.matchAll(
+			/\\?"id\\?":\s*(\d+),\s*\\?"number\\?":\s*(\d+),\s*\\?"title\\?":\s*\\?"([^"\\]*)\\?"/g
+		)) {
+			const n = parseInt(m[2], 10);
+			const title = m[3] || `Episode ${n}`;
+			if (!n || n >= 5000) continue;
+			const prev = byNum.get(n);
+			if (!prev || (prev.startsWith('Episode') && !title.startsWith('Episode'))) {
+				byNum.set(n, title);
 			}
 		}
 
-		return map;
+		for (const m of html.matchAll(/[?&]ep=(\d+)/g)) {
+			const n = parseInt(m[1], 10);
+			if (n > 0 && n < 5000 && !byNum.has(n)) byNum.set(n, `Episode ${n}`);
+		}
+
+		const listed =
+			parseInt((html.match(/listedEpisodes\\?":(\d+)/) || [])[1] || '0', 10) ||
+			parseInt((html.match(/episodeCount\\?":(\d+)/) || [])[1] || '0', 10) ||
+			0;
+		const isSub = parseInt((html.match(/is_sub\\?":(\d+)/) || [])[1] || '0', 10) || 0;
+		const fillTo = isSub > 0 ? isSub : listed > 0 && listed <= 120 ? listed : 0;
+
+		if (fillTo > 0) {
+			for (let i = 1; i <= fillTo; i++) {
+				if (!byNum.has(i)) byNum.set(i, `Episode ${i}`);
+			}
+		}
+
+		if (!byNum.size && listed > 0 && listed <= 50) {
+			for (let i = 1; i <= listed; i++) byNum.set(i, `Episode ${i}`);
+		}
+
+		return [...byNum.entries()]
+			.sort((a, b) => a[0] - b[0])
+			.map(([n, title]) => ({
+				id: `${numId}/ep-${n}`,
+				title: title.startsWith('Episode') ? title : `Episode ${n} — ${title}`,
+				number: n
+			}));
 	}
 
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
@@ -195,8 +241,7 @@ export class AnikuraSource extends BaseAnimeSource implements IAnimeSource {
 
 		const orderedIds: string[] = [];
 		const seen = new Set<string>();
-		const rawIds = home.match(/ids=([0-9%2C,]+)/g) || [];
-		for (const raw of rawIds) {
+		for (const raw of home.match(/ids=([0-9%2C,]+)/g) || []) {
 			const decoded = raw
 				.replace(/^ids=/, '')
 				.replace(/%2C/gi, ',')
@@ -209,46 +254,31 @@ export class AnikuraSource extends BaseAnimeSource implements IAnimeSource {
 				orderedIds.push(id);
 			}
 		}
-
-		const cardMap = this.parseLibraryCards(home);
-
-		if (orderedIds.length) {
-			const batch = orderedIds.slice(0, 36).join(',');
-			try {
-				const libHtml = await this.fetchHtml(
-					`/library?ids=${batch}&shelf=recently-released`
-				);
-				const libMap = this.parseLibraryCards(libHtml);
-				for (const [k, v] of libMap) cardMap.set(k, v);
-			} catch {
-				/* CF may block occasionally */
-			}
-		}
-
-		for (const id of orderedIds) {
-			if (!cardMap.has(id)) {
-				cardMap.set(id, {
-					slug: this.slugCache.get(id) || '',
-					title: id,
-					cover: this.posterUrl(id)
-				});
+		for (const m of home.matchAll(/\/anime\/(\d+)\//g)) {
+			if (!seen.has(m[1])) {
+				seen.add(m[1]);
+				orderedIds.push(m[1]);
 			}
 		}
 
 		const start = (p - 1) * PER_PAGE;
 		const slice = orderedIds.slice(start, start + PER_PAGE);
-		const out: Anime[] = [];
 
+		const cards = await this.resolveCards(slice);
+		for (const [k, v] of this.parseCards(home)) {
+			if (!cards.has(k)) cards.set(k, v);
+		}
+
+		const out: Anime[] = [];
 		for (const numId of slice) {
-			const info = cardMap.get(numId)!;
+			const info = cards.get(numId);
 			out.push({
-				id: this.seriesId(numId, info.slug),
-				title: info.title || numId,
-				cover: info.cover || this.posterUrl(numId),
+				id: this.encodeId(numId, info?.slug),
+				title: info?.title || numId,
+				cover: info?.cover || this.posterUrl(numId),
 				sourceId: this.id
 			});
 		}
-
 		return out;
 	}
 
@@ -274,10 +304,9 @@ export class AnikuraSource extends BaseAnimeSource implements IAnimeSource {
 			const numId = mm?.[1] || (r.key || '').replace(/^c-/, '');
 			const slug = mm?.[2] || '';
 			if (!numId) continue;
-			if (slug) this.rememberSlug(numId, slug);
 
 			out.push({
-				id: this.seriesId(numId, slug),
+				id: this.encodeId(numId, slug),
 				title: (r.title || r.alternative || numId).trim(),
 				cover: r.poster ? this.absUrl(r.poster) : this.posterUrl(numId),
 				sourceId: this.id,
@@ -290,36 +319,8 @@ export class AnikuraSource extends BaseAnimeSource implements IAnimeSource {
 		return out;
 	}
 
-	private async resolveSlug(numId: string, hintSlug?: string): Promise<string> {
-		if (hintSlug) {
-			this.rememberSlug(numId, hintSlug);
-			return hintSlug;
-		}
-		const cached = this.slugCache.get(numId);
-		if (cached) return cached;
-
-		try {
-			const data = await this.fetchApiJson<{ results?: SearchResult[] }>(
-				`/api/search?q=${encodeURIComponent(numId)}`
-			);
-			for (const r of data.results || []) {
-				const href = r.href || '';
-				const mm = href.match(new RegExp(`/anime/${numId}/([a-z0-9\\-]+)`, 'i'));
-				if (mm) {
-					this.rememberSlug(numId, mm[1]);
-					return mm[1];
-				}
-			}
-		} catch {
-			/* ignore */
-		}
-
-		return '';
-	}
-
 	async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
-		const parsed = this.parseSeriesId(animeId);
-		const numId = parsed.numId;
+		let { numId, slug } = this.parseIds(animeId);
 		if (!numId) {
 			return {
 				id: String(animeId),
@@ -332,12 +333,39 @@ export class AnikuraSource extends BaseAnimeSource implements IAnimeSource {
 			};
 		}
 
-		const slug = await this.resolveSlug(numId, parsed.slug);
+		let titleHint = '';
+		let coverHint = this.posterUrl(numId);
+
+		if (!slug) {
+			const cards = await this.resolveCards([numId]);
+			const info = cards.get(numId);
+			if (info?.slug) {
+				slug = info.slug;
+				titleHint = info.title;
+				coverHint = info.cover;
+			}
+		}
+
+		if (!slug) {
+			try {
+				const home = await this.fetchHtml('/');
+				const cards = this.parseCards(home);
+				const info = cards.get(numId);
+				if (info?.slug) {
+					slug = info.slug;
+					titleHint = info.title;
+					coverHint = info.cover;
+				}
+			} catch {
+				/* ignore */
+			}
+		}
+
 		if (!slug) {
 			return {
 				id: numId,
-				title: numId,
-				cover: this.posterUrl(numId),
+				title: titleHint || numId,
+				cover: coverHint,
 				sourceId: this.id,
 				description: '',
 				genres: [],
@@ -369,7 +397,7 @@ export class AnikuraSource extends BaseAnimeSource implements IAnimeSource {
 		const title =
 			ld?.name ||
 			$('h1').first().text().replace(/\s+/g, ' ').trim() ||
-			(html.match(/"title\\?":\\?"([^"\\]+)/) || [])[1] ||
+			titleHint ||
 			slug.replace(/-/g, ' ');
 
 		const synonyms: string[] = Array.isArray(ld?.alternateName)
@@ -380,13 +408,19 @@ export class AnikuraSource extends BaseAnimeSource implements IAnimeSource {
 			.replace(/\s+/g, ' ')
 			.trim();
 
-		let cover =
-			(Array.isArray(ld?.image)
-				? ld.image.find((x: string) => /^https?:\/\//.test(x))
-				: null) ||
-			(typeof ld?.image === 'string' && ld.image.startsWith('http') ? ld.image : null) ||
-			this.posterUrl(numId);
-		cover = this.absUrl(String(cover));
+		let cover = '';
+		if (Array.isArray(ld?.image)) {
+			cover =
+				ld.image.find(
+					(x: string) => /^https?:\/\//.test(x) && !/anikura\.club/i.test(x)
+				) ||
+				ld.image.find((x: string) => /^https?:\/\//.test(x)) ||
+				'';
+		} else if (typeof ld?.image === 'string' && ld.image.startsWith('http')) {
+			cover = ld.image;
+		}
+		if (!cover) cover = coverHint || this.posterUrl(numId);
+		cover = this.absUrl(cover);
 
 		const pickStr = (key: string): string | undefined => {
 			const m = html.match(new RegExp(`${key}\\\\?":\\\\?"([^"\\\\]+)`));
@@ -419,45 +453,16 @@ export class AnikuraSource extends BaseAnimeSource implements IAnimeSource {
 			}
 		}
 
-		const epNums = new Set<number>();
-		const epRe = /[?&]ep=(\d+)/g;
-		let em: RegExpExecArray | null;
-		while ((em = epRe.exec(html))) {
-			const n = parseInt(em[1], 10);
-			if (n > 0 && n < 5000) epNums.add(n);
-		}
-
-		const listed =
-			parseInt((html.match(/listedEpisodes\\?":(\d+)/) || [])[1] || '0', 10) ||
-			parseInt((html.match(/episodeCount\\?":(\d+)/) || [])[1] || '0', 10) ||
-			0;
-
-		if (listed > 0 && listed <= 2000) {
-			const maxFound = epNums.size ? Math.max(...epNums) : 0;
-			if (epNums.size < listed && listed <= 100) {
-				for (let i = 1; i <= listed; i++) epNums.add(i);
-			} else if (maxFound > 0 && maxFound < listed && listed - maxFound < 50) {
-				for (let i = 1; i <= listed; i++) epNums.add(i);
-			} else if (!epNums.size && listed <= 100) {
-				for (let i = 1; i <= listed; i++) epNums.add(i);
-			}
-		}
-
-		const episodes: AnimeEpisode[] = [...epNums]
-			.sort((a, b) => a - b)
-			.map((n) => ({
-				id: `${numId}/ep-${n}`,
-				title: `Episode ${n}`,
-				number: n
-			}));
-
+		const episodes = this.extractEpisodes(html, numId);
 		const latestEpisode =
 			episodes.length > 0 ? Math.max(...episodes.map((e) => e.number)) : undefined;
-		const totalEpisodes =
-			listed > 0 ? String(listed) : episodes.length ? String(episodes.length) : undefined;
+		const listed =
+			parseInt((html.match(/listedEpisodes\\?":(\d+)/) || [])[1] || '0', 10) ||
+			episodes.length;
+		const totalEpisodes = listed > 0 ? String(listed) : undefined;
 
 		return {
-			id: this.seriesId(numId, slug),
+			id: this.encodeId(numId, slug),
 			title: String(title).trim(),
 			cover,
 			sourceId: this.id,
@@ -483,16 +488,21 @@ export class AnikuraSource extends BaseAnimeSource implements IAnimeSource {
 		const seen = new Set<string>();
 		const headers = this.streamHeaders();
 
-		const { numId, ep: epFromId } = this.parseSeriesId(episodeId);
-		const epMatch = String(episodeId).match(/ep-(\d+(?:\.\d+)?)/i);
-		const ep = epFromId || epMatch?.[1] || '1';
+		const { numId, ep: epFromParse } = this.parseIds(episodeId);
+		const ep =
+			epFromParse ||
+			(String(episodeId).match(/ep-(\d+(?:\.\d+)?)/i) || [])[1] ||
+			'1';
 		if (!numId) return out;
 
 		for (const lang of ['sub', 'dub'] as const) {
 			try {
-				const data = await this.fetchApiJson<{ streams?: StreamItem[] }>(
+				const data = await this.fetchApiJson<{
+					streams?: StreamItem[];
+					audioRelease?: { availableThrough?: number };
+				}>(
 					`/api/watch/streams?id=${encodeURIComponent(numId)}&ep=${encodeURIComponent(ep)}&lang=${lang}`,
-					`${this.baseUrl}/watch/${numId}?ep=${ep}&lang=${lang}`
+					`${this.baseUrl}/`
 				);
 
 				for (const s of data.streams || []) {
