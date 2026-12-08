@@ -22,11 +22,15 @@ import { AnimeindoSource } from '../impl/anime/Animeindo';
 import { GogoanimeSource } from '../impl/anime/Gogoanime';
 import { GogoanimesSource } from '../impl/anime/Gogoanimes';
 import { AnikotoSource } from '../impl/anime/Anikoto';
+import { ReanimeSource } from '../impl/anime/Reanime';
+import { AnichiSource } from '../impl/anime/Anichi';
 
 const animeSources: Record<string, IAnimeSource> = {
 	gogoanimes: new GogoanimesSource(),
 	gogoanime: new GogoanimeSource(),
 	anikoto: new AnikotoSource(),
+	anichi: new AnichiSource(),
+	reanime: new ReanimeSource(),
 	animeindo: new AnimeindoSource(),
 	anoboy: new AnoboySource(),
 	hentaihaven: new HentaiHavenSource(),

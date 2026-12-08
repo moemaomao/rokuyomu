@@ -242,6 +242,8 @@ export const SOURCE_META: Record<string, SourceMeta> = {
 	gogoanime: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
 	gogoanimes: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
 	anikoto: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
+	reanime: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
+	anichi: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
 };
 
 export const DEFAULT_META: SourceMeta = {
