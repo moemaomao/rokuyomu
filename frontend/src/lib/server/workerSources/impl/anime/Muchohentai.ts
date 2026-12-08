@@ -1,14 +1,19 @@
 /**
  * MuchoHentai — https://muchohentai.com/
  *
- * Latest  : /latest-hentai-posts/  + /page/{n}
- * Search  : /?s={q}  + /page/{n}/?s={q}
- * Detail  : /series/{slug}  (episode list from series archive)
- * Streams : /avH6Dh/{postId}  → JWPlayer files + va0{1,2}.edge.tmncdn.io HLS
+ * Latest  : /latest-hentai-posts/ (+ page/n) — series digabung, badge episode
+ * Search  : /?s={q}
+ * Detail  : /series/{slug}/ — episode list (Raw/EN/ES entry terpisah + lang flag)
+ * Streams : /avH6Dh/{postId} → va01/va02.edge.tmncdn.io HLS
  *
  * ID:
  *   series  : {seriesSlug}
  *   episode : {seriesSlug}/{postId}
+ *
+ * lang badge (seperti MangaDex Chapter.lang):
+ *   ja = Raw / Japanese
+ *   en = English Subbed
+ *   es = En Español
  *
  * CF: fetchWithCf
  */
@@ -36,6 +41,8 @@ const SKIP_CATS = new Set([
 	'uncensored',
 	'censored'
 ]);
+
+type EpWithLang = AnimeEpisode & { lang?: string };
 
 export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 	id = 'muchohentai';
@@ -76,6 +83,29 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 		return m ? Number(m[1]) : undefined;
 	}
 
+	private detectLang(title: string, cats: string[] = []): string | undefined {
+		const t = title.toLowerCase();
+		const c = cats.map((x) => x.toLowerCase());
+		if (
+			/\ben\s*espa[nñ]ol\b/.test(t) ||
+			/\bsubtitulado\b/.test(t) ||
+			c.includes('subtitulado-en-espanol')
+		) {
+			return 'es';
+		}
+		if (
+			/\benglish\s*sub(?:bed)?\b/.test(t) ||
+			c.includes('eng-subbed') ||
+			c.includes('english-subbed')
+		) {
+			return 'en';
+		}
+		if (/\braw\b/.test(t) || c.includes('raw') || c.includes('japanese')) {
+			return 'ja';
+		}
+		return 'ja';
+	}
+
 	private cleanTitle(title: string): string {
 		return title
 			.replace(/\s*Episode\s*\d+.*$/i, '')
@@ -85,44 +115,79 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 			.trim();
 	}
 
-	private parseCards(html: string): Anime[] {
-		const out: Anime[] = [];
-		const seen = new Set<string>();
+	private parseCardsAsSeries(html: string, limit = 24): Anime[] {
+		const bySeries = new Map<
+			string,
+			{ title: string; cover: string; latestEpisode?: number }
+		>();
 
 		const re =
 			/<a class="clip-link" data-id="(\d+)" title="([^"]*)" href="([^"]+)"[\s\S]*?<img[^>]+src="([^"]+)"/gi;
 
 		let m: RegExpExecArray | null;
 		while ((m = re.exec(html)) !== null) {
-			const postId = m[1];
 			const title = m[2].trim();
 			const cover = this.absUrl(m[4]);
-
-			const id = `post-${postId}`;
-			if (seen.has(id)) continue;
-			seen.add(id);
+			const lookBack = html.slice(Math.max(0, m.index - 500), m.index);
+			const cats = Array.from(lookBack.matchAll(/category-([a-z0-9\-]+)/gi)).map(
+				(x) => x[1].toLowerCase()
+			);
+			const seriesSlug =
+				cats.find((c) => !SKIP_CATS.has(c) && c.length > 3) || null;
+			if (!seriesSlug) continue;
 
 			const ep = this.parseEpNum(title);
-			out.push({
-				id,
-				title: title || `Post ${postId}`,
-				cover,
-				sourceId: this.id,
-				...(ep ? { latestEpisode: ep } : {})
-			});
+			const existing = bySeries.get(seriesSlug);
+			if (!existing) {
+				bySeries.set(seriesSlug, {
+					title: this.cleanTitle(title) || title,
+					cover,
+					latestEpisode: ep
+				});
+			} else if (ep && (!existing.latestEpisode || ep > existing.latestEpisode)) {
+				existing.latestEpisode = ep;
+				existing.cover = cover || existing.cover;
+			}
+			if (bySeries.size >= limit * 3) break;
 		}
 
+		const out: Anime[] = [];
+		for (const [id, v] of bySeries) {
+			out.push({
+				id,
+				title: v.title,
+				cover: v.cover,
+				sourceId: this.id,
+				...(v.latestEpisode != null ? { latestEpisode: v.latestEpisode } : {})
+			});
+			if (out.length >= limit) break;
+		}
 		return out;
 	}
 
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
 		const path =
-			p === 1
-				? '/latest-hentai-posts/'
-				: `/latest-hentai-posts/page/${p}/`;
+			p === 1 ? '/latest-hentai-posts/' : `/latest-hentai-posts/page/${p}/`;
 		const html = await this.getHtml(path);
-		return this.parseCards(html);
+		let list = this.parseCardsAsSeries(html, 24);
+
+		if (list.length < 24 && p === 1) {
+			try {
+				const html2 = await this.getHtml('/latest-hentai-posts/page/2/');
+				const extra = this.parseCardsAsSeries(html2, 24);
+				const seen = new Set(list.map((a) => a.id));
+				for (const a of extra) {
+					if (seen.has(a.id)) continue;
+					seen.add(a.id);
+					list.push(a);
+					if (list.length >= 24) break;
+				}
+			} catch {
+				/* ignore */
+			}
+		}
+		return list.slice(0, 24);
 	}
 
 	async searchAnime(
@@ -137,15 +202,14 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 				? `/?s=${encodeURIComponent(q)}`
 				: `/page/${p}/?s=${encodeURIComponent(q)}`;
 		const html = await this.getHtml(path);
-		return this.parseCards(html);
+		return this.parseCardsAsSeries(html, 24);
 	}
 
 	async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
 		const slug = this.cleanId(animeId).split('/')[0];
 
 		if (slug.startsWith('post-')) {
-			const postId = slug.replace(/^post-/, '');
-			return this.detailsFromPost(postId, slug);
+			return this.detailsFromPost(slug.replace(/^post-/, ''), slug);
 		}
 
 		const html = await this.getHtml(`/series/${encodeURIComponent(slug)}/`);
@@ -166,9 +230,7 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 			this.tagText(html, 'h1') ||
 			slug.replace(/-/g, ' ');
 		const cover =
-			this.metaContent(html, 'og:image') ||
-			this.firstClipImg(html) ||
-			'';
+			this.metaContent(html, 'og:image') || this.firstClipImg(html) || '';
 		const description =
 			this.metaContent(html, 'description') ||
 			this.metaContent(html, 'og:description') ||
@@ -185,7 +247,6 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 			sourceId: this.id,
 			description: description.trim(),
 			genres: this.parseGenres(html),
-			status: undefined,
 			type: 'OVA',
 			totalEpisodes: episodes.length ? String(episodes.length) : undefined,
 			latestEpisode,
@@ -204,10 +265,18 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 			`Post ${postId}`;
 		const cover = this.metaContent(html, 'og:image') || '';
 		const epNum = this.parseEpNum(title) || 1;
+		const lang = this.detectLang(title);
 		const seriesHref = html.match(
 			/href="https?:\/\/muchohentai\.com\/series\/([^"/]+)"/i
 		);
 		const seriesSlug = seriesHref ? seriesHref[1] : id;
+
+		const ep: EpWithLang = {
+			id: `${seriesSlug}/${postId}`,
+			title: `Episode ${epNum}`,
+			number: epNum,
+			lang
+		};
 
 		return {
 			id: seriesSlug,
@@ -218,38 +287,47 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 			genres: this.parseGenres(html),
 			type: 'OVA',
 			latestEpisode: epNum,
-			episodes: [
-				{
-					id: `${seriesSlug}/${postId}`,
-					title: title.replace(/\s*-\s*MuchoHentai\s*$/i, '').trim(),
-					number: epNum
-				}
-			]
+			episodes: [ep]
 		};
 	}
 
-	private parseSeriesEpisodes(html: string, seriesSlug: string): AnimeEpisode[] {
-		const out: AnimeEpisode[] = [];
+	private parseSeriesEpisodes(html: string, seriesSlug: string): EpWithLang[] {
+		const out: EpWithLang[] = [];
 		const seen = new Set<string>();
 		const re =
 			/<a class="clip-link" data-id="(\d+)" title="([^"]*)" href="([^"]+)"/gi;
 		let m: RegExpExecArray | null;
 		let auto = 0;
+
 		while ((m = re.exec(html)) !== null) {
 			const postId = m[1];
 			if (seen.has(postId)) continue;
 			seen.add(postId);
-			const title = m[2].trim();
+
+			const rawTitle = m[2].trim();
+			const lookBack = html.slice(Math.max(0, m.index - 500), m.index);
+			const cats = Array.from(lookBack.matchAll(/category-([a-z0-9\-]+)/gi)).map(
+				(x) => x[1].toLowerCase()
+			);
+			const lang = this.detectLang(rawTitle, cats);
 			auto += 1;
-			const num = this.parseEpNum(title) || auto;
+			const num = this.parseEpNum(rawTitle) || auto;
+
 			out.push({
 				id: `${seriesSlug}/${postId}`,
-				title: title || `Episode ${num}`,
-				number: num
+				title: this.parseEpNum(rawTitle) != null ? `Episode ${num}` : this.cleanTitle(rawTitle) || `Episode ${num}`,
+				number: num,
+				lang
 			});
 		}
-	
-		out.sort((a, b) => a.number - b.number);
+
+		const langOrder = (l?: string) =>
+			l === 'ja' ? 0 : l === 'en' ? 1 : l === 'es' ? 2 : 3;
+		out.sort((a, b) => {
+			const dn = a.number - b.number;
+			if (dn !== 0) return dn;
+			return langOrder(a.lang) - langOrder(b.lang);
+		});
 		return out;
 	}
 
@@ -293,7 +371,6 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 		return m ? m[1] : '';
 	}
 
-
 	async getEpisodeStreams(
 		episodeId: string,
 		_options?: { resolveEmbeds?: boolean }
@@ -311,10 +388,10 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 		} else if (raw.startsWith('post-')) {
 			postId = raw.replace(/^post-/, '');
 		}
-
 		if (!postId) return out;
 
 		const html = await this.getHtml(`/avH6Dh/${postId}`);
+
 		const filesMatch = html.match(/var\s+files\s*=\s*(\[[\s\S]*?\]);/);
 		const serversMatch = html.match(/var\s+servers\s*=\s*(\[[\s\S]*?\]);/);
 
@@ -341,7 +418,7 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 				if (seen.has(url)) continue;
 				seen.add(url);
 				out.push({
-					label: `${srv.toUpperCase()}`,
+					label: srv.toUpperCase(),
 					url,
 					type: this.detectStreamType(url),
 					headers: {

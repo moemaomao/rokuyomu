@@ -247,7 +247,7 @@ export const SOURCE_META: Record<string, SourceMeta> = {
 	anikura: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
 	gotaku: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
 	kaa: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
-	muchohentai: { flag: 'gb', lang: 'EN', isR18: true, color: 'bg-rose-600' },
+	muchohentai: { flag: 'un', lang: 'Multi', isR18: true, color: 'bg-rose-600' },
 };
 
 export const DEFAULT_META: SourceMeta = {
@@ -277,7 +277,8 @@ export const LANG_FILTER_SOURCES = [
 	'hentaiera',
 	'mangadex',
 	'mangafire',
-	'asmhentai'
+	'asmhentai',
+	'muchohentai'
 ];
 
 export function getSourceMeta(id: string): SourceMeta {
