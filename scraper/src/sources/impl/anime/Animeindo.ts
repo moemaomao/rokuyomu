@@ -392,7 +392,6 @@ export class AnimeindoSource extends BaseAnimeSource implements IAnimeSource {
 		return episodes;
 	}
 
-
 	async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
 		const id = this.cleanId(animeId);
 		const slug = this.slugFromAnimeId(id);
@@ -466,6 +465,13 @@ export class AnimeindoSource extends BaseAnimeSource implements IAnimeSource {
 		};
 	}
 
+	private streamHeaders(): Record<string, string> {
+		return {
+			Referer: `${this.baseUrl}/`,
+			Origin: this.baseUrl
+		};
+	}
+
 	async getEpisodeStreams(
 		episodeId: string,
 		_options?: { resolveEmbeds?: boolean }
@@ -477,64 +483,96 @@ export class AnimeindoSource extends BaseAnimeSource implements IAnimeSource {
 
 		const out: AnimeStreamSource[] = [];
 		const seen = new Set<string>();
+		const headers = this.streamHeaders();
 
-		const push = (label: string, url: string, type?: AnimeStreamType) => {
-			const u = this.absUrl(url);
-			if (!u || seen.has(u)) return;
+		const push = (
+			label: string,
+			url: string,
+			opts: { type?: AnimeStreamType; priority?: number } = {}
+		) => {
+			let u = (url || '').trim();
+			if (!u || /^javascript:/i.test(u)) return;
+			if (u.startsWith('/') && !u.startsWith('//')) u = this.absUrl(u);
+			else if (u.startsWith('//')) u = `https:${u}`;
+			if (!u.startsWith('http')) return;
+			if (seen.has(u)) return;
 			seen.add(u);
+
 			out.push({
 				label: label || 'Server',
 				url: u,
-				type: type || this.detectStreamType(u)
+				type: opts.type || this.detectStreamType(u),
+				headers
 			});
 		};
 
-		$('a.server[data-video], a[data-video], .server[data-video]').each((_, el) => {
-			const $a = $(el);
-			const video = ($a.attr('data-video') || '').trim();
-			if (!video) return;
-			const label =
-				$a.text().replace(/\s+/g, ' ').trim() ||
-				$a.attr('title') ||
-				'Server';
-			push(label, video);
-		});
+		type Mirror = { label: string; url: string; rank: number };
+		const mirrors: Mirror[] = [];
+
+		$('a.server[data-video], a[data-video], .server[data-video], a#allmiror[data-video]').each(
+			(_, el) => {
+				const $a = $(el);
+				const video = ($a.attr('data-video') || '').trim();
+				if (!video) return;
+				const label =
+					$a.text().replace(/\s+/g, ' ').trim() ||
+					$a.attr('title') ||
+					'Server';
+				const low = `${label} ${video}`.toLowerCase();
+				let rank = 50;
+				if (/gdrive|gdplayer|google/i.test(low)) rank = 10;
+				else if (/mp4upload|mp4\b/i.test(low)) rank = 20;
+				else if (/blogger|b-tube|btube/i.test(low)) rank = 30;
+				else if (/cepat|xtwap/i.test(low)) rank = 40;
+				else if (/yup|yourupload/i.test(low)) rank = 35;
+				mirrors.push({ label, url: video, rank });
+			}
+		);
+
+		mirrors
+			.sort((a, b) => a.rank - b.rank)
+			.forEach((m) => push(m.label, m.url));
 
 		const iframeSrc =
-			$('#tontonin').attr('src') ||
-			$('iframe#tontonin').attr('src') ||
-			$('iframe[src*="blogger"], iframe[src*="mp4upload"], iframe[src*="yourupload"]').attr(
-				'src'
-			) ||
-			$('iframe').not('[src="javascript:false"]').first().attr('src');
+			($('#tontonin').attr('src') || '').trim() ||
+			($('iframe#tontonin').attr('src') || '').trim() ||
+			(
+				$('iframe[src*="blogger"], iframe[src*="mp4upload"], iframe[src*="gdplayer"], iframe[src*="yourupload"]')
+					.first()
+					.attr('src') || ''
+			).trim() ||
+			($('iframe').not('[src="javascript:false"]').first().attr('src') || '').trim();
+
 		if (iframeSrc && !/^javascript:/i.test(iframeSrc)) {
 			push('Default', iframeSrc);
 		}
 
-		$('a[href*="download"], a[href*="mp4upload"], a[href*="gdrive"], a[href*="google"], .download a, a[rel*="nofollow"][target="_blank"]')
-			.each((_, el) => {
-				const $a = $(el);
-				const href = ($a.attr('href') || '').trim();
-				if (!href || href === '#' || /^javascript:/i.test(href)) return;
-				const text = $a.text().replace(/\s+/g, ' ').trim().toLowerCase();
-				if (
-					!/download|gdrive|mp4|mkv|drive|mediafire|zippyshare|racaty|kraken/i.test(text) &&
-					!/download|mp4upload|drive\.google|mediafire/i.test(href)
-				) {
-					return;
-				}
-				const label =
-					$a.text().replace(/\s+/g, ' ').trim() ||
-					(href.includes('mp4upload')
-						? 'Download MP4'
-						: href.includes('drive') || href.includes('gdrive')
-							? 'Download GDrive'
-							: 'Download');
-				push(label, href, 'download');
-			});
+		$(
+			'a[href*="download"], a[href*="mp4upload"], a[href*="gdrive"], a[href*="gdplayer"], a[href*="google"], .download a, a[rel*="nofollow"][target="_blank"]'
+		).each((_, el) => {
+			const $a = $(el);
+			const href = ($a.attr('href') || '').trim();
+			if (!href || href === '#' || /^javascript:/i.test(href)) return;
+			const text = $a.text().replace(/\s+/g, ' ').trim();
+			const low = `${text} ${href}`.toLowerCase();
+			if (
+				!/download|gdrive|gdplayer|mp4|mkv|drive|mediafire|zippyshare|racaty|kraken/i.test(low)
+			) {
+				return;
+			}
+			const label =
+				text ||
+				(/mp4upload/i.test(href)
+					? 'Download MP4'
+					: /drive|gdrive|gdplayer/i.test(href)
+						? 'Download GDrive'
+						: 'Download');
+			push(label, href, { type: 'download' });
+		});
 
 		return out;
 	}
 }
+
 
 export default AnimeindoSource;

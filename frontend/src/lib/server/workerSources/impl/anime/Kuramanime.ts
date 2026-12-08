@@ -1040,3 +1040,5 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 		return streams;
 	}
 }
+
+export default KuramanimeSource;
