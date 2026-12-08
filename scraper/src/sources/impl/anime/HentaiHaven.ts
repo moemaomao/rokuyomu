@@ -1,18 +1,20 @@
 /**
  * HentaiHaven (hentaihaven.xxx)
  *
- * Latest  : /watch/?sort=latest&page={n}
+ * Latest  : /  (homepage Recently Updated)  &  /watch/?sort=latest&page={n}
  * Search  : /?s={q}&post_type=wp-manga   OR  /watch/?s={q}
  * Detail  : /watch/{slug}/
  * Episode : /watch/{slug}/episode-{n}/
  *
- * Fix 2026-12-08 (v4):
- *   - Perbaiki syntax error di template string path (page=)
- *   - Selector list disesuaikan Madara theme (.c-tabs-item__content, .page-item-detail, dll)
- *   - Title prioritaskan slug jika text jelek (view count dll)
+ * Fix 2026-12-08 (v7):
+ *   - Page 1 prioritaskan path "/" (homepage) karena /watch/?sort=latest page=1 sering kosong / beda struktur
+ *   - Page >=2 tetap /watch/?sort=latest&page={n}
+ *   - Selector Madara + fallback a[href*="/watch/"]
+ *   - Title: prioritaskan slug kalau text jelek (view count dll)
  *   - Jangan skip card hanya karena title jelek → pakai slug
- *   - Latest path fokusus ke /watch/?sort=latest (tanpa /page/n/ yang 404)
- *   - Fallback insecure TLS tetap ada
+ *   - Nuclear fallback: harvest semua /watch/{slug}/ via regex kalau card parse < 5 item
+ *   - Streams: implement player-logic API (x-secure-token / var en+iv → zarat_get_data_player_ajax)
+ *   - Syntax path sudah benar
  */
 
 import * as cheerio from 'cheerio';
@@ -252,7 +254,10 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			'.result-item',
 			'.video',
 			'.thumb',
-			'.card'
+			'.card',
+			'.col-6',
+			'.col-md-3',
+			'.col-sm-6'
 		];
 
 		const candidates: cheerio.Cheerio<any>[] = [];
@@ -265,14 +270,15 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			}
 		}
 
-		if (!candidates.length) {
-			$('a[href*="/watch/"]').each((_, el) => {
-				const href = ($(el).attr('href') || '').trim();
-				if (/\/watch\/[^/]+\/?(?:$|\?)/i.test(href) && !/episode-/i.test(href)) {
-					candidates.push($(el).closest('div, article, li, .item, .card, .c-tabs-item__content') || $(el));
-				}
-			});
-		}
+		$('a[href*="/watch/"]').each((_, el) => {
+			const href = ($(el).attr('href') || '').trim();
+			if (/\/watch\/[^/]+\/?(?:$|\?)/i.test(href) && !/episode-/i.test(href)) {
+				const $parent = $(el).closest(
+					'div, article, li, .item, .card, .c-tabs-item__content, .page-item-detail, .col-6, .col-md-3'
+				);
+				candidates.push($parent.length ? $parent : $(el));
+			}
+		});
 
 		for (const $card of candidates) {
 			const $link =
@@ -315,11 +321,17 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 				title = this.titleFromSlug(id);
 			}
 
-			if (!title || this.isBadTitle(title)) continue;
+			if (!title) continue;
+			if (this.isBadTitle(title) && !this.titleFromSlug(id)) continue;
+			if (this.isBadTitle(title)) title = this.titleFromSlug(id) || title;
 
 			const cover = this.extractCover($, $card);
 			const epBadge =
-				$card.find('.episode, .ep, .badge, .c-episode, .latest-episode, .ep-num, .latest-chap, .chapter').first().text().trim() ||
+				$card
+					.find('.episode, .ep, .badge, .c-episode, .latest-episode, .ep-num, .latest-chap, .chapter')
+					.first()
+					.text()
+					.trim() ||
 				$card.find('[class*="episode"], [class*="ep-"]').first().text().trim();
 
 			const latestEpisode = this.parseEpisodeNumber(epBadge) || undefined;
@@ -336,20 +348,49 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			if (out.length >= PER_PAGE_TARGET) break;
 		}
 
+		if (out.length < 5) {
+			const html = $.html() || '';
+			const re = /href=["']([^"']*\/watch\/([^/"'?#]+)\/?)["']/gi;
+			let m: RegExpExecArray | null;
+			while ((m = re.exec(html)) && out.length < PER_PAGE_TARGET) {
+				const rawHref = m[1];
+				const slug = m[2];
+				if (!slug || /episode-/i.test(slug) || /^\d+$/.test(slug)) continue;
+				const id = this.cleanId(rawHref.startsWith('http') ? rawHref : `/watch/${slug}`);
+				if (!id.startsWith('/watch/') || seen.has(id)) continue;
+				seen.add(id);
+				const title = this.titleFromSlug(id);
+				if (!title) continue;
+				out.push({
+					id,
+					title,
+					cover: '',
+					sourceId: this.id,
+					type: 'Hentai'
+				});
+			}
+		}
+
 		return out;
 	}
 
-	// ── Latest ──────────────────────────────────────────────────────────────
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
 
-		// Valid paths only. Avoid /page/{n}/ which returns 404 on this site.
-		const paths: string[] = [
-			`/watch/?sort=latest&page=${p}`,
-			`/watch/?sort=latest${p === 1 ? '' : `&page=${p}`}`,
-			`/watch/?m_orderby=latest&page=${p}`,
-			`/watch/page/${p}/?sort=latest`
-		];
+		const paths: string[] =
+			p === 1
+				? [
+						'/',
+						'/watch/?sort=latest',
+						'/watch/?sort=latest&page=1',
+						'/watch/?m_orderby=latest'
+					]
+				: [
+						`/watch/?sort=latest&page=${p}`,
+						`/watch/?m_orderby=latest&page=${p}`,
+						`/watch/page/${p}/?sort=latest`,
+						`/page/${p}/`
+					];
 
 		for (const path of paths) {
 			try {
@@ -374,7 +415,6 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		return [];
 	}
 
-	// ── Search ──────────────────────────────────────────────────────────────
 	async searchAnime(
 		query: string,
 		opts?: { page?: number; type?: string }
@@ -408,7 +448,6 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		return [];
 	}
 
-	// ── Details ─────────────────────────────────────────────────────────────
 	async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
 		const slug = this.slugFromAnimeId(animeId);
 		if (!slug) throw new Error('Invalid HentaiHaven id');
@@ -521,7 +560,6 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		const epSeen = new Set<string>();
 		const numberSeen = new Set<number>();
 
-		// Madara chapter list
 		$('li.wp-manga-chapter, a[href*="/episode-"]').each((_, el) => {
 			const $a = $(el).is('a') ? $(el) : $(el).find('a').first();
 			const href = ($a.attr('href') || '').trim();
@@ -618,7 +656,6 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		return items.length ? items : undefined;
 	}
 
-	// ── Streams ─────────────────────────────────────────────────────────────
 	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
 		const path = this.cleanId(episodeId);
 		const pagePath = path.endsWith('/') ? path : `${path}/`;
@@ -667,6 +704,119 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		};
 
+		const rot13 = (str: string): string =>
+			str.replace(/[a-zA-Z]/g, (c) => {
+				const code = c.charCodeAt(0);
+				const base = code >= 97 ? 97 : 65;
+				return String.fromCharCode(((code - base + 13) % 26) + base);
+			});
+
+		const decodeSecureToken = (token: string): { en: string; iv: string; uri?: string } | null => {
+			try {
+				let t = token.replace(/^sha512-/, '').trim();
+				for (let i = 0; i < 3; i++) {
+					t = rot13(t);
+					t = Buffer.from(t, 'base64').toString('utf8');
+				}
+				const data = JSON.parse(t);
+				if (data?.en && data?.iv) return data;
+			} catch {
+				/* ignore */
+			}
+			return null;
+		};
+
+		try {
+			const iframeSrc =
+				$('.player_logic_item iframe, #player iframe, .player iframe, iframe[src*="player"], iframe[src*="embed"]')
+					.first()
+					.attr('src') ||
+				$('iframe').first().attr('src') ||
+				$('iframe').first().attr('data-src') ||
+				'';
+
+			if (iframeSrc && !iframeSrc.startsWith('about:') && !iframeSrc.startsWith('javascript:')) {
+				const iframeUrl = this.absUrl(iframeSrc);
+				const iframeHtml = await this.fetchHtml(iframeUrl);
+
+				let en = '';
+				let iv = '';
+				let apiBase = `${this.baseUrl}/wp-content/plugins/player-logic/`;
+
+				const tokenMatch = iframeHtml.match(
+					/<meta[^>]+name=["']x-secure-token["'][^>]+content=["']([^"']+)["']/i
+				) || iframeHtml.match(
+					/content=["']([^"']+)["'][^>]+name=["']x-secure-token["']/i
+				);
+				if (tokenMatch?.[1]) {
+					const decoded = decodeSecureToken(tokenMatch[1]);
+					if (decoded) {
+						en = decoded.en;
+						iv = decoded.iv;
+						if (decoded.uri) apiBase = decoded.uri.endsWith('/') ? decoded.uri : decoded.uri + '/';
+					}
+				}
+
+				if (!en || !iv) {
+					const enMatch = iframeHtml.match(/var\s+en\s*=\s*['"]([^'"]+)['"]/i);
+					const ivMatch = iframeHtml.match(/var\s+iv\s*=\s*['"]([^'"]+)['"]/i);
+					if (enMatch?.[1] && ivMatch?.[1]) {
+						en = enMatch[1];
+						iv = ivMatch[1];
+					}
+				}
+
+				if (en && iv) {
+					const apiUrl = `${apiBase.replace(/\/+$/, '')}/api.php`;
+					const body = new URLSearchParams({
+						action: 'zarat_get_data_player_ajax',
+						a: en,
+						b: iv
+					});
+
+					const apiRes = await fetch(apiUrl, {
+						method: 'POST',
+						headers: {
+							'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+							Referer: iframeUrl,
+							Origin: this.baseUrl,
+							'User-Agent':
+								'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+							'X-Requested-With': 'XMLHttpRequest'
+						},
+						body: body.toString(),
+						redirect: 'follow'
+					} as RequestInit);
+
+					const apiText = await apiRes.text();
+					let apiJson: any = null;
+					try {
+						apiJson = JSON.parse(apiText);
+					} catch {
+						/* ignore */
+					}
+
+					const sources: any[] = apiJson?.data?.sources || apiJson?.sources || [];
+					for (const s of sources) {
+						const srcUrl = (s.src || s.file || s.url || '').trim();
+						if (!srcUrl) continue;
+						const label = (s.label || s.type || s.quality || 'Player').toString();
+						const t = this.detectStreamType(srcUrl);
+						if (t === 'hls' || t === 'mp4') {
+							push(label || (t === 'hls' ? 'HLS' : 'MP4'), srcUrl, t);
+						} else {
+							push(label || 'Server', srcUrl, 'embed');
+						}
+					}
+
+				}
+
+				push('Player Embed', iframeUrl, 'embed');
+			}
+		} catch (e) {
+			console.warn('[hentaihaven] player-logic API failed', e);
+		}
+
 		const iframeSelectors = [
 			'.player_logic_item iframe',
 			'#player iframe',
@@ -708,7 +858,6 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 
 				push(label || `Server ${i + 1}`, src, 'embed');
 			});
-			if (streams.some((s) => s.type === 'embed')) break;
 		}
 
 		$('[data-src], [data-url], [data-embed], [data-player], [data-video]').each((_, el) => {
@@ -730,7 +879,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		const m3u8Matches = raw.match(/https?:\/\/[^\s"'<>\\]+?\.m3u8[^\s"'<>\\]*/gi) || [];
 		for (const m of m3u8Matches) {
 			const clean = m.replace(/\\u002F/g, '/').replace(/\\+/g, '');
-			if (/octopusmanifest|playlist\.m3u8|master\.m3u8|index\.m3u8/i.test(clean)) {
+			if (/playlist\.m3u8|master\.m3u8|index\.m3u8|\.m3u8/i.test(clean)) {
 				push('Direct HLS', clean, 'hls');
 			}
 		}
@@ -787,7 +936,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 
 		streams.sort((a, b) => {
 			const order = (t: AnimeStreamType) =>
-				t === 'embed' ? 0 : t === 'hls' ? 1 : t === 'mp4' ? 2 : 3;
+				t === 'hls' ? 0 : t === 'mp4' ? 1 : t === 'embed' ? 2 : 3;
 			return order(a.type) - order(b.type);
 		});
 
