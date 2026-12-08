@@ -1,7 +1,7 @@
 /**
  * HentaiHaven (hentaihaven.xxx)
  *
- * Latest  : /  (Recently Updated)  &  /watch/?sort=latest&page={n}
+ * Latest  : /watch/?sort=latest&page={n}  (prioritized for all pages)
  * Search  : /?s={q}  or  /watch/?s={q}
  * Detail  : /watch/{slug}/
  * Episode : /watch/{slug}/episode-{n}/
@@ -16,6 +16,8 @@
  *   - SSL certificate sering expired (CERT_HAS_EXPIRED) → auto handle dengan insecure agent
  *   - Target 24 titles on homepage listing
  *   - Prefer embed iframe (playable) over misclassified HLS
+ *   - Page 1 now uses the same stable /watch/?sort=latest path as page 2+
+ *   - Title fallback improved to avoid pure numeric titles
  */
 
 import * as cheerio from 'cheerio';
@@ -260,15 +262,24 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			if (!id.startsWith('/watch/') || seen.has(id)) continue;
 			seen.add(id);
 
-			const title =
-				$link.attr('title') ||
-				$link.find('h2, h3, .title, .name').first().text().replace(/\s+/g, ' ').trim() ||
-				$card.find('h2, h3, .title, .name, .c-title').first().text().replace(/\s+/g, ' ').trim() ||
+			let title =
+				$link.attr('title')?.replace(/\s+/g, ' ').trim() ||
+				$link.find('h2, h3, .title, .name, .entry-title').first().text().replace(/\s+/g, ' ').trim() ||
+				$card.find('h2, h3, .title, .name, .c-title, .entry-title').first().text().replace(/\s+/g, ' ').trim() ||
 				$link.text().replace(/\s+/g, ' ').trim() ||
-				id.split('/').pop() ||
 				'';
 
-			if (!title || title.length < 2) continue;
+			// Skip pure numeric / too short titles
+			if (!title || title.length < 3 || /^\d+$/.test(title)) {
+				const slug = decodeURIComponent(id.split('/').pop() || '')
+					.replace(/-/g, ' ')
+					.replace(/\b\w/g, (c) => c.toUpperCase());
+				if (slug && slug.length >= 3 && !/^\d+$/.test(slug)) {
+					title = slug;
+				} else {
+					continue;
+				}
+			}
 
 			const cover = this.extractCover($, $card);
 			const epBadge =
@@ -296,10 +307,13 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
 
-		const paths =
-			p === 1
-				? ['/', '/watch/?sort=latest', '/watch/?sort=latest&page=1']
-				: [`/watch/?sort=latest&page=${p}`, `/watch/page/${p}/?sort=latest`, `/page/${p}/`];
+		const paths = [
+			`/watch/?sort=latest&page=${p}`,
+			`/watch/?sort=latest${p > 1 ? `&page=${p}` : ''}`,
+			p === 1 ? '/' : null,
+			`/watch/page/${p}/?sort=latest`,
+			`/page/${p}/`
+		].filter(Boolean) as string[];
 
 		for (const path of paths) {
 			try {
@@ -747,7 +761,6 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 
 		return streams;
 	}
-
 }
 
 export default HentaiHavenSource;

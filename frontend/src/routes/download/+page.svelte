@@ -1239,42 +1239,6 @@
 		</p>
 	{/if}
 
-	{#if selectedDownloadCategory === 'anime' && activeAnimeEpisode && activeAnimeVideoUrl}
-		<section
-			bind:this={animePlayerSection}
-			class="mb-6 scroll-mt-24 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900/40"
-		>
-			<div class="mb-2 flex items-center justify-between gap-3">
-				<div class="min-w-0">
-					<p class="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-						{activeAnimeEpisode.animeTitle} · Episode {activeAnimeEpisode.episodeNumber}
-					</p>
-					<p class="truncate text-xs text-zinc-500 dark:text-zinc-400">
-						{activeAnimeEpisode.episodeTitle} · {activeAnimeEpisode.streamLabel}
-					</p>
-				</div>
-				<button
-					type="button"
-					onclick={closeOfflineAnimePlayer}
-					class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-300 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-					aria-label="Close offline anime player"
-					title="Close player"
-				>
-					<X class="h-4 w-4" />
-				</button>
-			</div>
-			<!-- svelte-ignore a11y_media_has_caption -->
-			<video
-				src={activeAnimeVideoUrl}
-				controls
-				autoplay
-				playsinline
-				class="aspect-video w-full rounded-lg bg-black"
-				aria-label="{activeAnimeEpisode.animeTitle} episode {activeAnimeEpisode.episodeNumber}"
-			></video>
-		</section>
-	{/if}
-
 	<div
 		class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-900/40"
 	>
@@ -1350,8 +1314,44 @@
 		</div>
 	</div>
 
+	{#if selectedDownloadCategory === 'anime' && activeAnimeEpisode && activeAnimeVideoUrl}
+		<section
+			bind:this={animePlayerSection}
+			class="mx-[-1rem] mb-6 scroll-mt-24 border-y border-zinc-200 bg-white p-0 dark:border-zinc-800 dark:bg-zinc-900/40 md:mx-0 md:rounded-xl md:border md:p-3"
+		>
+			<div class="mb-2 flex items-center justify-between gap-3 px-3 pt-3 md:px-0 md:pt-0">
+				<div class="min-w-0">
+					<p class="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+						{activeAnimeEpisode.animeTitle} · Episode {activeAnimeEpisode.episodeNumber}
+					</p>
+					<p class="truncate text-xs text-zinc-500 dark:text-zinc-400">
+						{activeAnimeEpisode.episodeTitle} · {activeAnimeEpisode.streamLabel}
+					</p>
+				</div>
+				<button
+					type="button"
+					onclick={closeOfflineAnimePlayer}
+					class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-300 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+					aria-label="Close offline anime player"
+					title="Close player"
+				>
+					<X class="h-4 w-4" />
+				</button>
+			</div>
+			<!-- svelte-ignore a11y_media_has_caption -->
+			<video
+				src={activeAnimeVideoUrl}
+				controls
+				autoplay
+				playsinline
+				class="aspect-video w-full rounded-none bg-black md:rounded-lg"
+				aria-label="{activeAnimeEpisode.animeTitle} episode {activeAnimeEpisode.episodeNumber}"
+			></video>
+		</section>
+	{/if}
+
 	<div
-		class="mb-5 flex w-full max-w-md overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-zinc-700 dark:bg-zinc-900"
+		class="mx-auto mb-5 flex w-full max-w-md overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-zinc-700 dark:bg-zinc-900"
 		role="group"
 		aria-label="Filter downloads by category"
 	>

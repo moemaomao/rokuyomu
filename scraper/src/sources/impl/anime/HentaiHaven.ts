@@ -1,7 +1,7 @@
 /**
  * HentaiHaven (hentaihaven.xxx)
  *
- * Latest  : /  (Recently Updated)  &  /watch/?sort=latest&page={n}
+ * Latest  : /watch/?sort=latest&page={n}  (prioritized for all pages)
  * Search  : /?s={q}  or  /watch/?s={q}
  * Detail  : /watch/{slug}/
  * Episode : /watch/{slug}/episode-{n}/
@@ -16,6 +16,8 @@
  *   - SSL certificate sering expired (CERT_HAS_EXPIRED) → auto handle dengan insecure agent
  *   - Target 24 titles on homepage listing
  *   - Prefer embed iframe (playable) over misclassified HLS
+ *   - Page 1 now uses the same stable /watch/?sort=latest path as page 2+
+ *   - Title fallback improved to avoid pure numeric titles
  */
 
 import * as cheerio from 'cheerio';
@@ -136,7 +138,18 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 	private detectStreamType(url: string): AnimeStreamType {
 		const u = url.toLowerCase();
 
-		if (/\.m3u8(\?|$)/i.test(u) && !/embed|player|watch/i.test(u)) return 'hls';
+		if (
+			/\.html?(\?|$)/i.test(u) ||
+			/\/sop\//i.test(u) ||
+			/\/player/i.test(u) ||
+			/\/embed/i.test(u) ||
+			/ha\d+\.html/i.test(u) ||
+			/nhplayer|playmogo|streamsb|dood|mp4upload|vidmoly|filemoon/i.test(u)
+		) {
+			return 'embed';
+		}
+
+		if (/\.m3u8(\?|$)/i.test(u)) return 'hls';
 		if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return 'mp4';
 
 		if (/gofile|mediafire|pixeldrain|mega\.nz|krakenfiles|racaty|hxfile/i.test(u)) {
@@ -249,15 +262,24 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			if (!id.startsWith('/watch/') || seen.has(id)) continue;
 			seen.add(id);
 
-			const title =
-				$link.attr('title') ||
-				$link.find('h2, h3, .title, .name').first().text().replace(/\s+/g, ' ').trim() ||
-				$card.find('h2, h3, .title, .name, .c-title').first().text().replace(/\s+/g, ' ').trim() ||
+			let title =
+				$link.attr('title')?.replace(/\s+/g, ' ').trim() ||
+				$link.find('h2, h3, .title, .name, .entry-title').first().text().replace(/\s+/g, ' ').trim() ||
+				$card.find('h2, h3, .title, .name, .c-title, .entry-title').first().text().replace(/\s+/g, ' ').trim() ||
 				$link.text().replace(/\s+/g, ' ').trim() ||
-				id.split('/').pop() ||
 				'';
 
-			if (!title || title.length < 2) continue;
+			// Skip pure numeric / too short titles
+			if (!title || title.length < 3 || /^\d+$/.test(title)) {
+				const slug = decodeURIComponent(id.split('/').pop() || '')
+					.replace(/-/g, ' ')
+					.replace(/\b\w/g, (c) => c.toUpperCase());
+				if (slug && slug.length >= 3 && !/^\d+$/.test(slug)) {
+					title = slug;
+				} else {
+					continue;
+				}
+			}
 
 			const cover = this.extractCover($, $card);
 			const epBadge =
@@ -281,13 +303,17 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		return out;
 	}
 
+	// ── Latest ──────────────────────────────────────────────────────────────
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
 
-		const paths =
-			p === 1
-				? ['/', '/watch/?sort=latest', '/watch/?sort=latest&page=1']
-				: [`/watch/?sort=latest&page=${p}`, `/watch/page/${p}/?sort=latest`, `/page/${p}/`];
+		const paths = [
+			`/watch/?sort=latest&page=${p}`,
+			`/watch/?sort=latest${p > 1 ? `&page=${p}` : ''}`,
+			p === 1 ? '/' : null,
+			`/watch/page/${p}/?sort=latest`,
+			`/page/${p}/`
+		].filter(Boolean) as string[];
 
 		for (const path of paths) {
 			try {
@@ -311,6 +337,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		return [];
 	}
 
+	// ── Search ──────────────────────────────────────────────────────────────
 	async searchAnime(
 		query: string,
 		opts?: { page?: number; type?: string }
@@ -346,6 +373,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		return [];
 	}
 
+	// ── Details ─────────────────────────────────────────────────────────────
 	async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
 		const slug = this.slugFromAnimeId(animeId);
 		if (!slug) throw new Error('Invalid HentaiHaven id');
@@ -453,6 +481,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 			meta['synonyms'] || meta['alternative'] || meta['aka'] || meta['other names']
 		);
 
+		// ── Episodes (strict) ───────────────────────────────────────────────
 		const episodes: AnimeEpisode[] = [];
 		const epSeen = new Set<string>();
 		const numberSeen = new Set<number>();
@@ -552,6 +581,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		return items.length ? items : undefined;
 	}
 
+	// ── Streams ─────────────────────────────────────────────────────────────
 	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
 		const path = this.cleanId(episodeId);
 		const pagePath = path.endsWith('/') ? path : `${path}/`;
@@ -566,7 +596,10 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		const seen = new Set<string>();
 
 		const push = (label: string, url: string, forceType?: AnimeStreamType) => {
-			const u = this.absUrl(url.trim());
+			let u = (url || '').trim();
+			if (!u) return;
+			if (u.startsWith('//')) u = 'https:' + u;
+			if (!/^https?:\/\//i.test(u)) u = this.absUrl(u);
 			if (!u || seen.has(u)) return;
 			if (/chatango|discord|ads|facebook|twitter|googlesyndication|doubleclick|analytics/i.test(u)) {
 				return;
@@ -575,14 +608,25 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 
 			const type = forceType || this.detectStreamType(u);
 
+			const headers: Record<string, string> = {
+				Referer: this.baseUrl + '/',
+				Origin: this.baseUrl,
+				'User-Agent':
+					'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+			};
+
+			if (type === 'hls') {
+				headers['Accept'] = '*/*';
+				headers['Referer'] = this.baseUrl + '/';
+			}
+
 			streams.push({
-				label: label || (type === 'embed' ? 'Server' : type === 'download' ? 'Download' : 'Stream'),
+				label:
+					label ||
+					(type === 'embed' ? 'Server' : type === 'download' ? 'Download' : type === 'hls' ? 'HLS' : 'Stream'),
 				url: u,
 				type,
-				headers: {
-					Referer: this.baseUrl + '/',
-					Origin: this.baseUrl
-				}
+				headers
 			});
 		};
 
@@ -611,7 +655,7 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 					$ifr.attr('data-lazy-src') ||
 					''
 				).trim();
-				if (!src) return;
+				if (!src || src.startsWith('about:') || src.startsWith('javascript:')) return;
 
 				const label =
 					$ifr.attr('title') ||
@@ -639,9 +683,27 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 				$el.attr('data-video') ||
 				'';
 			if (src && /^https?:\/\//i.test(src) && !seen.has(src)) {
-				push($el.attr('title') || 'Player', src, 'embed');
+				const t = this.detectStreamType(src);
+				push($el.attr('title') || (t === 'hls' ? 'HLS' : 'Player'), src, t === 'hls' ? 'hls' : 'embed');
 			}
 		});
+
+		const raw = $.html() || html;
+		const m3u8Matches = raw.match(/https?:\/\/[^\s"'<>\\]+?\.m3u8[^\s"'<>\\]*/gi) || [];
+		for (const m of m3u8Matches) {
+			const clean = m.replace(/\\u002F/g, '/').replace(/\\+/g, '');
+			if (/octopusmanifest|playlist\.m3u8|master\.m3u8|index\.m3u8/i.test(clean)) {
+				push('Direct HLS', clean, 'hls');
+			}
+		}
+
+		const mp4Matches = raw.match(/https?:\/\/[^\s"'<>\\]+?\.(mp4|mkv|webm)(\?[^\s"'<>\\]*)?/gi) || [];
+		for (const m of mp4Matches) {
+			const clean = m.replace(/\\u002F/g, '/');
+			if (!/preview|thumb|sprite|sample/i.test(clean)) {
+				push('Direct MP4', clean, 'mp4');
+			}
+		}
 
 		$('video source, video[src], source[src]').each((_, el) => {
 			const src = ($(el).attr('src') || '').trim();
@@ -700,5 +762,3 @@ export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
 		return streams;
 	}
 }
-
-export default HentaiHavenSource;
