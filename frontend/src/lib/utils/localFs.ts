@@ -717,6 +717,93 @@ export async function saveAnimeMetaToDisk(opts: {
 	);
 }
 
+export async function restoreOfflineAnimeEpisodesFromDisk(
+	root?: FileSystemDirectoryHandle | null
+): Promise<number> {
+	const libraryRoot = root ?? (await getLibraryRoot());
+	if (!libraryRoot) return 0;
+
+	const { getOfflineAnimeEpisode, saveOfflineAnimeEpisode } = await import(
+		'$lib/utils/offlineChapter'
+	);
+	let restored = 0;
+
+	for (const { handle: library } of await getExistingLibraryDirs(libraryRoot)) {
+		let animeRoot: FileSystemDirectoryHandle;
+		try {
+			animeRoot = await library.getDirectoryHandle('Anime');
+		} catch (error) {
+			if (error instanceof DOMException && error.name === 'NotFoundError') continue;
+			throw error;
+		}
+
+		for await (const [, titleHandle] of animeRoot.entries()) {
+			if (titleHandle.kind !== 'directory') continue;
+			const titleDirectory = titleHandle as FileSystemDirectoryHandle;
+			const meta = await readMetaJson(titleDirectory);
+			if (meta?.contentType !== 'anime' || !Array.isArray(meta.episodes)) continue;
+
+			const sourceId = String(meta.sourceId || meta.source || '').trim();
+			const animeId = String(meta.animeId || meta.id || '').trim();
+			const animeTitle = String(meta.animeTitle || meta.title || '').trim();
+			if (!sourceId || !animeId || !animeTitle) continue;
+
+			for (const episodeMeta of meta.episodes) {
+				if (!episodeMeta || typeof episodeMeta !== 'object') continue;
+				const episode = episodeMeta as Record<string, unknown>;
+				const episodeId = String(episode.episodeId || '').trim();
+				const fileName = String(episode.fileName || '').trim();
+				const episodeNumber = Number(episode.episodeNumber);
+				if (
+					!episodeId ||
+					!fileName ||
+					/[\\/]/.test(fileName) ||
+					!Number.isFinite(episodeNumber)
+				) {
+					continue;
+				}
+
+				let fileHandle: FileSystemFileHandle;
+				try {
+					fileHandle = await titleDirectory.getFileHandle(fileName);
+					if ((await fileHandle.getFile()).size === 0) continue;
+				} catch (error) {
+					if (error instanceof DOMException && error.name === 'NotFoundError') continue;
+					throw error;
+				}
+
+				const existing = await getOfflineAnimeEpisode(sourceId, episodeId);
+				if (existing?.fileHandle && existing.fileName === fileName) {
+					try {
+						if ((await existing.fileHandle.getFile()).size > 0) continue;
+					} catch {
+						// Refresh the stale file handle from the linked folder.
+					}
+				}
+
+				await saveOfflineAnimeEpisode({
+					sourceId,
+					animeId,
+					episodeId,
+					animeTitle,
+					cover: String(meta.coverUrl || meta.cover || ''),
+					episodeTitle: String(episode.episodeTitle || `Episode ${episodeNumber}`),
+					episodeNumber,
+					date: typeof episode.date === 'string' ? episode.date : undefined,
+					streamLabel: String(episode.streamLabel || 'Offline'),
+					mimeType: String(episode.mimeType || 'video/mp4'),
+					fileHandle,
+					targetDirHandle: titleDirectory,
+					fileName
+				});
+				restored++;
+			}
+		}
+	}
+
+	return restored;
+}
+
 export async function readCoverFromDisk(opts: {
 	root: FileSystemDirectoryHandle;
 	kind: 'Manga' | 'Novel' | 'Anime';

@@ -43,8 +43,10 @@
 	import { getOfflineCoverObjectUrl } from '$lib/utils/cacheCover';
 	import { getHistory } from '$lib/stores/history';
 	import {
+		getLibraryRoot,
 		pickLibraryRoot,
 		rebuildLibraryTitleMetadata,
+		restoreOfflineAnimeEpisodesFromDisk,
 		requestStoredLibraryRoot,
 		saveMangaChapterToDisk
 	} from '$lib/utils/localFs';
@@ -179,6 +181,20 @@
 	async function load() {
 		diskOk = librarySupportsDisk();
 		folderStatus = await getLibraryFolderStatus();
+		if (folderStatus === 'connected') {
+			try {
+				const root = await getLibraryRoot();
+				if (root) {
+					const restored = await restoreOfflineAnimeEpisodesFromDisk(root);
+					if (restored > 0) {
+						msg = `Restored ${restored} offline anime episode(s) from the device folder.`;
+					}
+				}
+			} catch (error) {
+				console.error('[download] failed to restore offline anime videos from disk', error);
+				msg = 'Could not restore offline anime videos from the device folder.';
+			}
+		}
 		const [mangaCount, animeEpisodes] = await Promise.all([
 			countOfflineMangaChapters(),
 			listAllOfflineAnimeEpisodes()
@@ -473,6 +489,7 @@
 				? 'OK — folder linked. Metadata, covers, and offline chapters restored from disk when present.'
 				: 'Folder picker cancelled or not supported.';
 			folderStatus = await getLibraryFolderStatus();
+			if (ok) await load();
 		} finally {
 			busy = false;
 		}
@@ -487,6 +504,7 @@
 				? 'Folder access restored. Downloads can save to the linked folder again.'
 				: 'Could not restore access to the linked folder. Choose the folder again to reconnect it.';
 			folderStatus = await getLibraryFolderStatus();
+			if (ok) await load();
 		} finally {
 			busy = false;
 		}
@@ -1300,7 +1318,11 @@
 					(JSON + covers) automatically.
 				</li>
 				<li>Manga chapters save as image folders; novels save PDF/EPUB (+ .txt for offline restore). Removing a title deletes its offline chapters from the app, but files on disk stay. Pick the folder again to re-import.</li>
-				<li>Anime episodes are listed below and saved in the selected folder under <code>Download/Anime/</code>.</li>
+				<li>
+					Anime episodes are listed below and saved in the selected folder under
+					<code>Download/Anime/</code>. Their list is restored from disk metadata when the folder is
+					connected.
+				</li>
 				<li>
 					<strong>Download</strong> batch-downloads remaining chapters;
 					<strong>Sync</strong> (per card or Sync Updates) refreshes latest chapter and sorts by
