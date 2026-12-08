@@ -293,9 +293,18 @@ export const GET: RequestHandler = async ({ url }) => {
             sourceId === 'areakomik' ||
             /areakomik\.com|pic\.gudangkomik\.top|gudangkomik\.top/i.test(decodedUrl);
 
+		if (isAnilist) {
+			return new Response(null, {
+				status: 302,
+				headers: {
+					Location: decodedUrl,
+					'Cache-Control': REDIRECT_CACHE_CONTROL
+				}
+			});
+		}
+
 		const skipWeserv =
 			isHitomi ||
-			isAnilist ||
 			isBlockedWeserv ||
 			isNhentai ||
 			isHentairead ||
