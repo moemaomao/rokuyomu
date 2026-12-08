@@ -186,6 +186,7 @@ export class GogoanimesSource extends BaseAnimeSource implements IAnimeSource {
 		const seen = new Set<string>();
 
 		const selectors = [
+			'.listupd.normal article.bs',
 			'article.bs',
 			'.listupd article.bs',
 			'.listupd .bs',

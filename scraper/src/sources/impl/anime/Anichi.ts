@@ -258,7 +258,7 @@ export class AnichiSource extends BaseAnimeSource implements IAnimeSource {
 
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
-		const path = p > 1 ? `/home?page=${p}` : '/home';
+		const path = `/filter?page=${p}`;
 		const html = await this.fetchHtml(path);
 		const $ = cheerio.load(html);
 		return this.parseItemCards($, PER_PAGE_TARGET);

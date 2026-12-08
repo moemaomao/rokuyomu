@@ -246,6 +246,7 @@ export const SOURCE_META: Record<string, SourceMeta> = {
 	anichi: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
 	anikura: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
 	gotaku: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
+	kaa: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
 };
 
 export const DEFAULT_META: SourceMeta = {

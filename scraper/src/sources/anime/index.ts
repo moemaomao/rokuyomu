@@ -26,6 +26,7 @@ import { ReanimeSource } from '../impl/anime/Reanime';
 import { AnichiSource } from '../impl/anime/Anichi';
 import { AnikuraSource } from '../impl/anime/Anikura';
 import { GotakuSource } from '../impl/anime/Gotaku';
+import { KaaSource } from '../impl/anime/Kaa';
 
 const animeSources: Record<string, IAnimeSource> = {
 	gogoanimes: new GogoanimesSource(),
@@ -36,6 +37,7 @@ const animeSources: Record<string, IAnimeSource> = {
 	reanime: new ReanimeSource(),
 	animeindo: new AnimeindoSource(),
 	gotaku: new GotakuSource(),
+	kaa: new KaaSource(),
 	anoboy: new AnoboySource(),
 	hentaihaven: new HentaiHavenSource(),
 	anichinmyid: new AnichinmyidSource(),
