@@ -237,6 +237,7 @@ export const SOURCE_META: Record<string, SourceMeta> = {
 	aniwaves: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
 	animego: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
 	ylnime: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' },
+	anoboy: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' }
 };
 
 export const DEFAULT_META: SourceMeta = {
