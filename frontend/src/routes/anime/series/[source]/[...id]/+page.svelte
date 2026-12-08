@@ -269,26 +269,38 @@
 		videoEl.load();
 	}
 
+	async function waitForVideoEl(timeoutMs = 2000): Promise<HTMLVideoElement | null> {
+		const start = Date.now();
+		while (!videoEl && Date.now() - start < timeoutMs) {
+			await tick();
+			await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+		}
+		return videoEl;
+	}
+
 	function isHlsStream(stream: AnimeStreamSource | null): boolean {
 		return !!stream && (stream.type === 'hls' || /\.m3u8(?:[?#]|$)/i.test(stream.url));
 	}
 
-	function attachActiveStream() {
+	async function attachActiveStream() {
 		destroyHls();
 		videoPlaybackError = '';
-		if (!activeStream || !videoEl || activeStream.type === 'embed') return;
+		const stream = activeStream;
+		if (!stream || stream.type === 'embed') return;
+		const el = videoEl ?? (await waitForVideoEl());
+		if (!el || activeStream !== stream) return;
 
 		const playUrl =
-			activeStream.type === 'hls' || activeStream.type === 'mp4'
+			stream.type === 'hls' || stream.type === 'mp4'
 				? toStreamProxy(
-						activeStream.url,
-						activeStream.headers?.Referer || activeStream.headers?.referer || undefined
+						stream.url,
+						stream.headers?.Referer || stream.headers?.referer || undefined
 					)
-				: activeStream.url;
+				: stream.url;
 
-		videoEl.removeAttribute('src');
-		videoEl.load();
-		if (isHlsStream(activeStream)) {
+		el.removeAttribute('src');
+		el.load();
+		if (isHlsStream(stream)) {
 			if (Hls.isSupported()) {
 				const instance = new Hls({
 					enableWorker: true,
@@ -302,18 +314,18 @@
 					destroyHls();
 				});
 				instance.loadSource(playUrl);
-				instance.attachMedia(videoEl);
+				instance.attachMedia(el);
 				return;
 			}
-			if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
-				videoEl.src = playUrl;
+			if (el.canPlayType('application/vnd.apple.mpegurl')) {
+				el.src = playUrl;
 				return;
 			}
 			videoPlaybackError = 'This stream could not be played. Try another server.';
 			return;
 		}
 
-		videoEl.src = playUrl;
+		el.src = playUrl;
 	}
 
 	function getOfflineVideoFormat(stream: AnimeStreamSource) {
@@ -754,9 +766,8 @@
 					};
 					streams = [offlineStream];
 					activeStream = offlineStream;
-					await tick();
 					if (request !== streamRequest) return;
-					attachActiveStream();
+					await attachActiveStream();
 					return;
 				}
 				offlinePlaybackWarning =
@@ -770,9 +781,9 @@
 			const downloads = streams.filter((s) => s.type === 'download');
 			activeStream = playable[0] || null;
 			activeDownload = downloads[0] || null;
-			await tick();
 			if (request !== streamRequest) return;
-			attachActiveStream();
+			await attachActiveStream();
+			if (request !== streamRequest) return;
 			if (!playable.length && !downloads.length) {
 				streamsError = 'No streams were found for this episode.';
 			}
@@ -814,9 +825,9 @@
 			const downloads = streams.filter((stream) => stream.type === 'download');
 			activeStream = playable[0] || null;
 			activeDownload = downloads[0] || null;
-			await tick();
 			if (request !== streamRequest) return;
-			attachActiveStream();
+			await attachActiveStream();
+			if (request !== streamRequest) return;
 			if (!playable.length && !downloads.length) {
 				streamsError = 'No streams were found for this episode.';
 			}
@@ -859,9 +870,7 @@
 		videoPlaybackError = '';
 		streamDropdownOpen = false;
 		streamDropdownTrigger?.focus();
-		void tick().then(() => {
-			if (activeStream === stream) attachActiveStream();
-		});
+		void attachActiveStream();
 	}
 
 	function chooseDownload(stream: AnimeStreamSource) {
