@@ -17,7 +17,7 @@
 
 import * as cheerio from 'cheerio';
 import { BaseAnimeSource } from '../../BaseAnimeSource';
-import { fetchWithCf } from '../../../lib/fetchWithCf';
+import { fetchWithCf } from '../../../fetchWithCf';
 import type {
 	Anime,
 	AnimeDetails,
