@@ -193,8 +193,6 @@ export const GET: RequestHandler = async ({ url }) => {
 
 		const isHitomi =
 			/hitomi\.la|gold-usergeneratedcontent\.net/i.test(decodedUrl);
-		const isHentaiMama =
-			sourceId === 'hentaimama' || /hentaimama\.io/i.test(decodedUrl);
 
 		let targetHostname = '';
 		try {
@@ -202,6 +200,19 @@ export const GET: RequestHandler = async ({ url }) => {
 		} catch {
 			/* ignore invalid URLs; the normal fetch path will return an error */
 		}
+		const isHentaiMamaHost =
+			targetHostname === 'hentaimama.io' || targetHostname.endsWith('.hentaimama.io');
+		if (isHentaiMamaHost) {
+			return new Response(null, {
+				status: 302,
+				headers: {
+					Location: decodedUrl,
+					'Cache-Control': REDIRECT_CACHE_CONTROL,
+					'Referrer-Policy': 'no-referrer'
+				}
+			});
+		}
+
 		const isAnimeMetadataCdn =
 			targetHostname === 'anilist.co' ||
 			targetHostname.endsWith('.anilist.co') ||
@@ -326,7 +337,6 @@ export const GET: RequestHandler = async ({ url }) => {
 
 		const skipWeserv =
 			isHitomi ||
-			isHentaiMama ||
 			isBlockedWeserv ||
 			isNhentai ||
 			isHentairead ||
@@ -406,8 +416,6 @@ export const GET: RequestHandler = async ({ url }) => {
 			referer = 'https://weloma.net/';
 		} else if (sourceId === 'nhentai' || isNhentai) {
 			referer = 'https://nhentai.net/';
-		} else if (isHentaiMama) {
-			referer = 'https://hentaimama.io/';
 		} else if (isHentairead) {
 			referer = 'https://hentairead.com/';
 		} else if (isKlz9) {
