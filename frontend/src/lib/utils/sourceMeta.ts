@@ -240,6 +240,7 @@ export const SOURCE_META: Record<string, SourceMeta> = {
 	anoboy: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' },
     animeindo: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' },
 	gogoanime: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
+	gogoanimes: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' }
 };
 
 export const DEFAULT_META: SourceMeta = {
