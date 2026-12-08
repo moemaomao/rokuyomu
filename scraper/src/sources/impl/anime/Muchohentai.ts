@@ -407,16 +407,23 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 		}
 
 		for (const f of files) {
-			let path = String(f.file || '').replace(/\\\//g, '/');
-			if (!path) continue;
-			if (!path.startsWith('/')) path = `/${path}`;
+			const file = String(f.file || '').replace(/\\\//g, '/').trim();
+			if (!file) continue;
 
-			for (const srv of servers) {
-				const url = `https://${srv}.edge.tmncdn.io${path}`;
+			const urls = /^https?:\/\//i.test(file)
+				? [file]
+				: file.startsWith('//')
+					? [`https:${file}`]
+					: servers.map((srv) => {
+							const path = file.startsWith('/') ? file : `/${file}`;
+							return `https://${srv}.edge.tmncdn.io${path}`;
+						});
+
+			for (const url of urls) {
 				if (seen.has(url)) continue;
 				seen.add(url);
 				out.push({
-					label: srv.toUpperCase(),
+					label: new URL(url).hostname.split('.')[0].toUpperCase(),
 					url,
 					type: this.detectStreamType(url),
 					headers: {

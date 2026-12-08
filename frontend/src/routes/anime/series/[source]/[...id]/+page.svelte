@@ -87,13 +87,13 @@
 	let videoEl = $state<HTMLVideoElement | null>(null);
 	let hlsInstance: Hls | null = null;
 	let streamRequest = 0;
+	const failedStreamUrls = new Set<string>();
 
 	const playableStreams = $derived(streams.filter((s) => s.type !== 'download'));
 	const downloadStreams = $derived(streams.filter((s) => s.type === 'download'));
 	let bookmarked = $state(false);
 	let notified = $state(false);
 	let readEpisodeIds = $state<Set<string>>(new Set());
-	let readEpisodeNumbers = $state<Set<number>>(new Set());
 	let shareCopied = $state(false);
 	let shareError = $state('');
 	let sortNewest = $state(true);
@@ -199,14 +199,10 @@
 	function refreshReadEpisodes() {
 		const sets = getReadSets(data.source, data.anime.id);
 		readEpisodeIds = sets.ids;
-		readEpisodeNumbers = sets.nums;
 	}
 
 	function isEpisodeRead(episode: AnimeEpisode): boolean {
-		return (
-			readEpisodeIds.has(String(episode.id)) ||
-			(Number.isFinite(episode.number) && readEpisodeNumbers.has(episode.number))
-		);
+		return readEpisodeIds.has(String(episode.id));
 	}
 
 	function loadMoreEpisodes() {
@@ -237,9 +233,7 @@
 	function episodeIsOffline(episode: AnimeEpisode): boolean {
 		const normalizedId = normalizeMangaId(episode.id);
 		return offlineEpisodes.some(
-			(savedEpisode) =>
-				normalizeMangaId(savedEpisode.episodeId) === normalizedId ||
-				savedEpisode.episodeNumber === episode.number
+			(savedEpisode) => normalizeMangaId(savedEpisode.episodeId) === normalizedId
 		);
 	}
 
@@ -311,8 +305,8 @@
 				instance.on(Hls.Events.ERROR, (_event, error) => {
 					if (!error.fatal || hlsInstance !== instance) return;
 					console.error('[hls]', error);
-					videoPlaybackError = 'This stream could not be played. Try another server.';
 					destroyHls();
+					void handleVideoError();
 				});
 				instance.loadSource(playUrl);
 				instance.attachMedia(el);
@@ -694,9 +688,10 @@
 
 	async function selectEpisode(episode: AnimeEpisode) {
 		if (!selectedEpisode) scrollBeforePlayer = window.scrollY;
+		failedStreamUrls.clear();
 		clearVideoSource();
 		if (!isEpisodeRead(episode)) {
-			markChapterRead(data.source, data.anime.id, episode.id, episode.number);
+			markChapterRead(data.source, data.anime.id, episode.id);
 			refreshReadEpisodes();
 		}
 		selectedEpisode = episode;
@@ -815,6 +810,18 @@
 	async function handleVideoError() {
 		if (!activeStream) return;
 		if (!offlineObjectUrl || activeStream.url !== offlineObjectUrl) {
+			failedStreamUrls.add(activeStream.url);
+			const fallback = streams.find(
+				(stream) =>
+					stream.type !== 'download' && !failedStreamUrls.has(stream.url)
+			);
+			if (fallback) {
+				activeStream = fallback;
+				videoPlaybackError = '';
+				await tick();
+				if (activeStream === fallback) await attachActiveStream();
+				return;
+			}
 			videoPlaybackError = 'This stream could not be played. Try another server.';
 			return;
 		}
@@ -860,6 +867,7 @@
 	}
 
 	async function closePlayer() {
+		failedStreamUrls.clear();
 		clearVideoSource();
 		selectedEpisode = null;
 		activeStream = null;
@@ -884,6 +892,7 @@
 
 	function chooseStream(stream: AnimeStreamSource) {
 		if (stream.type === 'download') return;
+		failedStreamUrls.clear();
 		destroyHls();
 		activeStream = stream;
 		videoPlaybackError = '';
