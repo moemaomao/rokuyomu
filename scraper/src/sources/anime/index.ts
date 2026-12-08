@@ -24,11 +24,13 @@ import { GogoanimesSource } from '../impl/anime/Gogoanimes';
 import { AnikotoSource } from '../impl/anime/Anikoto';
 import { ReanimeSource } from '../impl/anime/Reanime';
 import { AnichiSource } from '../impl/anime/Anichi';
+import { AnikuraSource } from '../impl/anime/Anikura';
 
 const animeSources: Record<string, IAnimeSource> = {
 	gogoanimes: new GogoanimesSource(),
 	gogoanime: new GogoanimeSource(),
 	anikoto: new AnikotoSource(),
+	anikura: new AnikuraSource(),
 	anichi: new AnichiSource(),
 	reanime: new ReanimeSource(),
 	animeindo: new AnimeindoSource(),
