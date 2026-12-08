@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { PageData } from './$types';
+	import Hls from 'hls.js';
 	import { onMount, tick } from 'svelte';
 	import { SvelteMap, SvelteURLSearchParams } from 'svelte/reactivity';
 	import {
@@ -83,6 +84,8 @@
 	let streamsError = $state('');
 	let offlinePlaybackWarning = $state('');
 	let videoPlaybackError = $state('');
+	let videoEl = $state<HTMLVideoElement | null>(null);
+	let hlsInstance: Hls | null = null;
 	let streamRequest = 0;
 
 	const playableStreams = $derived(streams.filter((s) => s.type !== 'download'));
@@ -188,6 +191,7 @@
 			window.removeEventListener('offline-anime-episodes-changed', updateOfflineEpisodes);
 			window.removeEventListener('read-chapters-changed', updateReadEpisodes);
 			if (offlineObjectUrl) URL.revokeObjectURL(offlineObjectUrl);
+			destroyHls();
 		};
 	});
 
@@ -250,6 +254,66 @@
 		const params = new URLSearchParams({ url });
 		if (referer) params.set('referer', referer);
 		return `/api/stream-proxy?${params.toString()}`;
+	}
+
+	function destroyHls() {
+		if (!hlsInstance) return;
+		hlsInstance.destroy();
+		hlsInstance = null;
+	}
+
+	function clearVideoSource() {
+		destroyHls();
+		if (!videoEl) return;
+		videoEl.removeAttribute('src');
+		videoEl.load();
+	}
+
+	function isHlsStream(stream: AnimeStreamSource | null): boolean {
+		return !!stream && (stream.type === 'hls' || /\.m3u8(?:[?#]|$)/i.test(stream.url));
+	}
+
+	function attachActiveStream() {
+		destroyHls();
+		videoPlaybackError = '';
+		if (!activeStream || !videoEl || activeStream.type === 'embed') return;
+
+		const playUrl =
+			activeStream.type === 'hls' || activeStream.type === 'mp4'
+				? toStreamProxy(
+						activeStream.url,
+						activeStream.headers?.Referer || activeStream.headers?.referer || undefined
+					)
+				: activeStream.url;
+
+		videoEl.removeAttribute('src');
+		videoEl.load();
+		if (isHlsStream(activeStream)) {
+			if (Hls.isSupported()) {
+				const instance = new Hls({
+					enableWorker: true,
+					maxBufferLength: 30
+				});
+				hlsInstance = instance;
+				instance.on(Hls.Events.ERROR, (_event, error) => {
+					if (!error.fatal || hlsInstance !== instance) return;
+					console.error('[hls]', error);
+					videoPlaybackError = 'This stream could not be played. Try another server.';
+					destroyHls();
+				});
+				instance.loadSource(playUrl);
+				instance.attachMedia(videoEl);
+				return;
+			}
+			if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+				videoEl.src = playUrl;
+				return;
+			}
+			videoPlaybackError = 'This stream could not be played. Try another server.';
+			return;
+		}
+
+		videoEl.src = playUrl;
 	}
 
 	function getOfflineVideoFormat(stream: AnimeStreamSource) {
@@ -608,6 +672,7 @@
 
 	async function selectEpisode(episode: AnimeEpisode) {
 		if (!selectedEpisode) scrollBeforePlayer = window.scrollY;
+		clearVideoSource();
 		if (!isEpisodeRead(episode)) {
 			markChapterRead(data.source, data.anime.id, episode.id, episode.number);
 			refreshReadEpisodes();
@@ -689,6 +754,9 @@
 					};
 					streams = [offlineStream];
 					activeStream = offlineStream;
+					await tick();
+					if (request !== streamRequest) return;
+					attachActiveStream();
 					return;
 				}
 				offlinePlaybackWarning =
@@ -702,6 +770,9 @@
 			const downloads = streams.filter((s) => s.type === 'download');
 			activeStream = playable[0] || null;
 			activeDownload = downloads[0] || null;
+			await tick();
+			if (request !== streamRequest) return;
+			attachActiveStream();
 			if (!playable.length && !downloads.length) {
 				streamsError = 'No streams were found for this episode.';
 			}
@@ -743,6 +814,9 @@
 			const downloads = streams.filter((stream) => stream.type === 'download');
 			activeStream = playable[0] || null;
 			activeDownload = downloads[0] || null;
+			await tick();
+			if (request !== streamRequest) return;
+			attachActiveStream();
 			if (!playable.length && !downloads.length) {
 				streamsError = 'No streams were found for this episode.';
 			}
@@ -756,6 +830,7 @@
 	}
 
 	async function closePlayer() {
+		clearVideoSource();
 		selectedEpisode = null;
 		activeStream = null;
 		activeDownload = null;
@@ -779,10 +854,14 @@
 
 	function chooseStream(stream: AnimeStreamSource) {
 		if (stream.type === 'download') return;
+		destroyHls();
 		activeStream = stream;
 		videoPlaybackError = '';
 		streamDropdownOpen = false;
 		streamDropdownTrigger?.focus();
+		void tick().then(() => {
+			if (activeStream === stream) attachActiveStream();
+		});
 	}
 
 	function chooseDownload(stream: AnimeStreamSource) {
@@ -1375,7 +1454,7 @@
 											: activeStream.url}
 									<!-- svelte-ignore a11y_media_has_caption -->
 									<video
-										src={playUrl}
+										bind:this={videoEl}
 										controls
 										playsinline
 										class="aspect-video w-full bg-black md:rounded-lg"
