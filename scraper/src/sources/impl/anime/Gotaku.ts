@@ -369,7 +369,7 @@ export class GotakuSource extends BaseAnimeSource implements IAnimeSource {
 		const out: AnimeStreamSource[] = [];
 		const seen = new Set<string>();
 
-		const raw = String(episodeId || '');
+		const raw = String(episodeId || '').replace(/^\/+/, '');
 		const m = raw.match(/^([^/]+)\/ep-(\d+)/i);
 		const titleId = m?.[1] || raw.split('/')[0];
 		const epNum = Number(m?.[2] || 1);
