@@ -96,32 +96,16 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 		while ((m = re.exec(html)) !== null) {
 			const postId = m[1];
 			const title = m[2].trim();
-			const href = m[3];
 			const cover = this.absUrl(m[4]);
-			const lookBack = html.slice(Math.max(0, m.index - 400), m.index);
-			const cats = Array.from(lookBack.matchAll(/category-([a-z0-9\-]+)/gi)).map(
-				(x) => x[1].toLowerCase()
-			);
-			const seriesSlug =
-				cats.find((c) => !SKIP_CATS.has(c) && c.length > 3) ||
-				`post-${postId}`;
 
-			if (seen.has(seriesSlug)) {
-				const ep = this.parseEpNum(title);
-				const existing = out.find((a) => a.id === seriesSlug);
-				const prev = existing?.latestEpisode != null ? Number(existing.latestEpisode) : 0;
-				if (existing && ep && ep > prev) {
-					existing.latestEpisode = ep;
-					existing.cover = cover || existing.cover;
-				}
-				continue;
-			}
-			seen.add(seriesSlug);
+			const id = `post-${postId}`;
+			if (seen.has(id)) continue;
+			seen.add(id);
 
 			const ep = this.parseEpNum(title);
 			out.push({
-				id: seriesSlug,
-				title: this.cleanTitle(title) || title,
+				id,
+				title: title || `Post ${postId}`,
 				cover,
 				sourceId: this.id,
 				...(ep ? { latestEpisode: ep } : {})
@@ -220,7 +204,6 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 			`Post ${postId}`;
 		const cover = this.metaContent(html, 'og:image') || '';
 		const epNum = this.parseEpNum(title) || 1;
-
 		const seriesHref = html.match(
 			/href="https?:\/\/muchohentai\.com\/series\/([^"/]+)"/i
 		);
@@ -265,7 +248,7 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 				number: num
 			});
 		}
-
+	
 		out.sort((a, b) => a.number - b.number);
 		return out;
 	}
@@ -310,6 +293,7 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 		return m ? m[1] : '';
 	}
 
+
 	async getEpisodeStreams(
 		episodeId: string,
 		_options?: { resolveEmbeds?: boolean }
@@ -331,7 +315,6 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 		if (!postId) return out;
 
 		const html = await this.getHtml(`/avH6Dh/${postId}`);
-
 		const filesMatch = html.match(/var\s+files\s*=\s*(\[[\s\S]*?\]);/);
 		const serversMatch = html.match(/var\s+servers\s*=\s*(\[[\s\S]*?\]);/);
 
