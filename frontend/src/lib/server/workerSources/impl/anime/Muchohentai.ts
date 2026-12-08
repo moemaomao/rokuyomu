@@ -323,12 +323,17 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 			auto += 1;
 			const num = this.parseEpNum(rawTitle) || auto;
 
+			const isPv =
+				/\bPV\b/i.test(rawTitle) ||
+				cats.includes('pv') ||
+				cats.includes('preview');
+			const baseTitle =
+				this.parseEpNum(rawTitle) != null
+					? `Episode ${num}`
+					: this.cleanTitle(rawTitle) || `Episode ${num}`;
 			out.push({
 				id: `${seriesSlug}/${postId}`,
-				title:
-					this.parseEpNum(rawTitle) != null
-						? `Episode ${num}`
-						: this.cleanTitle(rawTitle) || `Episode ${num}`,
+				title: isPv ? `${baseTitle} (PV)` : baseTitle,
 				number: num,
 				lang
 			});
@@ -403,7 +408,9 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 
 		const pagePath = `/avH6Dh/${postId}`;
 		const html = await this.getHtml(pagePath);
-		if (!html || /Just a moment/i.test(html)) return out;
+		if (!html || /Just a moment/i.test(html) || html.length < 800) {
+			return out;
+		}
 
 		const headers = {
 			Referer: `${this.baseUrl}/`,
@@ -411,9 +418,11 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 		};
 
 		const push = (label: string, url: string, type?: AnimeStreamType) => {
-			const u = url.replace(/\\\//g, '/').trim();
+			let u = url.replace(/\\\//g, '/').replace(/\\/g, '').trim();
 			if (!u || seen.has(u)) return;
+			if (u.startsWith('//')) u = `https:${u}`;
 			if (!/^https?:\/\//i.test(u)) return;
+			if (/thumb|sprite|\.vtt/i.test(u) && !/\.m3u8/i.test(u)) return;
 			seen.add(u);
 			out.push({
 				label,
@@ -423,101 +432,114 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		};
 
-		const dlMatches = html.matchAll(
+		for (const dm of html.matchAll(
 			/https?:\/\/downloads\.muchohentai\.com\/[^"'\s<>]+\.mp4/gi
-		);
-		for (const dm of dlMatches) {
+		)) {
 			push('Download MP4', dm[0], 'mp4');
 		}
 
-		const pageMp4 = html.matchAll(
-			/https?:\/\/[^"'\s<>]*tmncdn\.io[^"'\s<>]+\.mp4[^"'\s<>]*/gi
-		);
-		for (const m of pageMp4) {
-			if (/thumb|preview|sprite/i.test(m[0])) continue;
-			push('CDN MP4', m[0], 'mp4');
+		let servers: string[] = [];
+		const serversMatch = html.match(/var\s+servers\s*=\s*(\[[\s\S]*?\]);/);
+		try {
+			if (serversMatch) {
+				servers = JSON.parse(serversMatch[1].replace(/'/g, '"')).map((s: string) =>
+					String(s).toLowerCase()
+				);
+			}
+		} catch {
+			/* ignore */
 		}
+		const vaFromPage = Array.from(html.matchAll(/\b(va\d{2})\b/gi)).map((x) =>
+			x[1].toLowerCase()
+		);
+		servers = Array.from(new Set([...servers, ...vaFromPage])).filter(
+			(s) => /^va\d{2}$/i.test(s) && s !== 'va01'
+		);
+		if (!servers.length) servers = ['va02', 'va03', 'va04'];
+
+		let domainSuffix = '.edge.tmncdn.io';
+		const baseParts = html.match(/\(https:\/\/\)"[^"]*"([^"]+)/i);
+		if (baseParts?.[1]) {
+			domainSuffix = baseParts[1].replace(/\\/g, '');
+			if (!domainSuffix.startsWith('.') && !domainSuffix.startsWith('edge')) {
+
+			} else if (!domainSuffix.startsWith('.')) {
+				domainSuffix = '.' + domainSuffix;
+			}
+		}
+		const serverTpl = html.match(/var\s+server\s*=\s*["']([^"']+)["']/i)?.[1]?.replace(
+			/\\\//g,
+			'/'
+		);
+
+		const buildCdnUrl = (srv: string, filePath: string): string => {
+			const path = filePath.startsWith('/') ? filePath : `/${filePath}`;
+			if (serverTpl) {
+				const base = serverTpl.includes('"')
+					? serverTpl.replace(/"[^"]*"/, srv)
+					: serverTpl.replace(/va\d{2}/i, srv);
+				if (/^https?:\/\//i.test(base)) {
+					return `${base.replace(/\/$/, '')}${path}`;
+				}
+			}
+			const suffix = domainSuffix.startsWith('.')
+				? domainSuffix
+				: `.${domainSuffix}`;
+			const host = `https://${srv}${suffix}`.replace('://.', '://').replace(
+				/\.\.+/g,
+				'.'
+			);
+			return `${host.replace(/\/$/, '')}${path}`;
+		};
 
 		const filesMatch = html.match(/var\s+files\s*=\s*(\[[\s\S]*?\]);/);
-		const serversMatch = html.match(/var\s+servers\s*=\s*(\[[\s\S]*?\]);/);
-
 		let files: Array<{ file?: string; type?: string; label?: string }> = [];
-		let servers: string[] = [];
 		try {
 			if (filesMatch) files = JSON.parse(filesMatch[1]);
 		} catch {
 			/* ignore */
 		}
-		try {
-			if (serversMatch) {
-				servers = JSON.parse(serversMatch[1].replace(/'/g, '"'));
-			}
-		} catch {
-			/* ignore */
-		}
 
-		const vaFromPage = Array.from(html.matchAll(/\b(va\d{2})\b/gi)).map((x) =>
-			x[1].toLowerCase()
+		const escapedPaths = Array.from(html.matchAll(/\\\/wp-content[^"'\s<>]+/gi)).map((m) =>
+			m[0].replace(/\\\//g, '/').replace(/\\/g, '')
 		);
-		const allServers = Array.from(
-			new Set([...servers.map((s) => String(s).toLowerCase()), ...vaFromPage])
-		).filter((s) => /^va\d{2}$/i.test(s) && s !== 'va01');
+		const plainPaths = Array.from(
+			html.matchAll(/\/wp-content\/uploads\/[^"'\s<>]+(?:\.m3u8|\.mp4)/gi)
+		).map((m) => m[0]);
 
-		if (!allServers.length) {
-			allServers.push('va02', 'va03', 'va04');
-		}
-
-		const baseParts = html.match(/\(https:\/\/\)"([^"]*)"([^"]+)/i);
-		const domainSuffix = baseParts?.[2]?.replace(/\\/g, '') || '.edge.tmncdn.io';
-
-		const pathCandidates = Array.from(
-			html.matchAll(/\\?\/wp-content[^"'\s<>]+/gi)
-		).map((m) => m[0].replace(/\\\//g, '/').replace(/\\/g, ''));
-
-		const m3uPaths = pathCandidates.filter((p) => /\.m3u8/i.test(p));
-		const uniquePaths = Array.from(
+		const allPaths = Array.from(
 			new Set(
 				[
 					...files.map((f) => String(f.file || '').replace(/\\\//g, '/').trim()),
-					...m3uPaths
+					...escapedPaths,
+					...plainPaths
 				].filter(Boolean)
 			)
 		);
 
-		for (const file of uniquePaths) {
-			if (/thumb|preview|sprite|\.vtt/i.test(file)) continue;
+		const fullPaths = allPaths.filter(
+			(p) => !/\/pv\/|_pv_|\/preview\/|preview_/i.test(p)
+		);
+		const pathsToUse = fullPaths.length ? fullPaths : allPaths;
 
-			if (/^https?:\/\//i.test(file)) {
-				push(this.detectStreamType(file).toUpperCase(), file);
-				continue;
-			}
-			if (file.startsWith('//')) {
-				push(this.detectStreamType(file).toUpperCase(), `https:${file}`);
+		for (const file of pathsToUse) {
+			if (/thumb|sprite|\.vtt/i.test(file)) continue;
+
+			if (/^https?:\/\//i.test(file) || file.startsWith('//')) {
+				push(
+					this.detectStreamType(file).toUpperCase(),
+					file.startsWith('//') ? `https:${file}` : file
+				);
 				continue;
 			}
 
 			const path = file.startsWith('/') ? file : `/${file}`;
-			for (const srv of allServers) {
-				push(
-					`${srv.toUpperCase()} · ${this.detectStreamType(path).toUpperCase()}`,
-					`https://${srv}.edge.tmncdn.io${path}`
-				);
-		
-				if (domainSuffix && !domainSuffix.startsWith('.')) {
-					push(
-						`${srv.toUpperCase()} · ALT`,
-						`https://${srv}${domainSuffix}${path}`
-					);
-				} else if (domainSuffix) {
-					push(
-						`${srv.toUpperCase()} · ALT`,
-						`https://${srv}${domainSuffix}${path}`
-					);
-				}
+			const kind = this.detectStreamType(path).toUpperCase();
+			for (const srv of servers) {
+				push(`${srv.toUpperCase()} · ${kind}`, buildCdnUrl(srv, path));
 			}
 		}
 
-		// 3) yt-dlp style single-line parse fallback
 		const inline = html.match(
 			/var\s+servers\s*=\s*\[([^\]]+)\].*?var\s+server\s*=\s*"([^"]*)".*?"file"\s*:\s*"([^"]+)"/is
 		);
@@ -526,27 +548,30 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 				.split(',')
 				.map((s) => s.replace(/['"\s]/g, '').toLowerCase())
 				.filter((s) => s && s !== 'va01');
-			const serverTpl = inline[2].replace(/\\\//g, '/');
 			const filePath = inline[3].replace(/\\\//g, '/');
 			for (const srv of srvNames) {
-				const base = serverTpl.includes('"')
-					? serverTpl.replace(/"[^"]*"/, srv)
-					: `https://${srv}.edge.tmncdn.io`;
-				const url = /^https?:\/\//i.test(filePath)
-					? filePath
-					: `${base.replace(/\/$/, '')}${filePath.startsWith('/') ? '' : '/'}${filePath}`;
-				push(`${srv.toUpperCase()} · HLS`, url, 'hls');
+				push(`${srv.toUpperCase()} · HLS`, buildCdnUrl(srv, filePath), 'hls');
 			}
 		}
 
+		for (const m of html.matchAll(
+			/https?:\/\/(?:va\d{2}\.)?edge\.tmncdn\.io\/[^"'\s<>]+/gi
+		)) {
+			if (/thumb|sprite|\.vtt/i.test(m[0])) continue;
+			push('CDN', m[0]);
+		}
+
 		out.sort((a, b) => {
-			const rank = (s: AnimeStreamSource) => {
-				if (s.type === 'mp4' && /download/i.test(s.label)) return 4;
-				if (s.type === 'mp4') return 3;
-				if (s.type === 'hls') return 2;
-				return 1;
+			const score = (s: AnimeStreamSource) => {
+				let n = 0;
+				if (s.type === 'mp4' && /download/i.test(s.label)) n += 50;
+				else if (s.type === 'mp4') n += 40;
+				else if (s.type === 'hls') n += 30;
+				if (!/pv|preview/i.test(s.url)) n += 10;
+				if (/va02/i.test(s.label)) n += 2;
+				return n;
 			};
-			return rank(b) - rank(a);
+			return score(b) - score(a);
 		});
 
 		return out;
