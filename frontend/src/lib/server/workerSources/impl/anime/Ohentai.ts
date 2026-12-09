@@ -94,6 +94,7 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 			.trim();
 		// Tolak judul template generik (longgar, boleh ada prefix/suffix)
 		if (/watch hentai video in (720p,?\s*)?1080p hd/i.test(t)) return '';
+		if (/^hentai video stream(?:\s*\|.*)?$/i.test(t)) return '';
 		if (/^ohentai(\.org)?$/i.test(t)) return '';
 		if (t.length < 2) return '';
 		return t;
@@ -422,6 +423,7 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 		const $ = cheerio.load(html);
 
 		let title = this.extractPageTitle($);
+		const pageTitleWasGeneric = !title;
 
 		const $seriesLink = $('a[href*="sery_video.php?seryid="]').first();
 		const seriesHref =
@@ -431,7 +433,7 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 		const meta = this.extractMeta($);
 		if (!title && seriesLinkTitle) title = seriesLinkTitle;
 		if (!title && meta.japanese) title = meta.japanese;
-		if (!title) title = seriesLinkTitle || id;
+		if (!title) title = seriesLinkTitle;
 
 		let cover = this.extractDetailCover($);
 
@@ -491,12 +493,27 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 			episodes = [
 				{
 					id: this.isDetailPath(id) ? id : id,
-					title: title || id,
+					title: title || seriesLinkTitle || id,
 					number: num
 				}
 			];
 		}
 
+		if (pageTitleWasGeneric) {
+			try {
+				const listingItem = (await this.getLatestAnime(1)).find(
+					(item) => this.cleanId(item.id) === id
+				);
+				if (listingItem) {
+					title = listingItem.title;
+					cover = listingItem.cover || cover;
+				}
+			} catch (e) {
+				console.warn('[ohentai] listing metadata fallback failed', id, e);
+			}
+		}
+
+		if (!title) title = seriesLinkTitle || id;
 		episodes.sort((a, b) => a.number - b.number);
 
 		const parsedEp = this.parseEpisodeNumber(title);
