@@ -302,11 +302,7 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	};
 
 	const mediaHost = parsed.hostname.toLowerCase();
-	if (
-		mediaHost === 'muchohentai.com' ||
-		mediaHost.endsWith('.muchohentai.com') ||
-		mediaHost.endsWith('.tmncdn.io')
-	) {
+	if (mediaHost === 'tmncdn.io' || mediaHost.endsWith('.tmncdn.io')) {
 		delete headers['Origin'];
 		delete headers['origin'];
 	}
