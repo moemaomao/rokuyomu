@@ -4,6 +4,8 @@
 
 import type { RequestHandler } from './$types';
 import { env } from '$env/dynamic/private';
+import { applyCfSessionHeaders, getCfSession } from '$lib/server/cfCookieJar';
+import { fetchWithCf } from '$lib/server/fetchWithCf';
 
 const USER_AGENT =
 	'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -302,6 +304,26 @@ export const GET: RequestHandler = async ({ url, request }) => {
 	};
 
 	const mediaHost = parsed.hostname.toLowerCase();
+	if (mediaHost === 'muchohentai.com' || mediaHost.endsWith('.muchohentai.com')) {
+		if (
+			mediaHost === 'muchohentai.com' &&
+			/key\.bin$/i.test(parsed.pathname) &&
+			!getCfSession(parsed.toString())
+		) {
+			try {
+				await fetchWithCf('https://muchohentai.com/', {
+					headers: {
+						'User-Agent': USER_AGENT,
+						Referer: 'https://muchohentai.com/'
+					}
+				});
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				return jsonError(502, `Unable to establish MuchoHentai media session: ${message}`);
+			}
+		}
+		Object.assign(headers, applyCfSessionHeaders(parsed.toString()));
+	}
 	if (mediaHost === 'tmncdn.io' || mediaHost.endsWith('.tmncdn.io')) {
 		delete headers['Origin'];
 		delete headers['origin'];
