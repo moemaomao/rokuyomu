@@ -30,8 +30,10 @@ import { KaaSource } from '../impl/anime/Kaa';
 import { MuchohentaiSource } from '../impl/anime/Muchohentai';
 import { HentaiMamaSource } from '../impl/anime/HentaiMama';
 import { HentaiSmileSource } from '../impl/anime/HentaiSmile';
+import { OhentaiSource } from '../impl/anime/Ohentai';
 
 const animeSources: Record<string, IAnimeSource> = {
+	ohentai: new OhentaiSource(),
 	hentaismile: new HentaiSmileSource(),
 	hentaimama: new HentaiMamaSource(),
 	gogoanimes: new GogoanimesSource(),
