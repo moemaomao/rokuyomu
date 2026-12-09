@@ -227,10 +227,10 @@ export const SOURCE_META: Record<string, SourceMeta> = {
 	kuramanime: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' },
 	hentaitv: { flag: 'gb', lang: 'EN', isR18: true, color: 'bg-rose-600' },
 	hentaihaven: { flag: 'gb', lang: 'EN', isR18: true, color: 'bg-rose-600' },
-	nontonanimeid: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' },
 	otakudesu: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' },
 	oploverz: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' },
 	sakunime: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' },
+	nontonanimeid: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' },
 	nimegami: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' },
 	anichin: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' },
 	animeku: { flag: 'id', lang: 'ID', isR18: false, color: 'bg-green-500' },
@@ -249,6 +249,7 @@ export const SOURCE_META: Record<string, SourceMeta> = {
 	kaa: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
 	muchohentai: { flag: 'un', lang: 'Multi', isR18: true, color: 'bg-rose-600' },
 	hentaimama: { flag: 'gb', lang: 'EN', isR18: true, color: 'bg-blue-500' },
+	hentaismile: { flag: 'gb', lang: 'EN', isR18: true, color: 'bg-blue-500' },
 };
 
 export const DEFAULT_META: SourceMeta = {
