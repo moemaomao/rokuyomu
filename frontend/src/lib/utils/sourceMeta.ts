@@ -249,7 +249,8 @@ export const SOURCE_META: Record<string, SourceMeta> = {
 	kaa: { flag: 'gb', lang: 'EN', isR18: false, color: 'bg-blue-500' },
 	muchohentai: { flag: 'un', lang: 'Multi', isR18: true, color: 'bg-rose-600' },
 	hentaimama: { flag: 'gb', lang: 'EN', isR18: true, color: 'bg-blue-500' },
-	hentaismile: { flag: 'gb', lang: 'EN', isR18: true, color: 'bg-blue-500' },
+	ohentai: { flag: 'gb', lang: 'EN', isR18: true, color: 'bg-blue-500' },
+
 };
 
 export const DEFAULT_META: SourceMeta = {
