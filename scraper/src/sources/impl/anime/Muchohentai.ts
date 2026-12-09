@@ -433,9 +433,14 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 		};
 
 		for (const dm of html.matchAll(
-			/https?:\/\/downloads\.muchohentai\.com\/[^"'\s<>]+\.mp4/gi
+			/https?:\/\/[^"'\s<>\\]+?\.(?:mp4|m3u8)(?:[?][^"'\s<>\\]*)?/gi
 		)) {
-			push('Download MP4', dm[0], 'mp4');
+			const url = dm[0].replace(/\\\//g, '/');
+			push(
+				/m3u8/i.test(url) ? 'HLS' : 'Download MP4',
+				url,
+				/m3u8/i.test(url) ? 'hls' : 'mp4'
+			);
 		}
 
 		let servers: string[] = [];
@@ -475,9 +480,11 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 		const buildCdnUrl = (srv: string, filePath: string): string => {
 			const path = filePath.startsWith('/') ? filePath : `/${filePath}`;
 			if (serverTpl) {
-				const base = serverTpl.includes('"')
-					? serverTpl.replace(/"[^"]*"/, srv)
-					: serverTpl.replace(/va\d{2}/i, srv);
+				const base = serverTpl
+					.replace(/\{(?:server|srv)\}/gi, srv)
+					.replace(/\[(?:server|srv)\]/gi, srv)
+					.replace(/<(?:server|srv)>/gi, srv)
+					.replace(/va\d{2}/i, srv);
 				if (/^https?:\/\//i.test(base)) {
 					return `${base.replace(/\/$/, '')}${path}`;
 				}

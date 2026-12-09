@@ -301,6 +301,16 @@ export const GET: RequestHandler = async ({ url, request }) => {
 		...extraHeaders
 	};
 
+	const mediaHost = parsed.hostname.toLowerCase();
+	if (
+		mediaHost === 'muchohentai.com' ||
+		mediaHost.endsWith('.muchohentai.com') ||
+		mediaHost.endsWith('.tmncdn.io')
+	) {
+		delete headers['Origin'];
+		delete headers['origin'];
+	}
+
 	if (isPixeldrain(parsed)) {
 		headers['Accept'] =
 			'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8';
