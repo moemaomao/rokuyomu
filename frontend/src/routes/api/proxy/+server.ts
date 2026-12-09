@@ -324,6 +324,10 @@ export const GET: RequestHandler = async ({ url }) => {
 		const isAreakomik =
             sourceId === 'areakomik' ||
             /areakomik\.com|pic\.gudangkomik\.top|gudangkomik\.top/i.test(decodedUrl);
+		const isHentaiWorld =
+			sourceId === 'hentaiworld' ||
+			targetHostname === 'hentaiworld.tv' ||
+			targetHostname.endsWith('.hentaiworld.tv');
 
 		if (isAnimeMetadataCdn) {
 			return new Response(null, {
@@ -357,7 +361,8 @@ export const GET: RequestHandler = async ({ url }) => {
 			isManhuagui ||
 			isRyukomik ||
 			isAreakomik ||
-			isSoftkomik;
+			isSoftkomik ||
+			isHentaiWorld;
 
 		// ============================================================
 		// WESERV
