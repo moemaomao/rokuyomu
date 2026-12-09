@@ -429,7 +429,8 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 						id: epId,
 						title: epTitle || `Episode ${num}`,
 						number: num,
-						});
+						thumbnail: cover || undefined
+					});
 				});
 
 				if (episodes.length === 0) {
@@ -444,7 +445,8 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 							id: item.id,
 							title: item.title,
 							number: num,
-							});
+							thumbnail: item.cover || cover || undefined
+						});
 					}
 				}
 			} catch (e) {
@@ -458,7 +460,8 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 				{
 					id: this.isDetailPath(id) ? id : id,
 					title: title || id,
-					number: num
+					number: num,
+					thumbnail: cover || undefined
 				}
 			];
 		}
