@@ -422,6 +422,8 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 			if (!u || seen.has(u)) return;
 			if (u.startsWith('//')) u = `https:${u}`;
 			if (!/^https?:\/\//i.test(u)) return;
+			const hostname = u.match(/^https?:\/\/([^/:?#]+)/i)?.[1];
+			if (!hostname?.includes('.')) return;
 			if (/thumb|sprite|\.vtt/i.test(u) && !/\.m3u8/i.test(u)) return;
 			seen.add(u);
 			out.push({
@@ -465,11 +467,9 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 		let domainSuffix = '.edge.tmncdn.io';
 		const baseParts = html.match(/\(https:\/\/\)"[^"]*"([^"]+)/i);
 		if (baseParts?.[1]) {
-			domainSuffix = baseParts[1].replace(/\\/g, '');
-			if (!domainSuffix.startsWith('.') && !domainSuffix.startsWith('edge')) {
-
-			} else if (!domainSuffix.startsWith('.')) {
-				domainSuffix = '.' + domainSuffix;
+			const candidate = baseParts[1].replace(/\\/g, '').replace(/^\.+/, '');
+			if (/^(?:[a-z0-9-]+\.)*tmncdn\.io$/i.test(candidate)) {
+				domainSuffix = `.${candidate}`;
 			}
 		}
 		const serverTpl = html.match(/var\s+server\s*=\s*["']([^"']+)["']/i)?.[1]?.replace(
@@ -485,7 +485,11 @@ export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
 					.replace(/\[(?:server|srv)\]/gi, srv)
 					.replace(/<(?:server|srv)>/gi, srv)
 					.replace(/va\d{2}/i, srv);
-				if (/^https?:\/\//i.test(base)) {
+				const hostname = base.match(/^https?:\/\/([^/:?#]+)/i)?.[1];
+				if (
+					hostname &&
+					/^va\d{2}\.(?:[a-z0-9-]+\.)*tmncdn\.io$/i.test(hostname)
+				) {
 					return `${base.replace(/\/$/, '')}${path}`;
 				}
 			}
