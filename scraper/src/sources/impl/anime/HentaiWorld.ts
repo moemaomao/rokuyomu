@@ -143,7 +143,61 @@ export class HentaiWorldSource extends BaseAnimeSource implements IAnimeSource {
 		return og ? this.absUrl(og) : '';
 	}
 
-	private parseListCards($: cheerio.CheerioAPI): Anime[] {
+	private parseTsrVideoPayload(html: string): Anime[] {
+		const out: Anime[] = [];
+		const seen = new Set<string>();
+		const re =
+			/id:"([a-f0-9-]{36})",slug:"([^"]+)",title:"([^"]*)"[\s\S]{0,500}?coverUrl:"(https:\/\/cdn\.hentaiworld\.tv\/[^"]+)"/g;
+		let m: RegExpExecArray | null;
+		while ((m = re.exec(html)) !== null) {
+			const slug = m[2];
+			const title = this.cleanTitle(
+				m[3]
+					.replace(/\\"/g, '"')
+					.replace(/\\u([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+			);
+			const cover = m[4];
+			const href = `/videos/${slug}`;
+			const id = this.cleanId(href);
+			if (seen.has(id) || !title) continue;
+			seen.add(id);
+			const ep = this.parseEpisodeNumber(title, href);
+			out.push({
+				id,
+				title,
+				cover: cover || '',
+				sourceId: this.id,
+				type: 'Hentai',
+				...(ep != null ? { latestEpisode: ep } : {})
+			});
+		}
+
+		if (out.length < 8) {
+			const reThumb =
+				/id:"([a-f0-9-]{36})",slug:"([^"]+)",title:"([^"]*)"[\s\S]{0,500}?thumbUrl:"(https:\/\/cdn\.hentaiworld\.tv\/[^"]+)"/g;
+			while ((m = reThumb.exec(html)) !== null) {
+				const slug = m[2];
+				const title = this.cleanTitle(m[3]);
+				const cover = m[4];
+				const href = `/videos/${slug}`;
+				const id = this.cleanId(href);
+				if (seen.has(id) || !title) continue;
+				seen.add(id);
+				const ep = this.parseEpisodeNumber(title, href);
+				out.push({
+					id,
+					title,
+					cover: cover || '',
+					sourceId: this.id,
+					type: 'Hentai',
+					...(ep != null ? { latestEpisode: ep } : {})
+				});
+			}
+		}
+		return out;
+	}
+
+	private parseListCards($: cheerio.CheerioAPI, html?: string): Anime[] {
 		const out: Anime[] = [];
 		const seen = new Set<string>();
 
@@ -165,10 +219,20 @@ export class HentaiWorldSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		};
 
+		if (html) {
+			for (const item of this.parseTsrVideoPayload(html)) {
+				if (seen.has(item.id)) continue;
+				seen.add(item.id);
+				out.push(item);
+			}
+		}
+
 		$('a[href*="/videos/"]').each((_, el) => {
 			const $a = $(el);
 			const href = $a.attr('href') || '';
 			if (!href || /#/.test(href)) return;
+			const id = this.cleanId(href);
+			if (seen.has(id)) return;
 			const $card = $a.closest('article, li, .card, [class*="card"], div');
 			const titleRaw =
 				$card.find('h2, h3, .title, [class*="title"]').first().text() ||
@@ -176,7 +240,6 @@ export class HentaiWorldSource extends BaseAnimeSource implements IAnimeSource {
 				$card.find('img').attr('alt') ||
 				$a.text() ||
 				'';
-
 			let title = this.cleanTitle(titleRaw);
 			title = title
 				.replace(/^\d{1,2}:\d{2}/, '')
@@ -213,7 +276,7 @@ export class HentaiWorldSource extends BaseAnimeSource implements IAnimeSource {
 			seenG.add(key);
 			genres.push(g);
 		});
-	
+
 		$('a, span, button').each((_, el) => {
 			const t = $(el).text().trim();
 			if (/^#[A-Za-z]/.test(t) && t.length < 30) {
@@ -293,7 +356,7 @@ export class HentaiWorldSource extends BaseAnimeSource implements IAnimeSource {
 		try {
 			const html = await this.fetchHtml(path);
 			const $ = cheerio.load(html);
-			const items = this.parseListCards($);
+			const items = this.parseListCards($, html);
 			return items.slice(0, PER_PAGE_TARGET);
 		} catch (e) {
 			console.warn('[hentaiworld] latest failed', path, e);
@@ -316,7 +379,7 @@ export class HentaiWorldSource extends BaseAnimeSource implements IAnimeSource {
 		try {
 			const html = await this.fetchHtml(path);
 			const $ = cheerio.load(html);
-			return this.parseListCards($).slice(0, PER_PAGE_TARGET);
+			return this.parseListCards($, html).slice(0, PER_PAGE_TARGET);
 		} catch (e) {
 			console.warn('[hentaiworld] search failed', path, e);
 			return [];
