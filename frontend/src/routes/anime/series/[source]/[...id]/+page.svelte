@@ -1612,7 +1612,7 @@
 										<button
 											type="button"
 											onclick={() => selectEpisode(episode)}
-											class="detail-chapter-text episode-card group relative flex min-h-[60px] w-full min-w-0 rounded-[10px] border px-3 py-3 pr-12 text-left hover:border-blue-500/40"
+											class={`detail-chapter-text episode-card group relative flex ${viewMode === 'grid-thumb' || viewMode === 'list' ? '' : 'min-h-[60px]'} w-full min-w-0 rounded-[10px] border ${viewMode === 'list' ? 'pl-0' : 'px-3'} ${viewMode === 'list' ? 'py-0' : 'py-3'} pr-12 text-left hover:border-blue-500/40`}
 											class:flex-col={viewMode !== 'list'}
 											class:justify-center={viewMode !== 'list'}
 											class:flex-row={viewMode === 'list'}
@@ -1628,7 +1628,7 @@
 													alt=""
 													aria-hidden="true"
 													loading="lazy"
-													class="h-16 w-12 shrink-0 rounded-md object-cover"
+													class="h-12 w-16 shrink-0 rounded-md object-cover"
 													onerror={onEpisodeThumbnailError}
 												/>
 											{/if}
@@ -2268,15 +2268,22 @@
 		grid-template-columns: minmax(0, 1fr);
 	}
 	.episode-thumbs {
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 	.episode-thumbs .episode-card {
-		aspect-ratio: 1;
+		aspect-ratio: 4 / 3;
 		overflow: hidden;
 		align-items: flex-start;
 		justify-content: flex-end;
 		padding: 0.5rem;
 		background: linear-gradient(to top, rgba(0, 0, 0, 0.88), rgba(0, 0, 0, 0.15));
+	}
+	.episode-thumbs .episode-entry .episode-download-button {
+		top: auto;
+		right: 0.5rem;
+		bottom: 0;
+		transform: none;
+		translate: none;
 	}
 	.episode-thumbs .episode-card > :global(svg) {
 		top: 0.5rem;

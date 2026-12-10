@@ -33,8 +33,10 @@ import { HentaiSmileSource } from '../impl/anime/HentaiSmile';
 import { OhentaiSource } from '../impl/anime/Ohentai';
 import { HentaiWorldSource } from '../impl/anime/HentaiWorld';
 import { HentaiPlaySource } from '../impl/anime/HentaiPlay';
+import { AnimeSexSource } from '../impl/anime/AnimeSex';
 
 const animeSources: Record<string, IAnimeSource> = {
+	animesex: new AnimeSexSource(),
 	hentaiplay: new HentaiPlaySource(),
 	hentaiworld: new HentaiWorldSource(),
 	ohentai: new OhentaiSource(),
