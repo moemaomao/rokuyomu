@@ -3,11 +3,18 @@
  *
  * Latest  : /  &  /?sort=publish_time&p={n}
  * Search  : /search.php?search={q}&p={n}  (+ fallback tagsearch)
- * Detail  : /detail.php?vid={base64}
- * Series  : /sery_video.php?seryid={base64}
+ * Detail  : /detail.php?vid={base64}   → internal id: /detail/{base64}
+ * Series  : /sery_video.php?seryid={base64} → internal id: /series/{base64}
  * Streams : JWPlayer sources:[{"file":"..."}] + iframe hosts + download
  *
- * ID: /detail.php?vid=...  |  /sery_video.php?seryid=...
+ * IMPORTANT: never put "?" in IDs. Frontend route /anime/series/[source]/[...id]
+ * treats "?" as the page query string and drops the rest (vid/seryid lost).
+ * We store path-safe IDs and map them back to real site paths on fetch.
+ *
+ * Fix 2026-12:
+ * - Path-safe IDs (/detail/xxx, /series/yyy)
+ * - Series link no longer picks sidebar "Random Hentai"
+ * - Cover / title / episodes on series pages more reliable
  */
 
 import * as cheerio from 'cheerio';
@@ -39,25 +46,60 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 	}
 
 	private cleanId(link: string): string {
-		let id = (link || '').trim();
-		if (id.startsWith('http')) {
+		let raw = (link || '').trim();
+		if (!raw) return '/';
+
+		if (raw.startsWith('http')) {
 			try {
-				const u = new URL(id);
-				id = u.pathname + u.search;
+				const u = new URL(raw);
+				raw = u.pathname + u.search;
 			} catch {
 				/* ignore */
 			}
 		}
-		if (!id.startsWith('/')) id = `/${id}`;
-		return id.replace(/\/+$/, '') || '/';
+		if (!raw.startsWith('/')) raw = `/${raw}`;
+
+		const internalDetail = raw.match(/^\/detail\/([^/?#]+)/i);
+		if (internalDetail) return `/detail/${decodeURIComponent(internalDetail[1])}`;
+
+		const internalSeries = raw.match(/^\/series\/([^/?#]+)/i);
+		if (internalSeries) return `/series/${decodeURIComponent(internalSeries[1])}`;
+
+		const vid = raw.match(/[?&]vid=([^&#]+)/i)?.[1] || raw.match(/detail\.php\/vid\/([^/?#]+)/i)?.[1];
+		if (vid || /detail\.php/i.test(raw)) {
+			const v = vid || '';
+			if (v) return `/detail/${decodeURIComponent(v)}`;
+		}
+
+		const sery =
+			raw.match(/[?&]seryid=([^&#]+)/i)?.[1] ||
+			raw.match(/sery_video\.php\/seryid\/([^/?#]+)/i)?.[1];
+		if (sery || /sery_video\.php/i.test(raw)) {
+			const s = sery || '';
+			if (s) return `/series/${decodeURIComponent(s)}`;
+		}
+
+		return raw.replace(/\/+$/, '') || '/';
+	}
+
+	private toSitePath(id: string): string {
+		const c = this.cleanId(id);
+		const d = c.match(/^\/detail\/(.+)$/i);
+		if (d) return `/detail.php?vid=${encodeURIComponent(d[1])}`;
+		const s = c.match(/^\/series\/(.+)$/i);
+		if (s) return `/sery_video.php?seryid=${encodeURIComponent(s[1])}`;
+		if (/detail\.php\?vid=/i.test(c) || /sery_video\.php\?seryid=/i.test(c)) return c;
+		return c;
 	}
 
 	private isDetailPath(path: string): boolean {
-		return /detail\.php\?vid=/i.test(path);
+		const c = this.cleanId(path);
+		return /^\/detail\//i.test(c) || /detail\.php\?vid=/i.test(path);
 	}
 
 	private isSeriesPath(path: string): boolean {
-		return /sery_video\.php\?seryid=/i.test(path);
+		const c = this.cleanId(path);
+		return /^\/series\//i.test(c) || /sery_video\.php\?seryid=/i.test(path);
 	}
 
 	private imgSrc($el: cheerio.Cheerio<any>): string {
@@ -131,7 +173,7 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 		}
 
 		const seriesText = this.cleanTitle(
-			$('a[href*="sery_video.php?seryid="]')
+			$('a[href*="sery_video.php?seryid="], a[href*="sery_video.php"]')
 				.filter((_, el) => {
 					const txt = $(el).text().replace(/\s+/g, ' ').trim();
 					return txt.length > 2 && !BAD_SERIES_TEXT.test(txt);
@@ -186,7 +228,7 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 
 	private extractDetailCover($: cheerio.CheerioAPI): string {
 		const bad =
-			/discord|cdn\.discordapp|favicon|logo|sprite|emoji|avatar|badge|ads?|1x1|pixel|blank|placeholder|ai.?slut|logivanta/i;
+			/discord|cdn\.discordapp|favicon|logo|sprite|emoji|avatar|badge|ads?|1x1|pixel|blank|placeholder|ai.?slut|logivanta|opps/i;
 
 		const og = ($('meta[property="og:image"]').attr('content') || '').trim();
 		if (og && !bad.test(og) && this.isLikelyCover(og)) return this.absUrl(og);
@@ -270,9 +312,9 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 		episodeTitle: string
 	): { href: string; text: string } | null {
 		const ep = (episodeTitle || '').toLowerCase().replace(/\s+/g, ' ').trim();
-		let best: { href: string; text: string; score: number } | null = null;
+		const candidates: Array<{ href: string; text: string; score: number }> = [];
 
-		$('a[href*="sery_video.php?seryid="]').each((_, el) => {
+		$('a[href*="sery_video.php"]').each((_, el) => {
 			const $a = $(el);
 			const href = ($a.attr('href') || '').trim();
 			if (!href) return;
@@ -282,17 +324,19 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 
 			const tl = text.toLowerCase();
 			let score = 0;
-
 			if (ep && (ep.startsWith(tl) || ep.includes(tl))) score = 100 + Math.min(tl.length, 40);
 			else score = 10 + Math.min(tl.length, 20);
 
 			const inSidebar = $a.closest('aside, .sidebar, #sidebar, nav, .menu').length > 0;
 			if (inSidebar) score -= 30;
 
-			if (!best || score > best.score) {
-				best = { href, text, score };
-			}
+			candidates.push({ href, text, score });
 		});
+
+		let best: (typeof candidates)[number] | null = null;
+		for (const candidate of candidates) {
+			if (!best || candidate.score > best.score) best = candidate;
+		}
 
 		if (best && ep && best.score < 50) return null;
 		if (best && best.score >= 10) return { href: best.href, text: best.text };
@@ -338,7 +382,7 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 		});
 
 		if (out.length < 6) {
-			$('a[href*="detail.php?vid="]').each((_, el) => {
+			$('a[href*="detail.php?vid="], a[href*="detail.php"]').each((_, el) => {
 				const $a = $(el);
 				const href = $a.attr('href') || '';
 				const $card = $a.closest('div, li, article, .item, .col');
@@ -365,11 +409,12 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 		const seen = new Set<string>();
 
 		const addEp = (epId: string, epTitle: string, num?: number) => {
-			if (!this.isDetailPath(epId) || seen.has(epId)) return;
-			seen.add(epId);
+			const id = this.cleanId(epId);
+			if (!this.isDetailPath(id) || seen.has(id)) return;
+			seen.add(id);
 			const n = num ?? this.parseEpisodeNumber(epTitle) ?? episodes.length + 1;
 			episodes.push({
-				id: epId,
+				id,
 				title: epTitle || `Episode ${n}`,
 				number: n
 			});
@@ -377,10 +422,9 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 
 		$s('.videobrick, .videobrickwrap .videobrick, .video-brick, .brick').each((_, el) => {
 			const $card = $s(el);
-			const $a = $card.find('a[href*="detail.php?vid="]').first();
+			const $a = $card.find('a[href*="detail.php"]').first();
 			const href = $a.attr('href') || '';
 			if (!href) return;
-			const epId = this.cleanId(href);
 			const epTitle = this.cleanTitle(
 				$card.find('.videotitle, .video-title, .title').first().text() ||
 					$a.attr('title') ||
@@ -388,17 +432,15 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 					''
 			);
 			if (!epTitle) return;
-			addEp(epId, epTitle);
+			addEp(href, epTitle);
 		});
 
 		if (episodes.length === 0) {
-			$s('a[href*="detail.php?vid="]').each((_, el) => {
+			$s('a[href*="detail.php"]').each((_, el) => {
 				const $a = $s(el);
 				const href = $a.attr('href') || '';
-				const epId = this.cleanId(href);
 				const epTitle = this.cleanTitle($a.text() || $a.attr('title') || '');
-				if (!epTitle) return;
-				if (BAD_SERIES_TEXT.test(epTitle)) return;
+				if (!epTitle || BAD_SERIES_TEXT.test(epTitle)) return;
 				if (seriesTitle) {
 					const st = seriesTitle.toLowerCase();
 					const et = epTitle.toLowerCase();
@@ -409,7 +451,7 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 						return;
 					}
 				}
-				addEp(epId, epTitle);
+				addEp(href, epTitle);
 			});
 		}
 
@@ -445,6 +487,11 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 			if (!/preview|thumb|sample/i.test(m[0])) found.add(m[0]);
 		}
 		return Array.from(found);
+	}
+
+	private async fetchSite(idOrPath: string): Promise<string> {
+		const path = this.toSitePath(idOrPath);
+		return this.fetchHtml(path);
 	}
 
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
@@ -538,8 +585,14 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 
 	async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
 		const id = this.cleanId(animeId);
-		const html = await this.fetchHtml(id);
+		const html = await this.fetchSite(id);
 		const $ = cheerio.load(html);
+
+		// Detect site "missing video" page
+		const bodyTextEarly = ($('body').text() || '').slice(0, 500);
+		if (/opps!?|video is missed|video not found|removed/i.test(bodyTextEarly)) {
+			console.warn('[ohentai] missing video page for', id);
+		}
 
 		let title = this.extractPageTitle($);
 		const pageTitleWasGeneric = !title;
@@ -564,7 +617,6 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 			if (seriesCover) cover = seriesCover;
 			episodes = this.parseSeriesEpisodes($, title);
 		} else {
-	
 			const matched = this.findMatchingSeriesHref($, title);
 			if (matched) {
 				seriesId = this.cleanId(matched.href);
@@ -573,7 +625,7 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 
 			if (seriesId && this.isSeriesPath(seriesId)) {
 				try {
-					const seriesHtml = await this.fetchHtml(seriesId);
+					const seriesHtml = await this.fetchSite(seriesId);
 					const $s = cheerio.load(seriesHtml);
 					const seriesTitle =
 						this.cleanTitle($s('h1').first().text()) ||
@@ -622,7 +674,6 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 		episodes.sort((a, b) => a.number - b.number);
 
 		const parsedEp = this.parseEpisodeNumber(title);
-		// Keep original detail id when we could not resolve a real series
 		const finalId = seriesId && episodes.length > 1 ? seriesId : id;
 
 		return {
@@ -648,7 +699,7 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 		_options?: { resolveEmbeds?: boolean }
 	): Promise<AnimeStreamSource[]> {
 		const id = this.cleanId(episodeId);
-		const html = await this.fetchHtml(id);
+		const html = await this.fetchSite(id);
 		const $ = cheerio.load(html);
 		const streams: AnimeStreamSource[] = [];
 		const seen = new Set<string>();
