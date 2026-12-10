@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { PageData } from './$types';
-	import { goto, afterNavigate, pushState } from '$app/navigation';
+	import { goto, afterNavigate } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/stores';
 	import { onMount } from 'svelte';
 	import { ChevronLeft, ChevronRight, Loader2, ArrowRight } from 'lucide-svelte';
@@ -108,9 +109,13 @@
 	let sourceRequestGeneration = 0;
 	let activeSourceRequest: AbortController | null = null;
 
-	function updateBrowseUrl(params: URLSearchParams) {
+	async function updateBrowseUrl(params: URLSearchParams) {
 		const query = params.toString();
-		pushState(query ? `/?${query}` : '/', {});
+		await goto(resolve(query ? `/?${query}` : '/'), {
+			invalidateAll: true,
+			keepFocus: true,
+			noScroll: true
+		});
 	}
 
 	async function fetchBrowseList(
@@ -536,7 +541,7 @@
 				restoredStaleCache = hit.fresh
 					? null
 					: { sourceId: targetSource, page: pageNum, data: hit.data };
-				updateBrowseUrl(params);
+				await updateBrowseUrl(params);
 				loading = false;
 
 				if (hit.fresh) {
@@ -565,13 +570,13 @@
 				}
 				applySourceList(params, list);
 				restoredStaleCache = null;
-				updateBrowseUrl(params);
+				await updateBrowseUrl(params);
 			} catch (error) {
 				if (!controller.signal.aborted && requestGeneration === sourceRequestGeneration) {
 					console.error('[Browse] source load failed:', error);
 					if (switchingSource) {
 						applySourceList(params, []);
-						updateBrowseUrl(params);
+						await updateBrowseUrl(params);
 						sourceLoadError =
 							error instanceof Error
 								? `${error.message} The selected source could not be loaded.`
