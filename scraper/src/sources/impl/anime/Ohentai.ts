@@ -588,7 +588,6 @@ export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
 		const html = await this.fetchSite(id);
 		const $ = cheerio.load(html);
 
-		// Detect site "missing video" page
 		const bodyTextEarly = ($('body').text() || '').slice(0, 500);
 		if (/opps!?|video is missed|video not found|removed/i.test(bodyTextEarly)) {
 			console.warn('[ohentai] missing video page for', id);

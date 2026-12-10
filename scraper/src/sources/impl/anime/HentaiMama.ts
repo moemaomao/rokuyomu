@@ -104,7 +104,7 @@ export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
 
 	private seriesSlugFromPath(path: string): string {
 		const id = this.cleanId(path);
-		const ep = id.match(/\/episodes\/(.+?)-episode-\d+/i);
+		const ep = id.match(/\/episodes\/(.+?)-episode-\d+(?:\.\d+)?/i);
 		if (ep?.[1]) return decodeURIComponent(ep[1]);
 		const tv = id.match(/\/tvshows\/([^/]+)/i);
 		if (tv?.[1]) return decodeURIComponent(tv[1]);
@@ -112,7 +112,105 @@ export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
 	}
 
 	private seriesId(slug: string): string {
-		return `/tvshows/${slug}`;
+		return `/tvshows/${slug.replace(/^\/+|\/+$/g, '')}`;
+	}
+
+	private seriesSlugCandidates(slugOrPath: string): string[] {
+		const base = this.seriesSlugFromPath(slugOrPath)
+			.replace(/^\/+|\/+$/g, '')
+			.replace(/^3d-/i, '');
+		if (!base) return [];
+		const out: string[] = [];
+		const push = (s: string) => {
+			const t = s.replace(/^\/+|\/+$/g, '').toLowerCase();
+			if (t && !out.includes(t)) out.push(t);
+		};
+
+		const original = this.seriesSlugFromPath(slugOrPath).replace(/^\/+|\/+$/g, '');
+		if (original) push(original);
+		push(`3d-${base}`);
+		push(base);
+		push(`3d-${base.replace(/^3d-/i, '')}`);
+		return out;
+	}
+
+	private looksLikeSeriesPage($: cheerio.CheerioAPI, slug: string): boolean {
+		const title =
+			$('h1.dsc-title, h1.entry-title, h1').first().text().replace(/\s+/g, ' ').trim() ||
+			$('meta[property="og:title"]').attr('content') ||
+			'';
+		if (!title || title.length < 2) return false;
+		const body = ($('body').text() || '').slice(0, 1200);
+		if (/page not found|not found|error 404|nothing found|no results/i.test(body)) return false;
+		if (/^hentaimama$/i.test(title.trim())) return false;
+		const hasChrome =
+			$('.dsc-poster, .dsc-stats, .dsc-chips, #episodes, .dt-show-episodes, a[href*="/episodes/"]')
+				.length > 0;
+		if (hasChrome) return true;
+		const slugWords = slug.replace(/-/g, ' ').toLowerCase();
+		if (title.toLowerCase() === slugWords && !hasChrome) return false;
+		return title.length >= 3;
+	}
+
+	private async resolveSeriesHtml(
+		slugOrPath: string
+	): Promise<{ slug: string; html: string; $: cheerio.CheerioAPI }> {
+		const candidates = this.seriesSlugCandidates(slugOrPath);
+		let lastErr: unknown;
+
+		for (const slug of candidates) {
+			const path = `/tvshows/${slug}/`;
+			try {
+				const html = await this.fetchHtml(path);
+				if (
+					/just a moment|cf-browser-verification|challenge-platform|attention required/i.test(
+						html.slice(0, 1500)
+					)
+				) {
+					lastErr = new Error(`CF challenge on ${path}`);
+					continue;
+				}
+				const $ = cheerio.load(html);
+				if (this.looksLikeSeriesPage($, slug)) {
+					return { slug, html, $ };
+				}
+			} catch (e) {
+				lastErr = e;
+			}
+		}
+
+		const bare = candidates.find((c) => !/^3d-/i.test(c)) || candidates[0];
+		if (bare) {
+			for (const epPath of [
+				`/episodes/${bare}-episode-1/`,
+				`/episodes/3d-${bare}-episode-1/`,
+				`/episodes/${bare}-episode-1`
+			]) {
+				try {
+					const epHtml = await this.fetchHtml(epPath);
+					const $ep = cheerio.load(epHtml);
+					const seriesHref =
+						$ep('a[href*="/tvshows/"]').first().attr('href') ||
+						$ep('link[rel="canonical"]').attr('href') ||
+						'';
+					const fromEp = this.seriesSlugFromPath(seriesHref);
+					if (fromEp && !candidates.includes(fromEp)) {
+						const path = `/tvshows/${fromEp}/`;
+						const html = await this.fetchHtml(path);
+						const $ = cheerio.load(html);
+						if (this.looksLikeSeriesPage($, fromEp)) {
+							return { slug: fromEp, html, $ };
+						}
+					}
+				} catch {
+					/* try next */
+				}
+			}
+		}
+
+		throw lastErr instanceof Error
+			? lastErr
+			: new Error(`HentaiMama: series not found for ${slugOrPath}`);
 	}
 
 	private decodeHtmlEntities(s: string): string {
@@ -253,9 +351,20 @@ export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
 					if (!href || !/\/episodes\//i.test(href)) return;
 
 					const epPath = this.cleanId(href);
-					const seriesSlug = this.seriesSlugFromPath(epPath);
-					if (!seriesSlug || seen.has(seriesSlug)) return;
-					seen.add(seriesSlug);
+
+					const tvHref =
+						$el.find('a[href*="/tvshows/"]').first().attr('href') ||
+						$el.find('.data h3 a[href*="/tvshows/"]').attr('href') ||
+						'';
+					let seriesSlug = tvHref
+						? this.seriesSlugFromPath(tvHref)
+						: this.seriesSlugFromPath(epPath);
+
+					if (!seriesSlug) return;
+
+					const dedupeKey = seriesSlug.replace(/^3d-/i, '').toLowerCase();
+					if (seen.has(dedupeKey)) return;
+					seen.add(dedupeKey);
 					foundOnPage++;
 
 					const title =
@@ -267,6 +376,10 @@ export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
 							?.replace(/\s*Episode\s*\d+.*$/i, '')
 							.trim() ||
 						seriesSlug.replace(/-/g, ' ');
+
+					if (/^\s*3d\b/i.test(title) && !/^3d-/i.test(seriesSlug)) {
+						seriesSlug = `3d-${seriesSlug}`;
+					}
 
 					const cover = this.coverUrl(this.imgSrc($el.find('.poster img, img').first()));
 
@@ -328,8 +441,13 @@ export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
 			} else {
 				return;
 			}
-			if (!seriesSlug || seen.has(seriesSlug)) return;
-			seen.add(seriesSlug);
+			if (!seriesSlug) return;
+			if (/^\s*3d\b/i.test(title) && !/^3d-/i.test(seriesSlug) && /\/episodes\//i.test(id)) {
+				seriesSlug = `3d-${seriesSlug}`;
+			}
+			const dedupeKey = seriesSlug.replace(/^3d-/i, '').toLowerCase();
+			if (seen.has(dedupeKey)) return;
+			seen.add(dedupeKey);
 
 			out.push({
 				id: this.seriesId(seriesSlug),
@@ -377,12 +495,12 @@ export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
 	}
 
 	async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
-		const slug = this.seriesSlugFromPath(animeId);
-		if (!slug) throw new Error(`HentaiMama: invalid series id ${animeId}`);
+		const inputSlug = this.seriesSlugFromPath(animeId);
+		if (!inputSlug) throw new Error(`HentaiMama: invalid series id ${animeId}`);
 
-		const path = `/tvshows/${slug}/`;
-		const html = await this.fetchHtml(path);
-		const $ = cheerio.load(html);
+		const resolved = await this.resolveSeriesHtml(inputSlug);
+		const slug = resolved.slug;
+		const $ = resolved.$;
 
 		const title =
 			$('h1.dsc-title, h1.entry-title, h1').first().text().replace(/\s+/g, ' ').trim() ||
@@ -501,9 +619,11 @@ export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
 		});
 
 		if (!episodes.length) {
+			const bareSlug = slug.replace(/^3d-/i, '');
 			$('a[href*="/episodes/"]').each((_, el) => {
 				const href = $(el).attr('href') || '';
-				if (!href || !href.includes(slug)) return;
+				if (!href) return;
+				if (!href.includes(slug) && !href.includes(bareSlug)) return;
 				const epTitle = $(el).text().replace(/\s+/g, ' ').trim() || href;
 				pushEp(href, epTitle);
 			});
