@@ -266,7 +266,14 @@ export class AnimeSexSource extends BaseAnimeSource implements IAnimeSource {
 				.replace(/\s*Archives\s*$/i, '')
 				.trim() ||
 			slug.replace(/-/g, ' ');
-		title = title.replace(/\s*Archives\s*$/i, '').trim();
+	
+		title = title
+			.replace(/^\s*Category\s*:\s*/i, '')
+			.replace(/^\s*Tag\s*:\s*/i, '')
+			.replace(/^\s*Genre\s*:\s*/i, '')
+			.replace(/\s*Archives\s*$/i, '')
+			.replace(/\s*[-|–—]\s*Anime\s*Sex.*$/i, '')
+			.trim();
 
 		const cover =
 			$('meta[property="og:image"]').attr('content') ||

@@ -69,6 +69,7 @@
 
 	const { data }: { data: PageData } = $props();
 	const EPISODE_LOAD_STEP = 30;
+	const VIEW_KEY = 'mikoroku-anime-episode-view';
 
 	let selectedEpisode = $state<AnimeEpisode | null>(null);
 	let streams = $state<AnimeStreamSource[]>([]);
@@ -165,7 +166,25 @@
 		return episodeTitle;
 	});
 
+	function setViewMode(mode: typeof viewMode) {
+		viewMode = mode;
+		try {
+			localStorage.setItem(VIEW_KEY, mode);
+		} catch (error) {
+			console.warn('[anime view mode] unable to save preference', error);
+		}
+	}
+
 	onMount(() => {
+		try {
+			const savedView = localStorage.getItem(VIEW_KEY);
+			if (savedView === 'grid-text' || savedView === 'grid-thumb' || savedView === 'list') {
+				viewMode = savedView;
+			}
+		} catch (error) {
+			console.warn('[anime view mode] unable to load preference', error);
+		}
+
 		bookmarked = isBookmarked(data.anime.id, data.source);
 		notified = isNotified(data.anime.id, data.source);
 		refreshReadEpisodes();
@@ -1556,7 +1575,7 @@
 								type="button"
 								class="detail-view-btn flex h-[38px] w-[38px] items-center justify-center rounded-[10px] border"
 								class:detail-view-active={viewMode === 'grid-text'}
-								onclick={() => (viewMode = 'grid-text')}
+								onclick={() => setViewMode('grid-text')}
 								title="Text grid"
 								aria-label="Text grid"
 							>
@@ -1566,7 +1585,7 @@
 								type="button"
 								class="detail-view-btn flex h-[38px] w-[38px] items-center justify-center rounded-[10px] border"
 								class:detail-view-active={viewMode === 'grid-thumb'}
-								onclick={() => (viewMode = 'grid-thumb')}
+								onclick={() => setViewMode('grid-thumb')}
 								title="Thumbnail grid"
 								aria-label="Thumbnail grid"
 							>
@@ -1576,7 +1595,7 @@
 								type="button"
 								class="detail-view-btn flex h-[38px] w-[38px] items-center justify-center rounded-[10px] border"
 								class:detail-view-active={viewMode === 'list'}
-								onclick={() => (viewMode = 'list')}
+								onclick={() => setViewMode('list')}
 								title="List view"
 								aria-label="List view"
 							>
@@ -1612,7 +1631,7 @@
 										<button
 											type="button"
 											onclick={() => selectEpisode(episode)}
-											class={`detail-chapter-text episode-card group relative flex ${viewMode === 'grid-thumb' || viewMode === 'list' ? '' : 'min-h-[60px]'} w-full min-w-0 rounded-[10px] border ${viewMode === 'list' ? 'pl-0' : 'px-3'} ${viewMode === 'list' ? 'py-0' : 'py-3'} pr-12 text-left hover:border-blue-500/40`}
+											class={`detail-chapter-text episode-card group relative flex ${viewMode === 'grid-thumb' || viewMode === 'list' ? '' : 'min-h-[60px]'} w-full min-w-0 rounded-[10px] border ${viewMode === 'list' ? 'pl-0 md:h-20' : 'px-3'} ${viewMode === 'list' ? 'py-0' : 'py-3'} pr-12 text-left hover:border-blue-500/40`}
 											class:flex-col={viewMode !== 'list'}
 											class:justify-center={viewMode !== 'list'}
 											class:flex-row={viewMode === 'list'}
@@ -1628,7 +1647,7 @@
 													alt=""
 													aria-hidden="true"
 													loading="lazy"
-													class="h-12 w-16 shrink-0 rounded-md object-cover"
+													class="h-12 w-16 shrink-0 rounded-md object-cover md:aspect-[4/3] md:h-full md:w-auto"
 													onerror={onEpisodeThumbnailError}
 												/>
 											{/if}
@@ -1655,7 +1674,7 @@
 												class:mt-auto={viewMode === 'grid-thumb'}
 											>
 												<span
-													class="detail-title block truncate whitespace-nowrap text-[12px] leading-tight font-bold"
+													class={`detail-title block truncate whitespace-nowrap ${viewMode === 'list' ? 'text-[12px] md:text-sm' : 'text-[12px]'} leading-tight font-bold`}
 												>
 													Episode {episode.number}
 												</span>
