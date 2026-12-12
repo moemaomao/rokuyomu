@@ -1,15 +1,15 @@
 /**
- * Oploverz (aku.oploverz.diy) — API-backed
+ * Oploverz (aku.oploverz.diy) — API + site SSR for streams
  *
  * Site   : https://aku.oploverz.diy
  * API    : https://backapi.oploverz.ac
  *
- * Latest  : GET /api/episodes?page={n}  (latest update; dedupe series → ~24)
+ * Latest  : GET /api/episodes?page={n}  (dedupe series → ~24)
  * Search  : GET /api/series?q={query}&page={n}
  * Detail  : GET /api/series/{slug}
- * Episodes: GET /api/series/{slug}/episodes?page={n}  (paginated, 10/page)
- * Streams : GET /api/series/{slug}/episodes/{episodeNumber}
- *           → streamUrl[] (embed) + downloadUrl[] (host links)
+ * Episodes: GET /api/series/{slug}/episodes?page={n}
+ * Streams : Site SSR  GET /series/{slug}/episode/{n}/__data.json
+ *           (public API strips streamUrl/downloadUrl — must use site payload)
  *
  * ID format:
  *   anime   : /series/{slug}
@@ -91,6 +91,14 @@ export class OploverzSource extends BaseAnimeSource implements IAnimeSource {
 		return `${this.baseUrl}${url.startsWith('/') ? '' : '/'}${url}`;
 	}
 
+	private absPoster(url?: string): string {
+		if (!url) return '';
+		if (url.startsWith('http')) return url;
+		if (url.startsWith('//')) return `https:${url}`;
+		if (url.startsWith('/')) return `${this.apiBase}${url}`;
+		return `${this.apiBase}/uploads/${url.replace(/^uploads\//, '')}`;
+	}
+
 	private cleanId(link: string): string {
 		let id = (link || '').trim();
 		if (id.startsWith('http')) {
@@ -131,6 +139,9 @@ export class OploverzSource extends BaseAnimeSource implements IAnimeSource {
 		const u = url.toLowerCase();
 		if (u.includes('.m3u8') || u.includes('/hls')) return 'hls';
 		if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return 'mp4';
+		if (/vikingfile|pixeldrain|mediafire|gofile|mega\.nz|zippyshare|krakenfiles/i.test(u)) {
+			return 'download';
+		}
 		return 'embed';
 	}
 
@@ -142,7 +153,9 @@ export class OploverzSource extends BaseAnimeSource implements IAnimeSource {
 	}
 
 	private async apiGet<T>(path: string): Promise<T> {
-		const url = path.startsWith('http') ? path : `${this.apiBase}${path.startsWith('/') ? '' : '/'}${path}`;
+		const url = path.startsWith('http')
+			? path
+			: `${this.apiBase}${path.startsWith('/') ? '' : '/'}${path}`;
 		const res = await fetch(url, {
 			headers: {
 				...this.headers,
@@ -168,7 +181,7 @@ export class OploverzSource extends BaseAnimeSource implements IAnimeSource {
 		return {
 			id: this.seriesIdFromSlug(slug),
 			title,
-			cover: s.poster || '',
+			cover: this.absPoster(s.poster),
 			sourceId: this.id,
 			type: s.releaseType || undefined,
 			status: this.normalizeStatus(s.status),
@@ -176,8 +189,6 @@ export class OploverzSource extends BaseAnimeSource implements IAnimeSource {
 			year: year ? parseInt(year, 10) : undefined
 		};
 	}
-
-	// ── Latest (from episode updates) ────────────────────────────────────────
 
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
@@ -190,7 +201,9 @@ export class OploverzSource extends BaseAnimeSource implements IAnimeSource {
 		for (let i = 0; i < pagesPerUi; i++) {
 			const apiPage = startApiPage + i;
 			try {
-				const res = await this.apiGet<ApiList<ApiEpisode>>(`/api/episodes?page=${apiPage}`);
+				const res = await this.apiGet<ApiList<ApiEpisode>>(
+					`/api/episodes?page=${apiPage}`
+				);
 				const rows = res.data || [];
 				if (!rows.length) break;
 
@@ -211,7 +224,6 @@ export class OploverzSource extends BaseAnimeSource implements IAnimeSource {
 			if (out.length >= this.targetPerPage) break;
 		}
 
-		// Fallback: daftar series biasa
 		if (out.length < 8) {
 			try {
 				const res = await this.apiGet<ApiList<ApiSeries>>(`/api/series?page=${p}`);
@@ -230,7 +242,6 @@ export class OploverzSource extends BaseAnimeSource implements IAnimeSource {
 		return out.slice(0, this.targetPerPage);
 	}
 
-	// ── Search ───────────────────────────────────────────────────────────────
 
 	async searchAnime(
 		query: string,
@@ -254,8 +265,6 @@ export class OploverzSource extends BaseAnimeSource implements IAnimeSource {
 		}
 		return out;
 	}
-
-	// ── Episodes (all pages) ─────────────────────────────────────────────────
 
 	private async fetchAllEpisodes(slug: string): Promise<AnimeEpisode[]> {
 		const episodes: AnimeEpisode[] = [];
@@ -298,8 +307,6 @@ export class OploverzSource extends BaseAnimeSource implements IAnimeSource {
 		return episodes;
 	}
 
-	// ── Details ──────────────────────────────────────────────────────────────
-
 	async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
 		const slug = this.parseSlugFromAnimeId(animeId);
 		const res = await this.apiGet<{ data: ApiSeries }>(
@@ -328,7 +335,7 @@ export class OploverzSource extends BaseAnimeSource implements IAnimeSource {
 		return {
 			id: this.seriesIdFromSlug(s.slug),
 			title: (s.title || s.slug).trim(),
-			cover: s.poster || '',
+			cover: this.absPoster(s.poster),
 			sourceId: this.id,
 			type: s.releaseType || undefined,
 			status: this.normalizeStatus(s.status),
@@ -346,7 +353,130 @@ export class OploverzSource extends BaseAnimeSource implements IAnimeSource {
 		};
 	}
 
-	// ── Streams ──────────────────────────────────────────────────────────────
+	private parseSiteEpisodePayload(raw: string): {
+		streams: Array<{ source: string; url: string }>;
+		downloads: Array<{ host: string; quality: string; format: string; url: string }>;
+	} {
+		const streams: Array<{ source: string; url: string }> = [];
+		const downloads: Array<{ host: string; quality: string; format: string; url: string }> = [];
+
+		try {
+			const root = JSON.parse(raw) as {
+				nodes?: Array<{ type?: string; data?: unknown }>;
+			};
+			const flat: unknown[] = [];
+			for (const node of root.nodes || []) {
+				if (Array.isArray(node.data)) flat.push(...node.data);
+				else if (node.data != null) flat.push(node.data);
+			}
+
+			const resolve = (v: unknown, depth = 0): unknown => {
+				if (depth > 12) return v;
+				if (typeof v === 'number' && v >= 0 && v < flat.length) {
+					return resolve(flat[v], depth + 1);
+				}
+				if (Array.isArray(v)) return v.map((x) => resolve(x, depth + 1));
+				if (v && typeof v === 'object') {
+					const out: Record<string, unknown> = {};
+					for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+						out[k] = resolve(val, depth + 1);
+					}
+					return out;
+				}
+				return v;
+			};
+
+			for (const item of flat) {
+				if (!item || typeof item !== 'object') continue;
+				const obj = item as Record<string, unknown>;
+				if (!('streamUrl' in obj) && !('downloadUrl' in obj)) continue;
+
+				const streamUrl = resolve(obj.streamUrl);
+				if (Array.isArray(streamUrl)) {
+					for (const s of streamUrl) {
+						if (!s || typeof s !== 'object') continue;
+						const src = s as { source?: string; url?: string };
+						if (src.url) {
+							streams.push({
+								source: String(src.source || 'Stream'),
+								url: String(src.url)
+							});
+						}
+					}
+				}
+
+				const downloadUrl = resolve(obj.downloadUrl);
+				if (Array.isArray(downloadUrl)) {
+					for (const block of downloadUrl) {
+						if (!block || typeof block !== 'object') continue;
+						const b = block as {
+							format?: string;
+							resolutions?: Array<{
+								quality?: string;
+								download_links?: Array<{ host?: string; url?: string }>;
+							}>;
+						};
+						const format = String(b.format || 'mp4').toUpperCase();
+						for (const resn of b.resolutions || []) {
+							const quality = String(resn?.quality || 'SD');
+							for (const link of resn?.download_links || []) {
+								if (!link?.url) continue;
+								downloads.push({
+									host: String(link.host || 'DL'),
+									quality,
+									format,
+									url: String(link.url)
+								});
+							}
+						}
+					}
+				}
+			}
+		} catch {
+			/* fall through to regex */
+		}
+
+		if (!streams.length) {
+			const re =
+				/\{\s*"source"\s*:\s*"([^"]+)"\s*,\s*"url"\s*:\s*"(https?:[^"]+)"\s*\}/gi;
+			let m: RegExpExecArray | null;
+			while ((m = re.exec(raw))) {
+				streams.push({ source: m[1], url: m[2] });
+			}
+	
+			if (!streams.length) {
+				const re2 =
+					/"(HD|SD|360p|480p|720p|1080p|FHD|FullHD)"\s*,\s*"(https?:\/\/[^"]+\/(?:embed|e)\/[^"]+)"/gi;
+				while ((m = re2.exec(raw))) {
+					streams.push({ source: m[1], url: m[2] });
+				}
+			}
+	
+			if (!streams.length) {
+				const re3 =
+					/"(https?:\/\/(?:filedon|megaplay|kwik|mp4upload|streamtape)[^"]+)"/gi;
+				while ((m = re3.exec(raw))) {
+					streams.push({ source: 'Embed', url: m[1] });
+				}
+			}
+		}
+
+		if (!downloads.length) {
+			const re =
+				/\{\s*"host"\s*:\s*"([^"]+)"\s*,\s*"url"\s*:\s*"(https?:[^"]+)"\s*\}/gi;
+			let m: RegExpExecArray | null;
+			while ((m = re.exec(raw))) {
+				downloads.push({
+					host: m[1],
+					quality: '',
+					format: '',
+					url: m[2]
+				});
+			}
+		}
+
+		return { streams, downloads };
+	}
 
 	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
 		const { slug, number } = this.parseEpisodeRef(episodeId);
@@ -354,10 +484,6 @@ export class OploverzSource extends BaseAnimeSource implements IAnimeSource {
 			throw new Error(`Oploverz: cannot parse series slug from ${episodeId}`);
 		}
 
-		const res = await this.apiGet<{ data: ApiEpisode }>(
-			`/api/series/${encodeURIComponent(slug)}/episodes/${encodeURIComponent(number)}`
-		);
-		const ep = res.data;
 		const streams: AnimeStreamSource[] = [];
 		const seen = new Set<string>();
 
@@ -374,20 +500,55 @@ export class OploverzSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		};
 
-		for (const s of ep.streamUrl || []) {
-			if (!s?.url) continue;
-			push(s.source || 'Stream', s.url, 'embed');
+		try {
+			const dataUrl = `${this.baseUrl}/series/${encodeURIComponent(slug)}/episode/${encodeURIComponent(number)}/__data.json`;
+			const res = await fetch(dataUrl, {
+				headers: {
+					...this.headers,
+					Accept: 'application/json',
+					Referer: `${this.baseUrl}/series/${slug}/episode/${number}`
+				},
+				redirect: 'follow'
+			});
+			if (res.ok) {
+				const raw = await res.text();
+				const parsed = this.parseSiteEpisodePayload(raw);
+
+				for (const s of parsed.streams) {
+					push(s.source || 'Stream', s.url, 'embed');
+				}
+				for (const d of parsed.downloads) {
+					const parts = [d.format, d.quality, d.host].filter(Boolean);
+					push(parts.length ? `DL ${parts.join(' · ')}` : d.host || 'Download', d.url, 'download');
+				}
+			}
+		} catch {
+			/* try API fallback */
 		}
 
-		for (const block of ep.downloadUrl || []) {
-			const format = (block.format || 'mp4').toUpperCase();
-			for (const resn of block.resolutions || []) {
-				const quality = (resn.quality || '').trim() || 'SD';
-				for (const link of resn.download_links || []) {
-					if (!link?.url) continue;
-					const host = (link.host || 'DL').trim();
-					push(`DL ${quality} ${host} (${format})`, link.url, 'download');
+		if (!streams.length) {
+			try {
+				const res = await this.apiGet<{ data: ApiEpisode }>(
+					`/api/series/${encodeURIComponent(slug)}/episodes/${encodeURIComponent(number)}`
+				);
+				const ep = res.data;
+				for (const s of ep.streamUrl || []) {
+					if (!s?.url) continue;
+					push(s.source || 'Stream', s.url, 'embed');
 				}
+				for (const block of ep.downloadUrl || []) {
+					const format = (block.format || 'mp4').toUpperCase();
+					for (const resn of block.resolutions || []) {
+						const quality = (resn.quality || '').trim() || 'SD';
+						for (const link of resn.download_links || []) {
+							if (!link?.url) continue;
+							const host = (link.host || 'DL').trim();
+							push(`DL ${quality} ${host} (${format})`, link.url, 'download');
+						}
+					}
+				}
+			} catch {
+				/* ignore */
 			}
 		}
 
