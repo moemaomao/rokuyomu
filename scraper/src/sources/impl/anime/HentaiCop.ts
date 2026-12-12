@@ -307,7 +307,7 @@ export class HentaiCopSource extends BaseAnimeSource implements IAnimeSource {
 			);
 			if (m) meta[m[1].toLowerCase()] = m[2].trim();
 		});
-	
+
 		$('body')
 			.find('div, span, li, p')
 			.filter((_, el) => {
@@ -350,7 +350,6 @@ export class HentaiCopSource extends BaseAnimeSource implements IAnimeSource {
 			genres.push(g);
 		});
 
-		// Episodes
 		const episodes: AnimeEpisode[] = [];
 		const seenEp = new Set<string>();
 		$('a[href*="-episode-"]').each((_, a) => {
@@ -405,16 +404,39 @@ export class HentaiCopSource extends BaseAnimeSource implements IAnimeSource {
 		const unduhPath = `/unduh/${videoId}/?q=${quality}`;
 		try {
 			const page = await this.fetchHtml(unduhPath);
+			const decoded = page
+				.replace(/&#0*38;/gi, '&')
+				.replace(/&amp;/gi, '&');
+
 			const m =
-				page.match(
+				decoded.match(
 					new RegExp(
-						`/unduh/${videoId}/\\?q=${quality}[^"'\\s>]*[?&]go=([a-zA-Z0-9.]+)`,
+						`/unduh/${videoId}/\\?q=${quality}[^"'\\s>]*[&?]go=([a-zA-Z0-9.]+)`,
 						'i'
 					)
-				) || page.match(/[?&]go=([a-zA-Z0-9.]+)/i);
-			if (!m?.[1]) return null;
+				) ||
+				decoded.match(/[&?]go=([a-zA-Z0-9.]+)/i) ||
+				decoded.match(
+					new RegExp(
+						`href=["']([^"']*unduh/${videoId}/[^"']*go=[a-zA-Z0-9.]+[^"']*)["']`,
+						'i'
+					)
+				);
 
-			const signedUrl = this.absUrl(`/unduh/${videoId}/?q=${quality}&go=${m[1]}`);
+			let goToken = '';
+			let signedUrl = '';
+			if (m) {
+				if (m[1] && m[1].includes('go=')) {
+					signedUrl = this.absUrl(
+						m[1].replace(/&#0*38;/gi, '&').replace(/&amp;/gi, '&')
+					);
+					goToken = signedUrl.match(/[&?]go=([a-zA-Z0-9.]+)/i)?.[1] || '';
+				} else if (m[1]) {
+					goToken = m[1];
+					signedUrl = this.absUrl(`/unduh/${videoId}/?q=${quality}&go=${goToken}`);
+				}
+			}
+			if (!signedUrl || !goToken) return null;
 
 			let finalUrl = signedUrl;
 			try {
@@ -432,7 +454,7 @@ export class HentaiCopSource extends BaseAnimeSource implements IAnimeSource {
 					finalUrl = this.absUrl(loc);
 				}
 			} catch {
-				/* keep signedUrl */
+	
 			}
 
 			return { signedUrl, finalUrl };
@@ -479,22 +501,32 @@ export class HentaiCopSource extends BaseAnimeSource implements IAnimeSource {
 			html.match(/\/unduh\/([a-f0-9]+)\//i)?.[1];
 
 		if (videoId) {
-			const qualities = ['1080', '720', '480', '360'];
-			await Promise.all(
+			const listed = Array.from(
+				html.matchAll(new RegExp(`/unduh/${videoId}/\\?q=(\\d+)`, 'gi'))
+			).map((x) => x[1]);
+			const qualities = (
+				listed.length ? [...new Set(listed)] : ['1080', '720', '480', '360']
+			).sort((a, b) => Number(b) - Number(a));
+
+			const results = await Promise.all(
 				qualities.map(async (q) => {
 					const resolved = await this.resolveDirectMp4(videoId, q);
-					if (!resolved) return;
-					const { finalUrl, signedUrl } = resolved;
-					if (/\.mp4/i.test(finalUrl)) {
-						push(`HC ${q}p`, finalUrl, 'mp4');
-					} else if (/\.m3u8/i.test(finalUrl)) {
-						push(`HC ${q}p`, finalUrl, 'hls');
-					} else {
-						push(`HC ${q}p`, signedUrl, 'mp4');
-					}
-					push(`Download ${q}p`, signedUrl, 'download');
+					return resolved ? { q, ...resolved } : null;
 				})
 			);
+
+			for (const r of results) {
+				if (!r) continue;
+				const { q, finalUrl, signedUrl } = r;
+				if (/\.mp4/i.test(finalUrl)) {
+					push(`HC ${q}p`, finalUrl, 'mp4');
+				} else if (/\.m3u8/i.test(finalUrl)) {
+					push(`HC ${q}p`, finalUrl, 'hls');
+				} else {
+					push(`HC ${q}p`, signedUrl, 'mp4');
+				}
+				push(`Download ${q}p`, signedUrl, 'download');
+			}
 		}
 
 		$('a[href*="gofile"], a[href*="pixeldrain"], a[href*="mediafire"], a[href$=".mp4"]').each(
