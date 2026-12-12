@@ -3,18 +3,20 @@
  *
  * Catalog is client-side (hea-catalog-*.js). Streams are HLS under /stream/{slug}/.
  *
- * Latest  : catalog sorted by `uploaded` desc → series digabung, 24/page
+ * Latest  : section **New releases** → sort by `released` desc, series digabung, 24/page
  * Search  : filter catalog by title / alt titles
- * Detail  : all episodes sharing series.slug (metadata from catalog)
+ * Detail  : all episodes sharing series.slug
  * Streams : /stream/{slug}/master.m3u8 + quality ladders + /embed/{slug}
  *
- * Cover   : /api/pictures/{slug}/cover.webp?w=480&v={pictures}
+ * Cover   : prefer -hd slug when present
+ *           /api/pictures/{slug}/cover.webp?w=480&v={pictures}
+ *           fallback /stream/{slug}/media/cover.jpg
  *
  * ID:
- *   series  : {seriesSlug}   (or video slug if no series)
+ *   series  : {seriesSlug}  (or video slug if no series)
  *   episode : {videoSlug}
  *
- * Headers: X-Hea: 1  (required by API / stream edge)
+ * Headers: X-Hea: 1
  * CF: fetchWithCf
  */
 
@@ -45,6 +47,7 @@ type CatalogVideo = {
 	pictures: number;
 	tags: string[];
 	censored?: boolean;
+	isHd?: boolean;
 };
 
 const PER_PAGE = 24;
@@ -52,7 +55,7 @@ const QUALITIES = ['1080p', '1080p-saver', '720p', '720p-saver', '480p', '360p']
 
 export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 	id = 'hanimu';
-	name = 'Hanimu';
+	name = 'hanimu';
 	baseUrl = 'https://hanimu.tv';
 
 	private catalogCache: CatalogVideo[] | null = null;
@@ -77,9 +80,14 @@ export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 		return 'embed';
 	}
 
-	private coverUrl(slug: string, pictures?: number): string {
-		const v = pictures ? `&v=${pictures}` : '';
-		return `${this.baseUrl}/api/pictures/${encodeURIComponent(slug)}/cover.webp?w=480${v}`;
+	private coverUrl(v: CatalogVideo): string {
+		const slug = v.slug;
+		const vq = v.pictures ? `&v=${v.pictures}` : '';
+		return `${this.baseUrl}/api/pictures/${encodeURIComponent(slug)}/cover.webp?w=480${vq}`;
+	}
+
+	private coverFallback(slug: string): string {
+		return `${this.baseUrl}/stream/${encodeURIComponent(slug)}/media/cover.jpg`;
 	}
 
 	private streamHeaders(): Record<string, string> {
@@ -239,45 +247,83 @@ export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 			views,
 			pictures,
 			tags,
-			censored
+			censored,
+			isHd: /-hd$/i.test(slug)
 		};
 	}
 
-	private async latestSeriesPage(page: number): Promise<Anime[]> {
-		const catalog = await this.loadCatalog();
-		const sorted = [...catalog].sort((a, b) =>
-			a.uploaded < b.uploaded ? 1 : a.uploaded > b.uploaded ? -1 : 0
-		);
+	private seriesKey(v: CatalogVideo): string {
+		return v.seriesSlug || v.slug.replace(/-hd$/i, '');
+	}
 
-		const seriesOrder: string[] = [];
-		const bySeries = new Map<string, CatalogVideo>();
+	private preferVideo(a: CatalogVideo, b: CatalogVideo): CatalogVideo {
+		if (a.isHd !== b.isHd) return a.isHd ? a : b;
+		const ea = a.episode || 0;
+		const eb = b.episode || 0;
+		if (ea !== eb) return ea > eb ? a : b;
+		return a.uploaded >= b.uploaded ? a : b;
+	}
 
-		for (const v of sorted) {
-			const key = v.seriesSlug || v.slug;
-			if (bySeries.has(key)) continue;
-			bySeries.set(key, v);
-			seriesOrder.push(key);
+	private buildNewReleases(catalog: CatalogVideo[]): CatalogVideo[] {
+		const withRelease = catalog.filter((v) => !!v.released);
+		withRelease.sort((a, b) => {
+			const ra = a.released || '';
+			const rb = b.released || '';
+			return ra < rb ? 1 : ra > rb ? -1 : 0;
+		});
+
+		const best = new Map<string, CatalogVideo>();
+		const order: string[] = [];
+
+		for (const v of withRelease) {
+			const key = this.seriesKey(v);
+			const prev = best.get(key);
+			if (!prev) {
+				best.set(key, v);
+				order.push(key);
+			} else {
+				best.set(key, this.preferVideo(prev, v));
+			}
 		}
 
-		const start = (Math.max(1, page) - 1) * PER_PAGE;
-		const slice = seriesOrder.slice(start, start + PER_PAGE);
+		return order.map((k) => best.get(k)!);
+	}
 
-		return slice.map((key) => {
-			const v = bySeries.get(key)!;
-			const title = v.seriesName || v.english || v.title;
-			return {
-				id: key,
-				title,
-				cover: this.coverUrl(v.slug, v.pictures),
-				sourceId: this.id,
-				type: 'OVA',
-				...(v.episode != null ? { latestEpisode: v.episode } : {})
-			};
-		});
+	private toAnimeCard(v: CatalogVideo): Anime {
+		const key = this.seriesKey(v);
+		const title = v.seriesName || v.english || v.title;
+		const coverSlug = v.isHd ? v.slug : v.slug;
+		return {
+			id: key,
+			title,
+			cover: this.coverUrl({ ...v, slug: coverSlug }),
+			sourceId: this.id,
+			type: 'OVA',
+			...(v.episode != null ? { latestEpisode: v.episode } : {})
+		};
 	}
 
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
-		return this.latestSeriesPage(Math.max(1, Number(page) || 1));
+		const p = Math.max(1, Number(page) || 1);
+		const catalog = await this.loadCatalog();
+		const list = this.buildNewReleases(catalog);
+		const bySlug = new Map(catalog.map((v) => [v.slug, v]));
+		const start = (p - 1) * PER_PAGE;
+		const slice = list.slice(start, start + PER_PAGE);
+
+		return slice.map((v) => {
+			const hd = bySlug.get(`${v.slug.replace(/-hd$/i, '')}-hd`) || bySlug.get(v.slug);
+			const coverSrc =
+				(hd && hd.isHd ? hd : null) ||
+				(v.isHd ? v : bySlug.get(`${v.slug}-hd`)) ||
+				v;
+			const card = this.toAnimeCard(v);
+			card.cover = this.coverUrl(coverSrc);
+			if (!coverSrc.isHd && !bySlug.has(`${coverSrc.slug}-hd`)) {
+				card.cover = this.coverFallback(coverSrc.slug);
+			}
+			return card;
+		});
 	}
 
 	async searchAnime(
@@ -299,28 +345,9 @@ export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 			return hay.includes(q);
 		});
 
-		matched.sort((a, b) => (a.uploaded < b.uploaded ? 1 : -1));
-		const seen = new Set<string>();
-		const series: CatalogVideo[] = [];
-		for (const v of matched) {
-			const key = v.seriesSlug || v.slug;
-			if (seen.has(key)) continue;
-			seen.add(key);
-			series.push(v);
-		}
-
+		const grouped = this.buildNewReleases(matched);
 		const start = (p - 1) * PER_PAGE;
-		return series.slice(start, start + PER_PAGE).map((v) => {
-			const key = v.seriesSlug || v.slug;
-			return {
-				id: key,
-				title: v.seriesName || v.english || v.title,
-				cover: this.coverUrl(v.slug, v.pictures),
-				sourceId: this.id,
-				type: 'OVA',
-				...(v.episode != null ? { latestEpisode: v.episode } : {})
-			};
-		});
+		return grouped.slice(start, start + PER_PAGE).map((v) => this.toAnimeCard(v));
 	}
 
 	async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
@@ -328,10 +355,32 @@ export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 		const catalog = await this.loadCatalog();
 
 		const episodesVideos = catalog
-			.filter((v) => (v.seriesSlug || v.slug) === id || v.slug === id)
-			.sort((a, b) => (a.episode || 0) - (b.episode || 0));
+			.filter((v) => this.seriesKey(v) === id || v.slug === id)
+			.sort((a, b) => {
+				const ea = a.episode || 0;
+				const eb = b.episode || 0;
+				if (ea !== eb) return ea - eb;
+				if (a.isHd !== b.isHd) return a.isHd ? -1 : 1;
+				return 0;
+			});
 
-		if (!episodesVideos.length) {
+		const byEp = new Map<number, CatalogVideo>();
+		const noEp: CatalogVideo[] = [];
+		for (const v of episodesVideos) {
+			if (v.episode == null) {
+				noEp.push(v);
+				continue;
+			}
+			const prev = byEp.get(v.episode);
+			if (!prev) byEp.set(v.episode, v);
+			else byEp.set(v.episode, this.preferVideo(prev, v));
+		}
+		const unique = [
+			...[...byEp.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v),
+			...noEp
+		];
+
+		if (!unique.length) {
 			return {
 				id,
 				title: id,
@@ -343,16 +392,13 @@ export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 			};
 		}
 
-		const rep =
-			[...episodesVideos].sort((a, b) => (b.episode || 0) - (a.episode || 0))[0] ||
-			episodesVideos[0];
-
+		const rep = unique.reduce((a, b) => this.preferVideo(a, b));
 		const title = rep.seriesName || rep.english || rep.title;
 		const synonyms = [rep.english, rep.native, rep.title]
 			.filter((x): x is string => !!x && x !== title)
 			.filter((v, i, a) => a.indexOf(v) === i);
 
-		const episodes: AnimeEpisode[] = episodesVideos.map((v, i) => ({
+		const episodes: AnimeEpisode[] = unique.map((v, i) => ({
 			id: v.slug,
 			title: v.title || `Episode ${v.episode ?? i + 1}`,
 			number: v.episode != null && v.episode > 0 ? v.episode : i + 1
@@ -367,7 +413,7 @@ export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 		return {
 			id,
 			title,
-			cover: this.coverUrl(rep.slug, rep.pictures),
+			cover: this.coverUrl(rep),
 			sourceId: this.id,
 			description: '',
 			genres: (rep.tags || []).slice(0, 24),
@@ -375,11 +421,9 @@ export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 			englishTitle: rep.english || undefined,
 			synonyms: synonyms.length ? synonyms : undefined,
 			studios: rep.studio ? [rep.studio] : undefined,
-			producers: undefined,
 			released: rep.released || undefined,
 			duration,
 			type: 'OVA',
-			status: undefined,
 			totalEpisodes: String(episodes.length),
 			latestEpisode,
 			episodes
@@ -392,11 +436,19 @@ export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 	): Promise<AnimeStreamSource[]> {
 		const out: AnimeStreamSource[] = [];
 		const seen = new Set<string>();
-		const slug = this.cleanId(episodeId).split('/').pop() || '';
+		let slug = this.cleanId(episodeId).split('/').pop() || '';
 		if (!slug) return out;
 
-		const headers = this.streamHeaders();
+		try {
+			const catalog = await this.loadCatalog();
+			const base = slug.replace(/-hd$/i, '');
+			const hd = catalog.find((v) => v.slug === `${base}-hd`);
+			if (hd) slug = hd.slug;
+		} catch {
+			/* ignore */
+		}
 
+		const headers = this.streamHeaders();
 		const push = (label: string, url: string, type?: AnimeStreamType) => {
 			if (!url || seen.has(url)) return;
 			seen.add(url);
@@ -409,14 +461,12 @@ export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 		};
 
 		push('HLS · Master', `${this.baseUrl}/stream/${encodeURIComponent(slug)}/master.m3u8`);
-
 		for (const q of QUALITIES) {
 			push(
 				`HLS · ${q}`,
 				`${this.baseUrl}/stream/${encodeURIComponent(slug)}/${q}/index.m3u8`
 			);
 		}
-
 		push('Embed', `${this.baseUrl}/embed/${encodeURIComponent(slug)}`, 'embed');
 
 		return out;
