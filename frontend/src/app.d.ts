@@ -28,6 +28,10 @@ declare module 'virtual:pwa-register' {
 }
 
 declare global {
+	interface FileSystemDirectoryHandle {
+		entries(): AsyncIterableIterator<[string, FileSystemHandle]>;
+	}
+
 	namespace App {
 		interface Locals {
 			kv?: KVNamespace;

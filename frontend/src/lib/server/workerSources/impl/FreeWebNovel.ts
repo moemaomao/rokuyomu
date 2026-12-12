@@ -207,7 +207,7 @@ export class FreeWebNovelSource extends BaseSource {
 		const seen = new Set<string>();
 
 		let $scope: any = null;
-		$('h2, h3, .tit, .section-title').each((_, el) => {
+		$('h2, h3, .tit, .section-title').each((_index: number, el: any) => {
 			if (/latest\s*release/i.test(cleanText($(el).text()))) {
 				$scope = $(el).parent();
 				return false;
@@ -215,7 +215,7 @@ export class FreeWebNovelSource extends BaseSource {
 		});
 		const $root = $scope && $scope.length ? $scope : $('body');
 
-		$root.find('a[href*="/novel/"]').each((_, el) => {
+		$root.find('a[href*="/novel/"]').each((_index: number, el: any) => {
 			const href = $(el).attr('href') || '';
 			const id = pathOnly(href);
 			if (!isNovelPath(id) || seen.has(id)) return;
