@@ -1,25 +1,27 @@
 /**
  * hanimu.tv — https://hanimu.tv/
  *
- * Catalog is client-side (hea-catalog-*.js). Streams are HLS under /stream/{slug}/.
+ * Full catalogue is compressed client-side (hea-catalog-*.js + virtual decoder).
+ * We run the site's own decoder in Node `vm` so all ~3800+ videos (all episodes)
+ * are available — partial regex parsing only saw ~1200 raw overrides.
  *
- * Latest  : section **New releases** → sort by `released` desc, series digabung, 24/page
- * Search  : filter catalog by title / alt titles
- * Detail  : all episodes sharing series.slug
+ * Latest  : section **New releases** → sort by `released` desc, 24 series/page
+ * Search  : filter catalog titles
+ * Detail  : every episode of a series from full catalog
  * Streams : /stream/{slug}/master.m3u8 + quality ladders + /embed/{slug}
  *
- * Cover   : prefer -hd slug when present
- *           /api/pictures/{slug}/cover.webp?w=480&v={pictures}
+ * Cover   : prefer -hd slug; /api/pictures/{slug}/cover.webp
  *           fallback /stream/{slug}/media/cover.jpg
  *
  * ID:
- *   series  : {seriesSlug}  (or video slug if no series)
+ *   series  : {seriesSlug}
  *   episode : {videoSlug}
  *
  * Headers: X-Hea: 1
  * CF: fetchWithCf
  */
 
+import vm from 'vm';
 import { BaseAnimeSource } from '../../BaseAnimeSource';
 import { fetchWithCf } from '../../../lib/fetchWithCf';
 import type {
@@ -62,13 +64,6 @@ export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 	private catalogFetchedAt = 0;
 	private readonly catalogTtlMs = 30 * 60 * 1000;
 
-	private absUrl(url: string): string {
-		if (!url) return '';
-		if (url.startsWith('http')) return url;
-		if (url.startsWith('//')) return `https:${url}`;
-		return `${this.baseUrl}${url.startsWith('/') ? '' : '/'}${url}`;
-	}
-
 	private cleanId(id: string): string {
 		return String(id || '').replace(/^\/+/, '').trim();
 	}
@@ -81,9 +76,8 @@ export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 	}
 
 	private coverUrl(v: CatalogVideo): string {
-		const slug = v.slug;
 		const vq = v.pictures ? `&v=${v.pictures}` : '';
-		return `${this.baseUrl}/api/pictures/${encodeURIComponent(slug)}/cover.webp?w=480${vq}`;
+		return `${this.baseUrl}/api/pictures/${encodeURIComponent(v.slug)}/cover.webp?w=480${vq}`;
 	}
 
 	private coverFallback(slug: string): string {
@@ -97,18 +91,6 @@ export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 			'X-Hea': '1',
 			'User-Agent': this.headers['User-Agent'] || ''
 		};
-	}
-
-	private async getHtml(path: string): Promise<string> {
-		const url = path.startsWith('http') ? path : `${this.baseUrl}${path}`;
-		return fetchWithCf(url, {
-			headers: {
-				...this.headers,
-				Referer: `${this.baseUrl}/`,
-				'X-Hea': '1',
-				Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-			}
-		});
 	}
 
 	private async getText(path: string): Promise<string> {
@@ -129,127 +111,128 @@ export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 			return this.catalogCache;
 		}
 
-		const home = await this.getHtml('/');
-		const assetPaths = Array.from(
-			home.matchAll(/src="(\/assets\/hea-catalog-\d+-[^"]+\.js)"/g)
+		const home = await this.getText('/');
+		const catalogAssets = Array.from(
+			home.matchAll(/src="(\/assets\/hea-catalog[^"]+\.js)"/g)
 		).map((m) => m[1]);
+		const virtualAsset =
+			home.match(/src="(\/assets\/_virtual_hea-catalog-[^"]+\.js)"/)?.[1] ||
+			'';
 
-		if (!assetPaths.length) {
-			throw new Error('[hanimu] catalog assets not found on homepage');
+		if (!catalogAssets.length) {
+			throw new Error('[hanimu] hea-catalog assets not found');
+		}
+
+		const paths = [...catalogAssets];
+		if (virtualAsset) paths.push(virtualAsset);
+		else {
+	
+			paths.push('/assets/_virtual_hea-catalog-y49BXWgI.js');
+		}
+
+		const texts = await Promise.all(
+			paths.map(async (p) => {
+				try {
+					return { path: p, text: await this.getText(p) };
+				} catch {
+					return { path: p, text: '' };
+				}
+			})
+		);
+
+		const byPath = new Map(texts.map((t) => [t.path, t.text]));
+		const headCode = texts.find((t) => t.path.includes('hea-catalog-head'))?.text || '';
+		const chunkCodes = texts
+			.filter((t) => /hea-catalog-\d+-/.test(t.path) && t.text)
+			.sort((a, b) => a.path.localeCompare(b.path))
+			.map((t) => t.text);
+		let virtualCode =
+			texts.find((t) => t.path.includes('_virtual_hea-catalog'))?.text || '';
+
+		if (!headCode || !chunkCodes.length || !virtualCode) {
+			throw new Error('[hanimu] incomplete catalog assets');
+		}
+
+		virtualCode = virtualCode.replace(
+			/export\{_ as n,v as t\};?\s*$/,
+			'globalThis.__heaOut = { n: _, t: v };'
+		);
+
+		const sandbox: Record<string, any> = {
+			console,
+			Object,
+			Array,
+			Map,
+			Math,
+			Date,
+			String,
+			Number,
+			JSON,
+			Error,
+			TypeError,
+			RangeError,
+			Proxy,
+			Reflect,
+			Symbol,
+			Uint8Array,
+			Int8Array,
+			Int32Array,
+			performance: { now: () => Date.now(), measure() {} },
+			sessionStorage: {
+				getItem: () => null,
+				setItem: () => {},
+				removeItem: () => {}
+			},
+			location: { reload() {} }
+		};
+		sandbox.globalThis = sandbox;
+		sandbox.self = sandbox;
+		sandbox.window = sandbox;
+
+		vm.createContext(sandbox);
+		vm.runInContext(headCode, sandbox, { timeout: 10000 });
+		for (const code of chunkCodes) {
+			vm.runInContext(code, sandbox, { timeout: 15000 });
+		}
+		vm.runInContext(virtualCode, sandbox, { timeout: 30000 });
+
+		const decoded = sandbox.__heaOut?.t;
+		if (!decoded?.videos || !decoded.count) {
+			throw new Error('[hanimu] catalog decode failed');
 		}
 
 		const all: CatalogVideo[] = [];
 		const seen = new Set<string>();
+		const count = Number(decoded.count) || 0;
 
-		for (const path of assetPaths) {
-			let js = '';
-			try {
-				js = await this.getText(path);
-			} catch {
-				continue;
-			}
-			for (const obj of this.extractRawObjects(js)) {
-				const v = this.parseVideoObject(obj);
-				if (!v || seen.has(v.slug)) continue;
-				seen.add(v.slug);
-				all.push(v);
-			}
+		for (let i = 0; i < count; i++) {
+			const v = decoded.videos[i];
+			if (!v?.slug || seen.has(v.slug)) continue;
+			seen.add(v.slug);
+			all.push({
+				slug: String(v.slug),
+				title: String(v.title || v.slug),
+				english: v.titles?.english ?? null,
+				native: v.titles?.native ?? null,
+				seriesSlug: v.series?.slug ?? null,
+				seriesName: v.series?.name ?? null,
+				episode:
+					v.series?.episode != null ? Number(v.series.episode) : null,
+				studio: v.studio ?? null,
+				released: v.released ?? null,
+				uploaded: String(v.uploaded || ''),
+				duration: Number(v.duration || 0),
+				views: Number(v.views || 0),
+				pictures: Number(v.pictures || 0),
+				tags: Array.isArray(v.tags) ? v.tags.map(String) : [],
+				censored: !!v.censored,
+				isHd: /-hd$/i.test(String(v.slug))
+			});
 		}
 
 		this.catalogCache = all;
 		this.catalogFetchedAt = now;
 		return all;
-	}
-
-	private extractRawObjects(js: string): string[] {
-		const out: string[] = [];
-		const re = /(?:\[|,)(?:\d+,)?\{slug:"([^"]+)"/g;
-		let m: RegExpExecArray | null;
-		while ((m = re.exec(js)) !== null) {
-			const brace = js.indexOf('{', m.index);
-			if (brace < 0) continue;
-			let depth = 0;
-			let inStr = false;
-			let esc = false;
-			for (let i = brace; i < js.length && i - brace < 6000; i++) {
-				const ch = js[i];
-				if (inStr) {
-					if (esc) esc = false;
-					else if (ch === '\\') esc = true;
-					else if (ch === '"') inStr = false;
-				} else {
-					if (ch === '"') inStr = true;
-					else if (ch === '{') depth++;
-					else if (ch === '}') {
-						depth--;
-						if (depth === 0) {
-							const obj = js.slice(brace, i + 1);
-							if (obj.includes('uploaded:') && obj.includes('title:')) {
-								out.push(obj);
-							}
-							break;
-						}
-					}
-				}
-			}
-		}
-		return out;
-	}
-
-	private parseVideoObject(s: string): CatalogVideo | null {
-		const slug = s.match(/slug:"([^"]+)"/)?.[1];
-		const title = s.match(/title:"((?:\\.|[^"\\])*)"/)?.[1];
-		const uploaded = s.match(/uploaded:"([^"]+)"/)?.[1];
-		if (!slug || !title || !uploaded) return null;
-
-		const unescape = (x: string) =>
-			x.replace(/\\n/g, ' ').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
-
-		const eng = s.match(/english:("(?:\\.|[^"\\])*"|null)/);
-		const nat = s.match(/native:("(?:\\.|[^"\\])*"|null)/);
-		const ser = s.match(
-			/series:\{slug:"([^"]+)",name:"((?:\\.|[^"\\])*)",episode:(\d+)\}/
-		);
-		const studioM = s.match(/studio:("(?:\\.|[^"\\])*"|null)/);
-		const relM = s.match(/released:("(?:\\.|[^"\\])*"|null)/);
-		const dur = Number(s.match(/duration:(\d+)/)?.[1] || 0);
-		const views = Number(s.match(/views:(\d+)/)?.[1] || 0);
-		const pictures = Number(s.match(/pictures:(\d+)/)?.[1] || 0);
-		const censored = /censored:true/.test(s);
-
-		let tags: string[] = [];
-		const tagsM = s.match(/tags:(\[[^\]]*\])/);
-		if (tagsM) {
-			try {
-				tags = JSON.parse(tagsM[1]) as string[];
-			} catch {
-				tags = [];
-			}
-		}
-
-		const strOrNull = (m: RegExpMatchArray | null) => {
-			if (!m || m[1] === 'null') return null;
-			return unescape(m[1].slice(1, -1));
-		};
-
-		return {
-			slug,
-			title: unescape(title),
-			english: strOrNull(eng),
-			native: strOrNull(nat),
-			seriesSlug: ser ? ser[1] : null,
-			seriesName: ser ? unescape(ser[2]) : null,
-			episode: ser ? Number(ser[3]) : null,
-			studio: strOrNull(studioM),
-			released: strOrNull(relM),
-			uploaded,
-			duration: dur,
-			views,
-			pictures,
-			tags,
-			censored,
-			isHd: /-hd$/i.test(slug)
-		};
 	}
 
 	private seriesKey(v: CatalogVideo): string {
@@ -274,9 +257,13 @@ export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 
 		const best = new Map<string, CatalogVideo>();
 		const order: string[] = [];
+		const maxEp = new Map<string, number>();
 
 		for (const v of withRelease) {
 			const key = this.seriesKey(v);
+			const ep = v.episode || 0;
+			if (ep > (maxEp.get(key) || 0)) maxEp.set(key, ep);
+
 			const prev = best.get(key);
 			if (!prev) {
 				best.set(key, v);
@@ -286,17 +273,24 @@ export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 			}
 		}
 
-		return order.map((k) => best.get(k)!);
+		return order.map((k) => {
+			const v = best.get(k)!;
+			const latest = maxEp.get(k);
+			return latest != null ? { ...v, episode: latest } : v;
+		});
 	}
 
-	private toAnimeCard(v: CatalogVideo): Anime {
+	private toAnimeCard(v: CatalogVideo, coverSrc?: CatalogVideo): Anime {
 		const key = this.seriesKey(v);
 		const title = v.seriesName || v.english || v.title;
-		const coverSlug = v.isHd ? v.slug : v.slug;
+		const coverFrom = coverSrc || v;
+		let cover = this.coverUrl(coverFrom);
+		if (!coverFrom.isHd) {
+		}
 		return {
 			id: key,
 			title,
-			cover: this.coverUrl({ ...v, slug: coverSlug }),
+			cover,
 			sourceId: this.id,
 			type: 'OVA',
 			...(v.episode != null ? { latestEpisode: v.episode } : {})
@@ -308,19 +302,15 @@ export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 		const catalog = await this.loadCatalog();
 		const list = this.buildNewReleases(catalog);
 		const bySlug = new Map(catalog.map((v) => [v.slug, v]));
-		const start = (p - 1) * PER_PAGE;
-		const slice = list.slice(start, start + PER_PAGE);
 
-		return slice.map((v) => {
-			const hd = bySlug.get(`${v.slug.replace(/-hd$/i, '')}-hd`) || bySlug.get(v.slug);
-			const coverSrc =
-				(hd && hd.isHd ? hd : null) ||
-				(v.isHd ? v : bySlug.get(`${v.slug}-hd`)) ||
-				v;
-			const card = this.toAnimeCard(v);
-			card.cover = this.coverUrl(coverSrc);
-			if (!coverSrc.isHd && !bySlug.has(`${coverSrc.slug}-hd`)) {
-				card.cover = this.coverFallback(coverSrc.slug);
+		const start = (p - 1) * PER_PAGE;
+		return list.slice(start, start + PER_PAGE).map((v) => {
+			const base = v.slug.replace(/-hd$/i, '');
+			const hd = bySlug.get(`${base}-hd`);
+			const coverSrc = hd || v;
+			const card = this.toAnimeCard(v, coverSrc);
+			if (!hd && !v.isHd) {
+				card.cover = this.coverFallback(v.slug);
 			}
 			return card;
 		});
