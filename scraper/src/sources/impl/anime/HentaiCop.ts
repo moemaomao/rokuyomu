@@ -5,9 +5,9 @@
  * Search  : /?s={query}  (filter /series/ only)
  * Detail  : /series/{slug}/
  * Episode : /{slug}-episode-{n}/
- * Streams : iframe #pembed  → /play/v/{id}/?q=1080
- *           server list: a.ht-server[data-src] (base64 iframe HTML)
- * Downloads: /unduh/{id}/?q={360|480|720}
+ * Streams : Direct CDN mp4 via /unduh/{id}/?q={q}&go={sig}
+ *           (resolves to ryuudrive.my.id … .mp4 — NOT site /play/ iframe)
+ * Downloads: same signed unduh links per quality
  *
  * ID format:
  *   anime   : /series/{slug}
@@ -398,6 +398,49 @@ export class HentaiCopSource extends BaseAnimeSource implements IAnimeSource {
 		};
 	}
 
+	private async resolveDirectMp4(
+		videoId: string,
+		quality: string
+	): Promise<{ signedUrl: string; finalUrl: string } | null> {
+		const unduhPath = `/unduh/${videoId}/?q=${quality}`;
+		try {
+			const page = await this.fetchHtml(unduhPath);
+			const m =
+				page.match(
+					new RegExp(
+						`/unduh/${videoId}/\\?q=${quality}[^"'\\s>]*[?&]go=([a-zA-Z0-9.]+)`,
+						'i'
+					)
+				) || page.match(/[?&]go=([a-zA-Z0-9.]+)/i);
+			if (!m?.[1]) return null;
+
+			const signedUrl = this.absUrl(`/unduh/${videoId}/?q=${quality}&go=${m[1]}`);
+
+			let finalUrl = signedUrl;
+			try {
+				const res = await fetch(signedUrl, {
+					method: 'GET',
+					redirect: 'manual',
+					headers: {
+						...this.headers,
+						Referer: this.absUrl(unduhPath),
+						Accept: '*/*'
+					}
+				});
+				const loc = res.headers.get('location') || res.headers.get('Location');
+				if (loc && /\.mp4|\.m3u8|ryuudrive|cdn|\.my\.id/i.test(loc)) {
+					finalUrl = this.absUrl(loc);
+				}
+			} catch {
+				/* keep signedUrl */
+			}
+
+			return { signedUrl, finalUrl };
+		} catch {
+			return null;
+		}
+	}
+
 	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
 		let path = this.cleanId(episodeId);
 		if (!path.startsWith('/')) path = `/${path}`;
@@ -410,51 +453,58 @@ export class HentaiCopSource extends BaseAnimeSource implements IAnimeSource {
 		const push = (label: string, url: string, type?: AnimeStreamType) => {
 			const abs = this.absUrl(url);
 			if (!abs || seen.has(abs)) return;
-			if (/chatango|discord|doubleclick|googlesyndication|jads\.co|hc-ads/i.test(abs)) return;
+			if (
+				/chatango|discord|doubleclick|googlesyndication|jads\.co|hc-ads|\/play\/v\//i.test(
+					abs
+				)
+			) {
+				return;
+			}
 			seen.add(abs);
 			streams.push({
 				label: label || 'Server',
 				url: abs,
 				type: type || this.detectStreamType(abs),
-				headers: { Referer: this.baseUrl + '/' }
+				headers: {
+					Referer: this.baseUrl + '/',
+					'User-Agent':
+						(this.headers && this.headers['User-Agent']) ||
+						'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+				}
 			});
 		};
 
-		$('a.ht-server[data-src], [data-ht-server][data-src]').each((_, el) => {
-			const $el = $(el);
-			const name =
-				$el.attr('data-ht-name') ||
-				$el.text().replace(/\s+/g, ' ').trim() ||
-				'Server';
-			const badge = $el.attr('data-badge') || '';
-			const src = this.decodeBase64IframeSrc($el.attr('data-src') || '');
-			if (src) push(badge ? `${name} (${badge})` : name, src, 'embed');
-		});
-
-		$('#pembed iframe, .ht-player iframe, iframe[src*="/play/"]').each((i, el) => {
-			const src = ($(el).attr('src') || $(el).attr('data-src') || '').trim();
-			if (!src) return;
-			push(streams.length ? `Player ${i + 1}` : 'HC', src, 'embed');
-		});
-
-		const playId =
+		const videoId =
 			html.match(/\/play\/v\/([a-f0-9]+)\//i)?.[1] ||
 			html.match(/\/unduh\/([a-f0-9]+)\//i)?.[1];
-		if (playId) {
-			for (const q of ['1080', '720', '480', '360']) {
-				const embed = `${this.baseUrl}/play/v/${playId}/?q=${q}`;
-				push(`HC ${q}p`, embed, 'embed');
-				const dl = `${this.baseUrl}/unduh/${playId}/?q=${q}`;
-				push(`Download ${q}p`, dl, 'download');
-			}
+
+		if (videoId) {
+			const qualities = ['1080', '720', '480', '360'];
+			await Promise.all(
+				qualities.map(async (q) => {
+					const resolved = await this.resolveDirectMp4(videoId, q);
+					if (!resolved) return;
+					const { finalUrl, signedUrl } = resolved;
+					if (/\.mp4/i.test(finalUrl)) {
+						push(`HC ${q}p`, finalUrl, 'mp4');
+					} else if (/\.m3u8/i.test(finalUrl)) {
+						push(`HC ${q}p`, finalUrl, 'hls');
+					} else {
+						push(`HC ${q}p`, signedUrl, 'mp4');
+					}
+					push(`Download ${q}p`, signedUrl, 'download');
+				})
+			);
 		}
 
-		$('a[href*="/unduh/"], a[href*="download"]').each((_, el) => {
-			const href = ($(el).attr('href') || '').trim();
-			if (!href || href.includes('#')) return;
-			const label = $(el).text().replace(/\s+/g, ' ').trim() || 'Download';
-			push(label, href, 'download');
-		});
+		$('a[href*="gofile"], a[href*="pixeldrain"], a[href*="mediafire"], a[href$=".mp4"]').each(
+			(_, el) => {
+				const href = ($(el).attr('href') || '').trim();
+				if (!href || href.includes('#')) return;
+				const label = $(el).text().replace(/\s+/g, ' ').trim() || 'Download';
+				push(label, href, this.detectStreamType(href));
+			}
+		);
 
 		return streams;
 	}
