@@ -52,7 +52,7 @@ const QUALITIES = ['1080p', '1080p-saver', '720p', '720p-saver', '480p', '360p']
 
 export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
 	id = 'hanimu';
-	name = 'hanimu';
+	name = 'Hanimu';
 	baseUrl = 'https://hanimu.tv';
 
 	private catalogCache: CatalogVideo[] | null = null;
