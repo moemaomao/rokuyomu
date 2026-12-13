@@ -117,22 +117,7 @@ export class KaaSource extends BaseAnimeSource implements IAnimeSource {
 	}
 
 	private async apiGet<T = any>(path: string): Promise<T> {
-		const url = path.startsWith('http')
-			? path
-			: `${this.baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
-		const raw = await fetchWithCf(url, {
-			headers: {
-				...this.headers,
-				Accept: 'application/json, text/plain, */*',
-				Referer: `${this.baseUrl}/`,
-				Origin: this.baseUrl
-			}
-		});
-		try {
-			return JSON.parse(raw) as T;
-		} catch {
-			throw new Error(`Kaa API returned invalid JSON: ${url}`);
-		}
+		return this.fetchJson<T>(path);
 	}
 
 	private async apiPost<T = any>(path: string, body: any): Promise<T> {

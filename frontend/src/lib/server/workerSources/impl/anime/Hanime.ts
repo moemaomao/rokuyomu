@@ -128,7 +128,7 @@ export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
 		return this.absUrl(v.cover_url || v.poster_url || '');
 	}
 
-	private async fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+	private async fetchJsonFromUrl<T>(url: string, init?: RequestInit): Promise<T> {
 		const headers = this.apiHeaders(init?.headers as Record<string, string>);
 
 		let res: Response;
@@ -219,7 +219,7 @@ export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
 			page: page0
 		};
 
-		const raw = await this.fetchJson<unknown>(this.searchApi, {
+		const raw = await this.fetchJsonFromUrl<unknown>(this.searchApi, {
 			method: 'POST',
 			body: JSON.stringify(body)
 		});
@@ -229,7 +229,7 @@ export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
 
 	private async fetchVideo(slug: string): Promise<HtVideoResponse> {
 		const url = `${this.baseUrl}/api/v8/video?id=${encodeURIComponent(slug)}`;
-		return this.fetchJson<HtVideoResponse>(url);
+		return this.fetchJsonFromUrl<HtVideoResponse>(url);
 	}
 
 	// ── Latest ──────────────────────────────────────────────────────────────
@@ -256,7 +256,7 @@ export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
 			const url =
 				`${this.baseUrl}/api/v8/browse-trending` +
 				`?time=month&page=${page0}&order_by=views&ordering=desc`;
-			const data = await this.fetchJson<{ hentai_videos?: HtVideo[] }>(url);
+			const data = await this.fetchJsonFromUrl<{ hentai_videos?: HtVideo[] }>(url);
 			return this.hitsToAnime(data.hentai_videos || []);
 		} catch (e) {
 			console.warn('[hanime] trending failed:', e);

@@ -29,6 +29,7 @@ const SCRAPER_MANGA = path.join(ROOT, 'scraper/src/sources/impl/manga');
 const SCRAPER_NOVEL = path.join(ROOT, 'scraper/src/sources/impl/novel');
 const SCRAPER_ANIME = path.join(ROOT, 'scraper/src/sources/impl/anime');
 const SCRAPER_FAMILY = path.join(ROOT, 'scraper/src/sources/family');
+const SCRAPER_BASE_ANIME = path.join(ROOT, 'scraper/src/sources/BaseAnimeSource.ts');
 const WORKER_ROOT = path.join(FRONTEND, 'src/lib/server/workerSources');
 const WORKER_IMPL = path.join(WORKER_ROOT, 'impl');
 const WORKER_ANIME_IMPL = path.join(WORKER_IMPL, 'anime');
@@ -180,10 +181,31 @@ function rewriteImportsForWorker(content) {
 }
 
 function rewriteImportsForAnimeWorker(content) {
-	return content.replace(
-		/from\s+['"]\.\.\/\.\.\/\.\.\/lib\/cfCookieJar(?:\.js)?['"]/g,
-		"from '../../../cfCookieJar'"
-	);
+	let out = content;
+
+	out = out
+		.replace(
+			/from\s+['"]\.\.\/\.\.\/\.\.\/lib\/fetchWithCf(?:\.js)?['"]/g,
+			"from '../../../fetchWithCf'"
+		)
+		.replace(
+			/from\s+['"]\.\.\/\.\.\/\.\.\/lib\/cfCookieJar(?:\.js)?['"]/g,
+			"from '../../../cfCookieJar'"
+		);
+
+	return out;
+}
+
+function rewriteImportsForAnimeBase(content) {
+	return content
+		.replace(
+			/from\s+['"]\.\.\/lib\/fetchWithCf(?:\.js)?['"]/g,
+			"from '../fetchWithCf'"
+		)
+		.replace(
+			/from\s+['"]\.\.\/lib\/cfCookieJar(?:\.js)?['"]/g,
+			"from '../cfCookieJar'"
+		);
 }
 
 function rewriteImportsForFamily(content) {
@@ -239,6 +261,17 @@ function syncFamilyFolder() {
 		copyAndRewrite(src, dest, rewriteImportsForFamily);
 		console.log(`   ✓ family/${file}`);
 	}
+}
+
+function syncBaseSources() {
+	if (!fs.existsSync(SCRAPER_BASE_ANIME)) {
+		console.log('ℹ  Tidak ada scraper/src/sources/BaseAnimeSource.ts — skip base anime sync');
+		return;
+	}
+
+	const dest = path.join(WORKER_ROOT, 'BaseAnimeSource.ts');
+	copyAndRewrite(SCRAPER_BASE_ANIME, dest, rewriteImportsForAnimeBase);
+	console.log('   ✓ BaseAnimeSource.ts');
 }
 
 function generateIndex(ids, sourceMap) {
@@ -415,6 +448,8 @@ function main() {
 	}
 
 	syncFamilyFolder();
+	console.log('\n📁 Syncing base sources:');
+	syncBaseSources();
 
 	ensureDir(WORKER_IMPL);
 	ensureDir(WORKER_ANIME_IMPL);

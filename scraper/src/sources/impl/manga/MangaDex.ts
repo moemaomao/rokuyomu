@@ -14,13 +14,6 @@
 
 import { BaseSource } from '../../BaseSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
-import {
-	applyCfSessionHeaders,
-	clearCfSession,
-	setCfSession
-} from '../../../lib/cfCookieJar';
-import { isByparrEnabled, solveWithByparr } from '../../../lib/byparr';
-import { isCloudflareChallenge } from '../../../lib/fetchWithCf';
 
 export class MangaDexSource extends BaseSource {
 	id = 'mangadex';
@@ -50,12 +43,15 @@ export class MangaDexSource extends BaseSource {
 			lower.includes('refresh this page') ||
 			lower.includes('just a moment') ||
 			lower.includes('cf-browser-verification') ||
-			lower.includes('checking your browser')
+			lower.includes('checking your browser') ||
+			lower.includes('challenge-platform') ||
+			lower.includes('cf-challenge') ||
+			lower.includes('_cf_chl_opt') ||
+			lower.includes('turnstile') ||
+			lower.includes('stackprotect')
 		) {
 			return true;
 		}
-
-		if (isCloudflareChallenge(status, text)) return true;
 
 		if ((status === 403 || status === 503) && trimmed.length < 500) {
 			if (
@@ -110,12 +106,13 @@ export class MangaDexSource extends BaseSource {
 
 		const maxAttempts = 3;
 		let lastErr: unknown;
-		let usedSolver = false;
 
 		for (let attempt = 1; attempt <= maxAttempts; attempt++) {
 			try {
-				const headers = applyCfSessionHeaders(target, { ...baseHeaders });
-				const res = await fetch(target, { headers, redirect: 'follow' });
+				const res = await fetch(target, {
+					headers: baseHeaders,
+					redirect: 'follow'
+				});
 				const text = await res.text();
 				const trimmed = text.trim();
 
@@ -129,92 +126,6 @@ export class MangaDexSource extends BaseSource {
 					lastErr = new Error(
 						`MangaDex blocked (${res.status}): ${trimmed.slice(0, 80)}`
 					);
-					clearCfSession(target);
-
-					if (!usedSolver && isByparrEnabled()) {
-						usedSolver = true;
-						try {
-							console.warn(
-								`[mangadex] solving via byparr → ${url.pathname}`
-							);
-							const solved = await solveWithByparr(target, {
-								maxTimeoutMs: 60_000
-							});
-							if (!solved.cookieHeader) {
-								throw new Error('byparr returned empty cookies');
-							}
-
-							setCfSession(
-								target,
-								solved.cookieHeader,
-								solved.userAgent
-							);
-
-							const body = (solved.html || '').trim();
-							if (
-								body &&
-								!this.isBlockedBody(200, body) &&
-								(body.startsWith('{') || body.startsWith('['))
-							) {
-								try {
-									return JSON.parse(body) as T;
-								} catch {
-								}
-							}
-
-							const retryHeaders = applyCfSessionHeaders(target, {
-								...baseHeaders,
-								Cookie: solved.cookieHeader,
-								'User-Agent': solved.userAgent
-							});
-							const retry = await fetch(target, {
-								headers: retryHeaders,
-								redirect: 'follow'
-							});
-							const retryText = await retry.text();
-							const retryTrim = retryText.trim();
-
-							if (this.isBlockedBody(retry.status, retryText)) {
-								clearCfSession(target);
-								lastErr = new Error(
-									`MangaDex still blocked after byparr (${retry.status})`
-								);
-								await new Promise((r) =>
-									setTimeout(r, 500 * attempt)
-								);
-								continue;
-							}
-
-							if (!retry.ok) {
-								lastErr = new Error(
-									`MangaDex HTTP ${retry.status}`
-								);
-								if (
-									retry.status === 429 ||
-									retry.status === 503
-								) {
-									await new Promise((r) =>
-										setTimeout(r, 600 * attempt)
-									);
-									continue;
-								}
-								throw lastErr;
-							}
-
-							return JSON.parse(retryTrim) as T;
-						} catch (solveErr) {
-							console.error(
-								'[mangadex] byparr solve failed',
-								solveErr
-							);
-							lastErr = solveErr;
-						}
-					} else if (!isByparrEnabled()) {
-						console.error(
-							'[mangadex] BYPARR_URL not set — cannot solve bot challenge'
-						);
-					}
-
 					await new Promise((r) => setTimeout(r, 400 * attempt));
 					continue;
 				}
