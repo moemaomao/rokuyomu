@@ -18,7 +18,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import type { Manga } from '$lib/server/sources/types';
 import { getSourceList } from '$lib/server/sources';
-import { remoteLatest, isWorkerSource } from '$lib/server/scraperClient';
+import { remoteLatest } from '$lib/server/scraperClient';
 import { readCache } from '$lib/server/cache';
 import { NOVEL_SOURCE_IDS, isNovelSource } from '$lib/utils/novelSources';
 
@@ -288,36 +288,6 @@ async function searchOneSource(
 	const lang = 'all';
 	const type = isNovelSource(sourceId) ? 'novel' : 'all';
 
-	if (isWorkerSource(sourceId)) {
-		if (!kv) return [];
-		const candidateKeys = [
-			browseCacheKey(sourceId, page, q, lang, type, per),
-			browseCacheKey(sourceId, page, q, lang, type, 6),
-			browseCacheKey(sourceId, page, q, lang, type, 8),
-			browseCacheKey(sourceId, page, q, lang, type, 24),
-			browseCacheKey(sourceId, page, q, 'all', 'all', per),
-			browseCacheKey(sourceId, page, q, 'all', 'all', 24),
-			...(q
-				? []
-				: [
-						browseCacheKey(sourceId, page, '', lang, type, 24),
-						browseCacheKey(sourceId, page, '', 'all', 'all', 24),
-						browseCacheKey(sourceId, page, '', 'all', 'all', 48)
-					])
-		];
-		for (const key of candidateKeys) {
-			const cached = await readCache<Manga[]>(key, kv);
-			if (Array.isArray(cached) && cached.length > 0) {
-				return cached.slice(0, per).map((m) => ({
-					...m,
-					sourceId: m.sourceId || sourceId,
-					type: resolveKind(m, sourceId)
-				}));
-			}
-		}
-		return [];
-	}
-
 	try {
 		const result = await withTimeout(
 			remoteLatest(sourceId, page, { q: q || undefined, lang, type }),
@@ -378,23 +348,13 @@ export const GET: RequestHandler = async ({ url, locals, platform }) => {
 	} else {
 		const mangaPreferred = DEFAULT_MANGA_SOURCES.filter((id) => allIds.has(id));
 		const novelPreferred = DEFAULT_NOVEL_SOURCES.filter((id) => allIds.has(id));
-		const workerIds = [...allIds].filter((id) => isWorkerSource(id));
 		if (typeFilter === 'novel') {
-			sourceIds = [...new Set([...novelPreferred, ...workerIds.filter((id) => isNovelSource(id))])];
+			sourceIds = novelPreferred;
 		} else if (typeFilter === 'manga') {
-			sourceIds = [
-				...new Set([
-					...mangaPreferred,
-					...workerIds.filter((id) => !isNovelSource(id)).slice(0, 12)
-				])
-			];
+			sourceIds = mangaPreferred;
 		} else {
 			sourceIds = [
-				...new Set([
-					...novelPreferred.slice(0, 18),
-					...mangaPreferred.slice(0, 18),
-					...workerIds.slice(0, 12)
-				])
+				...new Set([...novelPreferred.slice(0, 18), ...mangaPreferred.slice(0, 18)])
 			];
 		}
 	}

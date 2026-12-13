@@ -1,6 +1,5 @@
 /**
  * CrimsonScrolls (crimsonscrolls.net) — Worker adapter
- * Path: frontend/src/lib/server/workerSources/impl/CrimsonScrolls.ts
  *
  * NOTE: Site memakai SiteGround Bot Protect (403 dari datacenter/edge).
  * Worker Cloudflare sering tetap 403. Untuk hasil stabil, jalankan via

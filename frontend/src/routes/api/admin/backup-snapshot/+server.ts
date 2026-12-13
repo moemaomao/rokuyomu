@@ -7,7 +7,6 @@ import {
 	remoteLatestAnime
 } from '$lib/server/scraperClient';
 import { getAdminSourceCatalog } from '$lib/server/adminSources';
-import { WORKER_ANIME_SOURCE_IDS } from '$lib/server/workerSources';
 import { listToBackupItems, saveSourceBackup } from '$lib/server/backupMeta';
 
 const TIMEOUT_MS = 10000;
@@ -50,7 +49,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			: getPopularSourceIds();
 	const { sources } = await getAdminSourceCatalog();
 	const animeSourceIds = new Set([
-		...[...WORKER_ANIME_SOURCE_IDS].map((id) => id.toLowerCase()),
 		...sources.filter((source) => source.kind === 'anime').map((source) => source.id.toLowerCase())
 	]);
 

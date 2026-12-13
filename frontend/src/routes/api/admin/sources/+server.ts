@@ -1,7 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { getAdminSourceCatalog } from '$lib/server/adminSources';
-import { WORKER_ANIME_SOURCE_IDS } from '$lib/server/workerSources';
 import {
 	getDisabledSourceIds,
 	setSourceEnabled,
@@ -69,8 +68,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 	const { sources } = await getAdminSourceCatalog();
 	const allIds = new Set([
-		...sources.map((s) => s.id.toLowerCase()),
-		...[...WORKER_ANIME_SOURCE_IDS].map((id) => id.toLowerCase())
+		...sources.map((s) => s.id.toLowerCase())
 	]);
 
 	if (body.action === 'note' && body.sourceId != null) {

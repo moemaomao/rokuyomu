@@ -6,6 +6,16 @@ Monorepo: [mikoroku/rokuyomu](https://github.com/mikoroku/rokuyomu) · package: 
 
 ---
 
+## Worker source IDs
+
+Frontend memanggil scraper berdasarkan `sourceId`. Untuk source yang diblokir Vercel,
+frontend Cloudflare Worker cukup mendaftarkan ID-nya di `src/lib/server/workerSources.ts`.
+
+Tidak perlu menyalin atau menyimpan full adapter scraper di frontend. Scraper tetap menerima
+ID tersebut, menyelesaikan adapter dari registry backend, lalu menjalankannya pada worker/proxy
+yang sesuai.
+
+## Deploy
 ## Tech stack
 
 - **SvelteKit** + **Svelte 5**
@@ -52,7 +62,6 @@ frontend/
 │   │       ├── scraperClient.ts  # Hybrid: Worker Cheerio vs Node scraper HTTP
 │   │       ├── cache.ts          # KV helpers
 │   │       ├── warmCache.ts
-│   │       ├── workerSources/    # Generated / maintained Worker adapters
 │   │       └── …
 │   │
 │   └── routes/                   # SvelteKit file-based routing
@@ -86,7 +95,7 @@ frontend/
 │           └── admin/…
 │
 ├── static/
-├── scripts/                      # sync-worker-sources, deploy helpers
+├── scripts/                      # deploy helpers
 ├── svelte.config.js
 ├── vite.config.ts
 ├── wrangler.jsonc                # CF Worker + KV + cron
@@ -178,55 +187,15 @@ Point `SCRAPER_BASE_URL` at the scraper (env / `wrangler.jsonc`).
 | `pnpm check:watch` | Svelte check in watch mode |
 | `pnpm format` | Format files with Prettier |
 | `pnpm lint` | Prettier check and ESLint |
-| `pnpm deploy` | Sync worker sources → build → Wrangler |
-| `pnpm sync-worker-sources` | Regenerate Worker adapters |
+| `pnpm deploy` | Build → Wrangler |
 | `pnpm cf-typegen` | Regenerate Cloudflare Worker types |
-
----
-
-## Syncing Worker source adapters
-
-Run the sync command from `frontend/`:
-
-```bash
-pnpm sync-worker-sources
-```
-
-To add a manga, novel, or anime adapter to the Cloudflare Worker:
-
-1. Make sure its adapter exists under `scraper/src/sources/impl/manga/`,
-   `scraper/src/sources/impl/novel/`, or `scraper/src/sources/impl/anime/`, with an
-   `id = '...'` and an exported source class.
-2. Add that ID to [`scripts/worker-sources.json`](./scripts/worker-sources.json).
-3. Run `pnpm sync-worker-sources`.
-4. Review the generated changes under `src/lib/server/workerSources/`, then run
-   `pnpm check` and `pnpm build`.
-
-The script copies the listed adapters, rewrites manga/novel imports for the Worker, syncs shared
-`family/` files, and regenerates `workerSources/index.ts`. Anime adapters are copied to
-`src/lib/server/workerSources/impl/anime/`. The built-in anime adapters
-(`anisail`, `hanime`, `kuramanime`, `nekopoi`, and `samehadaku`) retain their
-Worker-specific implementations and are not overwritten by the sync. The Worker-specific MangaDex adapter is preserved the same
-way because the scraper version depends on Byparr and a cookie jar. The anime source picker also
-adds Worker-registered sources missing from the scraper's source list, so a newly synced Worker
-adapter can appear before the scraper service's catalogue is updated.
-
-The Worker `cfCookieJar` keeps cookies received from source responses in isolate memory for up to
-20 minutes and reuses them on later requests to that host. It does not solve Cloudflare challenges;
-those are detected and reported by `fetchWithCf`.
-
-The script also removes generated adapters and family files that are no longer in the manifest or
-source directories, so review the diff before committing. Except for the Worker-specific adapters
-listed above, do not edit generated files directly; update the scraper source or manifest and rerun
-the script.
 
 ---
 
 ## Deploy
 
 1. KV binding `MIKOROKU_CACHE` + vars in `wrangler.jsonc`
-2. `pnpm sync-worker-sources` when adapters change
-3. `pnpm deploy`
+2. `pnpm deploy`
 
 ---
 

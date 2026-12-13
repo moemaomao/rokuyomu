@@ -1,7 +1,6 @@
 /**
  * Flenser Translations (flenser-tl.nz)
  * Path: scraper/src/sources/impl/Flenser.ts
- *       frontend/.../workerSources/impl/Flenser.ts
  *
  * Static Jekyll / Just the Docs:
  *   Index  : /
