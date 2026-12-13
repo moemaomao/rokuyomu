@@ -204,7 +204,7 @@ Episode stream responses are not cached because stream URLs may expire quickly.
 1. Create `src/sources/impl/manga/YourSource.ts` or `impl/novel/…` implementing `IMangaSource` / novel interface. For anime, implement `IAnimeSource` in `impl/anime/` and extend `BaseAnimeSource`.
 2. Register it in the manga or novel registry used by `getAllMangaSources` / `getAllNovelSources`, or the anime registry used by `getAllAnimeSources`.
 3. Test the corresponding manga/novel routes, or anime routes under `/anime/:sourceId/`.
-4. Frontend calls sources by ID through the scraper routes. A Cloudflare Worker fallback can be added later per source only when it is needed.
+4. For manga or novel sources, if the site blocks the scraper host but not Cloudflare’s edge, add the id to **`frontend/scripts/worker-sources.json`** and run `pnpm sync-worker-sources` in `frontend/`. Built-in anime sources are also Worker-compatible; keep the scraper and Worker implementations equivalent when changing them.
 5. Prefer resilient selectors; handle missing optional fields (`lang`, `cover`, …).
 
 `BaseSource` already routes HTML through `fetchWithCf` — do not bypass it unless you have a special case.

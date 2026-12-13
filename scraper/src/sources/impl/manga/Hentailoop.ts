@@ -9,6 +9,7 @@
  * ID format : "/{slug}"
  *
  * Catatan: Cloudflare sering block outbound IP Vercel.
+ * Kalau gagal terus → pindah ke workerSources.
  */
 
 import { BaseSource } from '../../BaseSource';

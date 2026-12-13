@@ -7,6 +7,7 @@ import {
 	remoteLatestAnime
 } from '$lib/server/scraperClient';
 import { getAdminSourceCatalog } from '$lib/server/adminSources';
+import { WORKER_ANIME_SOURCE_IDS } from '$lib/server/workerSources';
 
 const TIMEOUT_MS = 8000;
 
@@ -31,6 +32,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	}
 	const { sources } = await getAdminSourceCatalog();
 	const isAnimeSource =
+		WORKER_ANIME_SOURCE_IDS.has(sourceId) ||
 		sources.some((source) => source.kind === 'anime' && source.id.toLowerCase() === sourceId);
 	if (!isAnimeSource && !isValidSource(sourceId)) {
 		return json({ error: 'Invalid sourceId' }, { status: 400 });

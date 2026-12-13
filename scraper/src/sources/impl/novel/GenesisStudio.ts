@@ -1,6 +1,7 @@
 /**
  * Genesis Studio (genesistudio.com) — Next.js + Directus API
  * Path: scraper/src/sources/impl/novel/GenesisStudio.ts
+ *       frontend/.../workerSources/impl/GenesisStudio.ts
  *
  * - Homepage: /api/chapters/recent (Recently Updated) — unik per novel, max 24
  * - Detail: /api/directus/novels (cache by slug) + /api/directus/novels/by-id/{id}

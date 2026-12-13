@@ -1,5 +1,7 @@
 {
-  "scripts": {},
+  "scripts": {
+    "sync-worker-sources": "pnpm --dir frontend sync-worker-sources"
+  },
   "dependencies": {
     "idb": "^8.0.3"
   }

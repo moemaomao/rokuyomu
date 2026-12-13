@@ -1,6 +1,7 @@
 /**
  * Fenrir Realm (fenrirealm.com)
  * Path: scraper/src/sources/impl/FenrirRealm.ts
+ *       frontend/.../workerSources/impl/FenrirRealm.ts
  *
  * Novel source — SvelteKit frontend + JSON API `/api/new/v2/...`
  *

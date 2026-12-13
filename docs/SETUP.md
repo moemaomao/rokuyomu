@@ -141,7 +141,8 @@ Jalankan dari `frontend/`:
 | `pnpm build` | Membuat build production |
 | `pnpm format` | Memformat file dengan Prettier |
 | `pnpm lint` | Memeriksa format dengan Prettier dan ESLint |
-| `pnpm deploy` | Build, lalu deploy dengan Wrangler |
+| `pnpm sync-worker-sources` | Menyinkronkan adapter sumber untuk Worker |
+| `pnpm deploy` | Menyinkronkan adapter, build, lalu deploy dengan Wrangler |
 | `pnpm cf-typegen` | Memperbarui tipe konfigurasi Cloudflare Worker |
 
 ---
@@ -290,7 +291,7 @@ cd frontend
 pnpm dev
 ```
 
-Adapter scraper berada di `scraper/src/sources/impl/`. UI dan frontend memanggil scraper berdasarkan source ID. Implementasi backend tidak disalin ke frontend secara otomatis.
+Adapter scraper berada di `scraper/src/sources/impl/`. UI berada di `frontend/src/routes/` dan komponen bersama di `frontend/src/lib/`. Setelah mengubah daftar Worker sources, jalankan `pnpm sync-worker-sources` dari `frontend/`.
 
 ---
 

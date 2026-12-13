@@ -1,5 +1,6 @@
 /**
  * Sakuranovel.id — hybrid worker adapter (Cloudflare Worker)
+ * Path: frontend/src/lib/server/workerSources/impl/Sakuranovel.ts
  *
  * Fixes:
  * - Homepage: ambil lebih banyak judul (target ~24) + badge chapter (Ch. XX)

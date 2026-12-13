@@ -1,6 +1,7 @@
 /**
  * DragonholicTranslations.com — WordPress CPT series + chapter (Lumina theme)
  * Path: scraper/src/sources/impl/Dragonholic.ts
+ *       frontend/.../workerSources/impl/Dragonholic.ts
  *
  * REST:
  *   GET /wp-json/wp/v2/series?page=&per_page=&orderby=modified&order=desc&search=

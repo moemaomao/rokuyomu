@@ -6,9 +6,13 @@ import type {
 	AnimeStreamSource
 } from '$lib/server/sources/types-anime';
 import {
-	WORKER_ANIME_SOURCE_IDS,
-	WORKER_SOURCE_IDS
-} from '$lib/server/workerSourceIds';
+	getWorkerAnimeSource,
+	getWorkerSource,
+	isWorkerAnimeSource,
+	isWorkerSource,
+	WORKER_ANIME_SOURCE_IDS
+} from '$lib/server/workerSources';
+
 function baseUrl(): string {
 	const u =
 		env.SCRAPER_BASE_URL ||
@@ -23,34 +27,6 @@ function apiKey(): string {
 		(typeof process !== 'undefined' ? process.env?.SCRAPER_API_KEY : '') ||
 		''
 	);
-}
-
-async function workerSourceFetch<T>(sourceId: string, path: string): Promise<T> {
-	const id = sourceId.toLowerCase();
-	if (!WORKER_SOURCE_IDS.has(id) && !WORKER_ANIME_SOURCE_IDS.has(id)) {
-		return scraperFetch<T>(path);
-	}
-
-	const workerUrl =
-		env.WORKER_SOURCES_URL ||
-		(typeof process !== 'undefined' ? process.env?.WORKER_SOURCES_URL : '') ||
-		'';
-	if (!workerUrl) {
-		throw new Error(
-			`WORKER_SOURCES_URL is not configured for worker source "${sourceId}"`
-		);
-	}
-
-	const url = `${workerUrl.replace(/\/+$/, '')}${path.startsWith('/') ? path : '/' + path}`;
-	const headers: Record<string, string> = { Accept: 'application/json' };
-	const key = apiKey();
-	if (key) headers['x-api-key'] = key;
-	const res = await fetch(url, { headers });
-	if (!res.ok) {
-		const text = await res.text().catch(() => '');
-		throw new Error(`Worker source ${res.status} ${url}: ${text || res.statusText}`);
-	}
-	return (await res.json()) as T;
 }
 
 async function scraperFetch<T>(path: string): Promise<T> {
@@ -74,6 +50,33 @@ function encodePathId(id: string): string {
 		.join('/');
 }
 
+function isCloudflareChallenge(error: unknown): boolean {
+	return (
+		error instanceof Error &&
+		/Cloudflare(?:\/StackProtect)? challenge|challenge detected|Still blocked after Byparr/i.test(
+			error.message
+		)
+	);
+}
+
+async function withWorkerAnimeFallback<T>(
+	sourceId: string,
+	workerRequest: () => Promise<T>,
+	scraperRequest: () => Promise<T>
+): Promise<T> {
+	if (!isWorkerAnimeSource(sourceId)) return scraperRequest();
+
+	try {
+		return await workerRequest();
+	} catch (error) {
+		if (!isCloudflareChallenge(error)) throw error;
+		console.warn(
+			`[Anime Source] ${sourceId} blocked in Worker; retrying through scraper:`,
+			error
+		);
+		return scraperRequest();
+	}
+}
 
 // ── Public API ──────────────────────────────────────────────────────────────
 
@@ -82,7 +85,33 @@ export async function remoteSourceList(): Promise<Array<{ id: string; name: stri
 }
 
 export async function remoteAnimeSourceList(): Promise<Array<{ id: string; name: string }>> {
-	return scraperFetch<Array<{ id: string; name: string }>>('/anime/sources');
+	let sources: Array<{ id: string; name: string }> = [];
+	try {
+		sources = await scraperFetch<Array<{ id: string; name: string }>>('/anime/sources');
+	} catch (error) {
+		console.warn('[Anime Sources] scraper list unavailable; using worker sources:', error);
+	}
+	const knownIds = new Set(sources.map((source) => source.id.toLowerCase()));
+	const workerSourceIds = [...WORKER_ANIME_SOURCE_IDS].filter(
+		(id) => !knownIds.has(id.toLowerCase())
+	);
+	const workerOnlySources = (
+		await Promise.all(
+			workerSourceIds.map(async (id) => {
+				try {
+					const source = await getWorkerAnimeSource(id);
+					return { id, name: source.name };
+				} catch (error) {
+					console.error(`[Anime Sources] worker source ${id} failed to load:`, error);
+					return null;
+				}
+			})
+		)
+	).filter((source): source is { id: string; name: string } => source !== null);
+	if (sources.length === 0 && workerOnlySources.length === 0) {
+		throw new Error('No anime sources could be loaded from the scraper or worker.');
+	}
+	return [...sources, ...workerOnlySources];
 }
 
 export async function remoteLatestAnime(
@@ -94,9 +123,20 @@ export async function remoteLatestAnime(
 		page: String(page),
 		type: opts.type || 'all'
 	});
-	return workerSourceFetch(
+	return withWorkerAnimeFallback(
 		sourceId,
-		`/anime/${encodeURIComponent(sourceId)}/latest?${params.toString()}`
+		async () => {
+			const source = await getWorkerAnimeSource(sourceId);
+			const anime = await source.getLatestAnime(page, opts);
+			return anime.map((item) => ({
+				...item,
+				sourceId: item.sourceId || sourceId
+			}));
+		},
+		() =>
+			scraperFetch(
+				`/anime/${encodeURIComponent(sourceId)}/latest?${params.toString()}`
+			)
 	);
 }
 
@@ -110,9 +150,20 @@ export async function remoteSearchAnime(
 		page: String(opts.page || 1),
 		type: opts.type || 'all'
 	});
-	return workerSourceFetch(
+	return withWorkerAnimeFallback(
 		sourceId,
-		`/anime/${encodeURIComponent(sourceId)}/search?${params.toString()}`
+		async () => {
+			const source = await getWorkerAnimeSource(sourceId);
+			const anime = await source.searchAnime(query, opts);
+			return anime.map((item) => ({
+				...item,
+				sourceId: item.sourceId || sourceId
+			}));
+		},
+		() =>
+			scraperFetch(
+				`/anime/${encodeURIComponent(sourceId)}/search?${params.toString()}`
+			)
 	);
 }
 
@@ -121,9 +172,14 @@ export async function remoteAnimeDetails(
 	animeId: string
 ): Promise<AnimeDetails> {
 	const id = encodePathId(animeId);
-	return workerSourceFetch(
+	return withWorkerAnimeFallback(
 		sourceId,
-		`/anime/${encodeURIComponent(sourceId)}/series/${id}`
+		async () => {
+			const source = await getWorkerAnimeSource(sourceId);
+			const details = await source.getAnimeDetails(animeId);
+			return { ...details, sourceId: details.sourceId || sourceId };
+		},
+		() => scraperFetch(`/anime/${encodeURIComponent(sourceId)}/series/${id}`)
 	);
 }
 
@@ -134,9 +190,14 @@ export async function remoteEpisodeStreams(
 ): Promise<AnimeStreamSource[]> {
 	const id = encodePathId(episodeId);
 	const resolveParam = options.resolveEmbeds ? '?resolveEmbeds=1' : '';
-	return workerSourceFetch(
+	// Stream URLs are short-lived, so this method intentionally has no cache.
+	return withWorkerAnimeFallback(
 		sourceId,
-		`/anime/${encodeURIComponent(sourceId)}/episode/${id}${resolveParam}`
+		async () => {
+			const source = await getWorkerAnimeSource(sourceId);
+			return source.getEpisodeStreams(episodeId, options);
+		},
+		() => scraperFetch(`/anime/${encodeURIComponent(sourceId)}/episode/${id}${resolveParam}`)
 	);
 }
 
@@ -145,16 +206,46 @@ export async function remoteLatest(
 	page: number,
 	opts: { lang?: string; type?: string; q?: string } = {}
 ): Promise<Manga[]> {
+	if (isWorkerSource(sourceId)) {
+		const adapter = await getWorkerSource(sourceId);
+		const q = opts.q?.trim();
+		const data = q
+			? await adapter.searchManga(q, {
+					page,
+					lang: opts.lang,
+					type: opts.type
+				})
+			: await adapter.getLatestManga(page, {
+					lang: opts.lang,
+					type: opts.type
+				});
+		const mapped = (Array.isArray(data) ? data : []).map((m) => ({
+			...m,
+			sourceId: m.sourceId || sourceId
+		}));
+		if (mapped.length > 0 || sourceId !== 'mangadex') return mapped;
+
+		const params = new URLSearchParams({
+			page: String(page),
+			lang: opts.lang || 'all',
+			type: opts.type || 'all'
+		});
+		if (q) params.set('q', q);
+		try {
+			return await scraperFetch(`/${encodeURIComponent(sourceId)}/latest?${params}`);
+		} catch (error) {
+			console.warn('[mangadex] semua upstream tidak tersedia');
+			return [];
+		}
+	}
+
 	const params = new URLSearchParams({
 		page: String(page),
 		lang: opts.lang || 'all',
 		type: opts.type || 'all'
 	});
 	if (opts.q?.trim()) params.set('q', opts.q.trim());
-	return workerSourceFetch(
-		sourceId,
-		`/${encodeURIComponent(sourceId)}/latest?${params.toString()}`
-	);
+	return scraperFetch(`/${encodeURIComponent(sourceId)}/latest?${params}`);
 }
 
 export async function remoteMangaDetails(
@@ -162,9 +253,14 @@ export async function remoteMangaDetails(
 	mangaId: string,
 	lang = 'all'
 ): Promise<MangaDetails> {
+	if (isWorkerSource(sourceId)) {
+		const adapter = await getWorkerSource(sourceId);
+		const id = mangaId.startsWith('/') ? mangaId : `/${mangaId.replace(/^\/+/, '')}`;
+		return adapter.getMangaDetails(id, { lang });
+	}
+
 	const id = mangaId.replace(/^\/+/, '');
-	return workerSourceFetch(
-		sourceId,
+	return scraperFetch(
 		`/${encodeURIComponent(sourceId)}/series/${id}?lang=${encodeURIComponent(lang)}`
 	);
 }
@@ -188,11 +284,15 @@ export function getSeriesMetadata(
 }
 
 export async function remoteChapterPages(sourceId: string, chapterId: string): Promise<string[]> {
+	if (isWorkerSource(sourceId)) {
+		const adapter = await getWorkerSource(sourceId);
+		const id = chapterId.startsWith('/') ? chapterId : `/${chapterId.replace(/^\/+/, '')}`;
+		const pages = await adapter.getChapterPages(id);
+		return Array.isArray(pages) ? pages : [];
+	}
+
 	const id = chapterId.replace(/^\/+/, '');
-	return workerSourceFetch(
-		sourceId,
-		`/${encodeURIComponent(sourceId)}/chapter/${id}`
-	);
+	return scraperFetch(`/${encodeURIComponent(sourceId)}/chapter/${id}`);
 }
 
 export async function remoteMangaFromChapter(
@@ -200,9 +300,17 @@ export async function remoteMangaFromChapter(
 	chapterId: string
 ): Promise<string | null> {
 	const chapter = chapterId.startsWith('/') ? chapterId : `/${chapterId.replace(/^\/+/, '')}`;
+	if (isWorkerSource(sourceId)) {
+		const adapter = (await getWorkerSource(sourceId)) as {
+			resolveMangaIdFromChapter?: (id: string) => Promise<string | null>;
+		};
+		if (typeof adapter.resolveMangaIdFromChapter === 'function') {
+			return adapter.resolveMangaIdFromChapter(chapter);
+		}
+		return null;
+	}
 	try {
-		const data = await workerSourceFetch<{ mangaId: string | null }>(
-			sourceId,
+		const data = await scraperFetch<{ mangaId: string | null }>(
 			`/${encodeURIComponent(sourceId)}/manga-from-chapter?chapter=${encodeURIComponent(chapter)}`
 		);
 		return data?.mangaId || null;
@@ -239,10 +347,43 @@ export async function remoteNovelChapter(
 	chapterId: string
 ): Promise<NovelChapterPayload> {
 	const id = chapterId.startsWith('/') ? chapterId : `/${chapterId.replace(/^\/+/, '')}`;
+
+	if (isWorkerSource(sourceId)) {
+		const adapter = (await getWorkerSource(sourceId)) as {
+			getChapterContent?: (chapterId: string) => Promise<{
+				title: string;
+				content: string;
+				prevChapterId?: string | null;
+				nextChapterId?: string | null;
+				novelId?: string | null;
+			}>;
+		};
+		if (typeof adapter.getChapterContent === 'function') {
+			const data = await adapter.getChapterContent(id);
+			const novelId = data.novelId ?? null;
+			return {
+				title: data.title || 'Chapter',
+				content: data.content || '',
+				prevChapterId: data.prevChapterId ?? null,
+				nextChapterId: data.nextChapterId ?? null,
+				novelId,
+				novelInfo: novelId ? { id: novelId } : null,
+				prevChapter: data.prevChapterId ? { id: data.prevChapterId } : null,
+				nextChapter: data.nextChapterId ? { id: data.nextChapterId } : null
+			};
+		}
+		throw new Error(`Source "${sourceId}" has no getChapterContent()`);
+	}
+
 	const pathId = id.replace(/^\/+/, '');
-	return workerSourceFetch<NovelChapterPayload>(
-		sourceId,
+	return scraperFetch<NovelChapterPayload>(
 		`/${encodeURIComponent(sourceId)}/novel-chapter/${pathId}`
 	);
 }
 
+export {
+	isWorkerAnimeSource,
+	isWorkerSource,
+	WORKER_ANIME_SOURCE_IDS,
+	WORKER_SOURCE_IDS
+} from '$lib/server/workerSources';
