@@ -275,7 +275,12 @@ function syncBaseSources() {
 }
 
 function generateIndex(ids, sourceMap) {
-	const sortedIds = ids.filter((id) => sourceMap.get(id).kind !== 'anime').sort();
+	const builtinMangaIds = BUILTIN_MANGA_SOURCES.map((source) => source.id);
+	const mangaIds = new Set([
+		...builtinMangaIds,
+		...ids.filter((id) => sourceMap.get(id)?.kind !== 'anime')
+	]);
+	const sortedIds = [...mangaIds].sort();
 	const animeSources = new Map(BUILTIN_ANIME_SOURCES.map((source) => [source.id, source]));
 	for (const id of ids) {
 		const info = sourceMap.get(id);
@@ -457,11 +462,17 @@ function main() {
 	const mangaNovelSources = found
 		.map((id) => sourceMap.get(id))
 		.filter((source) => source.kind !== 'anime');
+	const builtinMangaSources = BUILTIN_MANGA_SOURCES
+		.map((source) => sourceMap.get(source.id))
+		.filter(Boolean);
 	const animeSources = found
 		.map((id) => sourceMap.get(id))
 		.filter((source) => source.kind === 'anime');
 	const existingFiles = fs.readdirSync(WORKER_IMPL).filter((f) => f.endsWith('.ts'));
-	const neededFilenames = new Set(mangaNovelSources.map((source) => source.filename));
+	const neededFilenames = new Set([
+		...mangaNovelSources.map((source) => source.filename),
+		...builtinMangaSources.map((source) => source.filename)
+	]);
 
 	for (const file of existingFiles) {
 		if (!neededFilenames.has(file)) {
@@ -485,10 +496,9 @@ function main() {
 	console.log('\n📦 Copying adapter files:');
 	for (const id of found) {
 		const info = sourceMap.get(id);
-		const hasWorkerSpecificAdapter =
-			info.kind === 'anime'
-				? BUILTIN_ANIME_SOURCES.some((source) => source.id === id)
-				: BUILTIN_MANGA_SOURCES.some((source) => source.id === id);
+		const hasWorkerSpecificAdapter = info.kind === 'anime'
+			? BUILTIN_ANIME_SOURCES.some((source) => source.id === id)
+			: false;
 		if (hasWorkerSpecificAdapter) {
 			continue;
 		}
@@ -500,6 +510,16 @@ function main() {
 			isAnime ? rewriteImportsForAnimeWorker : rewriteImportsForWorker
 		);
 		console.log(`   ✓ ${info.filename}  (${id} → ${info.className}) [${info.kind}]`);
+	}
+
+	for (const builtin of builtinMangaSources) {
+		const dest = path.join(WORKER_IMPL, builtin.filename);
+		copyAndRewrite(
+			builtin.absPath,
+			dest,
+			rewriteImportsForWorker
+		);
+		console.log(`   ✓ ${builtin.filename}  (${builtin.id} → ${builtin.className}) [builtin manga]`);
 	}
 
 	// Generate index.ts
