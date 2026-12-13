@@ -11,18 +11,22 @@
  *   manga   : "/{mangaUuid}"
  *   chapter : "/{mangaUuid}/c/{chapterUuid}"
  *
- * Uses fetchWithCf so Cloudflare challenges can be solved via Byparr / cookie jar.
+ * Optional proxy (recommended on Vercel / blocked IPs):
+ *   MANGADEX_API_BASE=https://your-frontend.example/api/mangadex
+ * When unset, uses https://api.mangadex.org directly.
  */
 
 import { BaseSource } from '../../BaseSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
-import { fetchWithCf, isCloudflareChallenge } from '../../../lib/fetchWithCf';
 
 export class MangaDexSource extends BaseSource {
 	id = 'mangadex';
 	name = 'MangaDex';
 	baseUrl = 'https://mangadex.org';
-	private readonly apiBase = 'https://api.mangadex.org';
+	private readonly apiBase = (
+		(typeof process !== 'undefined' && process.env?.MANGADEX_API_BASE) ||
+		'https://api.mangadex.org'
+	).replace(/\/+$/, '');
 	private readonly uploadsBase = 'https://uploads.mangadex.org';
 	private readonly PER_PAGE = 24;
 	private readonly DEFAULT_LANG = 'en';
@@ -30,8 +34,6 @@ export class MangaDexSource extends BaseSource {
 	// ── HTTP ─────────────────────────────────────────────────────────────────
 
 	private isBlockedBody(status: number, text: string): boolean {
-		if (isCloudflareChallenge(status, text)) return true;
-
 		const trimmed = text.trim();
 		const lower = trimmed.toLowerCase();
 
@@ -79,8 +81,9 @@ export class MangaDexSource extends BaseSource {
 		path: string,
 		params?: Record<string, string | string[] | number | boolean | undefined | null>
 	): Promise<T> {
+		const cleanPath = path.replace(/^\/+/, '');
 		const url = new URL(
-			path.startsWith('http') ? path : `${this.apiBase}${path}`
+			path.startsWith('http') ? path : `${this.apiBase}/${cleanPath}`
 		);
 
 		if (params) {
@@ -99,36 +102,53 @@ export class MangaDexSource extends BaseSource {
 
 		const target = url.toString();
 
+		const baseHeaders: Record<string, string> = {
+			'User-Agent':
+				'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+			Accept: 'application/json, text/plain, */*',
+			'Accept-Language': 'en-US,en;q=0.9',
+			Origin: 'https://mangadex.org',
+			Referer: 'https://mangadex.org/',
+			'Cache-Control': 'no-cache'
+		};
+
 		const maxAttempts = 3;
 		let lastErr: unknown;
 
 		for (let attempt = 1; attempt <= maxAttempts; attempt++) {
 			try {
-				// fetchWithCf handles CF cookie jar + Byparr when challenged
-				const text = await fetchWithCf(target, {
-					headers: {
-						Accept: 'application/json, text/plain, */*',
-						'Accept-Language': 'en-US,en;q=0.9',
-						Origin: 'https://mangadex.org',
-						Referer: 'https://mangadex.org/',
-						'Cache-Control': 'no-cache'
-					}
+				const res = await fetch(target, {
+					headers: baseHeaders,
+					redirect: 'follow'
 				});
-
+				const text = await res.text();
 				const trimmed = text.trim();
 
-				// If body still looks like a challenge page, treat as blocked
-				if (this.isBlockedBody(403, text)) {
+				if (this.isBlockedBody(res.status, text)) {
 					console.error(
 						`[mangadex] blocked attempt=${attempt}`,
 						url.pathname,
+						`status=${res.status}`,
 						trimmed.slice(0, 160)
 					);
 					lastErr = new Error(
-						`MangaDex blocked: ${trimmed.slice(0, 80)}`
+						`MangaDex blocked (${res.status}): ${trimmed.slice(0, 80)}`
 					);
-					await new Promise((r) => setTimeout(r, 500 * attempt));
+					await new Promise((r) => setTimeout(r, 400 * attempt));
 					continue;
+				}
+
+				if (!res.ok) {
+					console.error(
+						`[mangadex] HTTP ${res.status} ${url.pathname}`,
+						trimmed.slice(0, 400)
+					);
+					if (res.status === 429 || res.status === 503) {
+						lastErr = new Error(`MangaDex HTTP ${res.status}`);
+						await new Promise((r) => setTimeout(r, 600 * attempt));
+						continue;
+					}
+					throw new Error(`MangaDex HTTP ${res.status}`);
 				}
 
 				try {
@@ -138,33 +158,10 @@ export class MangaDexSource extends BaseSource {
 						'[mangadex] invalid JSON',
 						trimmed.slice(0, 200)
 					);
-					// Maybe still a challenge page that slipped through
-					if (this.isBlockedBody(403, text)) {
-						lastErr = new Error(
-							`MangaDex blocked (invalid JSON): ${trimmed.slice(0, 80)}`
-						);
-						await new Promise((r) => setTimeout(r, 500 * attempt));
-						continue;
-					}
 					throw new Error('MangaDex invalid JSON');
 				}
 			} catch (e) {
 				lastErr = e;
-				const msg = String((e as any)?.message || e);
-				// Retry on challenge / network-ish errors
-				if (
-					attempt < maxAttempts &&
-					(msg.includes('challenge') ||
-						msg.includes('Cloudflare') ||
-						msg.includes('Byparr') ||
-						msg.includes('blocked') ||
-						msg.includes('fetch failed') ||
-						msg.includes('ECONNRESET') ||
-						msg.includes('timeout'))
-				) {
-					await new Promise((r) => setTimeout(r, 600 * attempt));
-					continue;
-				}
 				if (attempt < maxAttempts) {
 					await new Promise((r) => setTimeout(r, 400 * attempt));
 					continue;
