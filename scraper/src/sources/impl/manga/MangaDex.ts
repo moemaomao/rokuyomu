@@ -117,10 +117,18 @@ export class MangaDexSource extends BaseSource {
 
 		for (let attempt = 1; attempt <= maxAttempts; attempt++) {
 			try {
-				const res = await fetch(target, {
-					headers: baseHeaders,
-					redirect: 'follow'
-				});
+				const controller = new AbortController();
+				const timer = setTimeout(() => controller.abort(), 8000);
+				let res: Response;
+				try {
+					res = await fetch(target, {
+						headers: baseHeaders,
+						redirect: 'follow',
+						signal: controller.signal
+					});
+				} finally {
+					clearTimeout(timer);
+				}
 				const text = await res.text();
 				const trimmed = text.trim();
 

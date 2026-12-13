@@ -112,6 +112,7 @@ export async function fetchSourceList(
 			console.warn(`[Browse] ${id} using backup (${fallback.length} items)`);
 			return fallback;
 		}
+		if (id === 'mangadex') return [];
 		if (throwOnError) throw error;
 		return [];
 	}

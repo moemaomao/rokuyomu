@@ -219,10 +219,24 @@ export async function remoteLatest(
 					lang: opts.lang,
 					type: opts.type
 				});
-		return (Array.isArray(data) ? data : []).map((m) => ({
+		const mapped = (Array.isArray(data) ? data : []).map((m) => ({
 			...m,
 			sourceId: m.sourceId || sourceId
 		}));
+		if (mapped.length > 0 || sourceId !== 'mangadex') return mapped;
+
+		const params = new URLSearchParams({
+			page: String(page),
+			lang: opts.lang || 'all',
+			type: opts.type || 'all'
+		});
+		if (q) params.set('q', q);
+		try {
+			return await scraperFetch(`/${encodeURIComponent(sourceId)}/latest?${params}`);
+		} catch (error) {
+			console.warn('[mangadex] semua upstream tidak tersedia');
+			return [];
+		}
 	}
 
 	const params = new URLSearchParams({

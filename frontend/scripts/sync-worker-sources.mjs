@@ -36,7 +36,7 @@ const WORKER_ANIME_IMPL = path.join(WORKER_IMPL, 'anime');
 const WORKER_FAMILY = path.join(WORKER_ROOT, 'family');
 const WORKER_INDEX = path.join(WORKER_ROOT, 'index.ts');
 const IDS_FILE = path.join(__dirname, 'worker-sources.json');
-const BUILTIN_MANGA_SOURCES = [{ id: 'mangadex', filename: 'MangaDex.ts' }];
+const BUILTIN_MANGA_SOURCES = [];
 const BUILTIN_ANIME_SOURCES = [
 	{ id: 'anisail', filename: 'Anisail.ts', className: 'AnisailSource' },
 	{ id: 'hanime', filename: 'Hanime.ts', className: 'HanimeSource' },
