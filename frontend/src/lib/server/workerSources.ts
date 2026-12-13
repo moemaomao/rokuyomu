@@ -68,10 +68,12 @@ export const WORKER_SOURCE_IDS = new Set([
 ]);
 
 export const WORKER_ANIME_SOURCE_IDS = new Set([
+	'anisail',
 	'kuramanime',
 	'otakudesu',
 	'anichin',
 	'hanime',
+	'nekopoi',
 	'aniwaves',
 	'hentaihaven',
 	'animeindo',
@@ -79,13 +81,6 @@ export const WORKER_ANIME_SOURCE_IDS = new Set([
 	'muchohentai',
 	'kaa',
 	'ohentai',
-	'hanimu'
+	'hanimu',
+	'samehadaku'
 ]);
-
-export function isWorkerSource(sourceId: string): boolean {
-	return WORKER_SOURCE_IDS.has(sourceId.toLowerCase());
-}
-
-export function isWorkerAnimeSource(sourceId: string): boolean {
-	return WORKER_ANIME_SOURCE_IDS.has(sourceId.toLowerCase());
-}
