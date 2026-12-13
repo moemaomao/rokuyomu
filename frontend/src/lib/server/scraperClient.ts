@@ -6,12 +6,9 @@ import type {
 	AnimeStreamSource
 } from '$lib/server/sources/types-anime';
 import {
-	isWorkerAnimeSource,
-	isWorkerSource,
-	resolveWorkerAnimeSource,
-	resolveWorkerSource
-} from '$lib/server/workerSourceDispatcher';
-
+	WORKER_ANIME_SOURCE_IDS,
+	WORKER_SOURCE_IDS
+} from '$lib/server/workerSourceIds';
 function baseUrl(): string {
 	const u =
 		env.SCRAPER_BASE_URL ||
@@ -26,6 +23,34 @@ function apiKey(): string {
 		(typeof process !== 'undefined' ? process.env?.SCRAPER_API_KEY : '') ||
 		''
 	);
+}
+
+async function workerSourceFetch<T>(sourceId: string, path: string): Promise<T> {
+	const id = sourceId.toLowerCase();
+	if (!WORKER_SOURCE_IDS.has(id) && !WORKER_ANIME_SOURCE_IDS.has(id)) {
+		return scraperFetch<T>(path);
+	}
+
+	const workerUrl =
+		env.WORKER_SOURCES_URL ||
+		(typeof process !== 'undefined' ? process.env?.WORKER_SOURCES_URL : '') ||
+		'';
+	if (!workerUrl) {
+		throw new Error(
+			`WORKER_SOURCES_URL is not configured for worker source "${sourceId}"`
+		);
+	}
+
+	const url = `${workerUrl.replace(/\/+$/, '')}${path.startsWith('/') ? path : '/' + path}`;
+	const headers: Record<string, string> = { Accept: 'application/json' };
+	const key = apiKey();
+	if (key) headers['x-api-key'] = key;
+	const res = await fetch(url, { headers });
+	if (!res.ok) {
+		const text = await res.text().catch(() => '');
+		throw new Error(`Worker source ${res.status} ${url}: ${text || res.statusText}`);
+	}
+	return (await res.json()) as T;
 }
 
 async function scraperFetch<T>(path: string): Promise<T> {
@@ -65,19 +90,12 @@ export async function remoteLatestAnime(
 	page: number,
 	opts: { type?: string } = {}
 ): Promise<Anime[]> {
-	if (isWorkerAnimeSource(sourceId)) {
-		try {
-			const source = await resolveWorkerAnimeSource(sourceId);
-			return source.getLatestAnime(page, opts);
-		} catch (error) {
-			console.warn(`[Anime Worker] ${sourceId} failed in dispatcher; retrying scraper`, error);
-		}
-	}
 	const params = new URLSearchParams({
 		page: String(page),
 		type: opts.type || 'all'
 	});
-	return scraperFetch(
+	return workerSourceFetch(
+		sourceId,
 		`/anime/${encodeURIComponent(sourceId)}/latest?${params.toString()}`
 	);
 }
@@ -87,20 +105,13 @@ export async function remoteSearchAnime(
 	query: string,
 	opts: { page?: number; type?: string } = {}
 ): Promise<Anime[]> {
-	if (isWorkerAnimeSource(sourceId)) {
-		try {
-			const source = await resolveWorkerAnimeSource(sourceId);
-			return source.searchAnime(query, opts);
-		} catch (error) {
-			console.warn(`[Anime Worker] ${sourceId} failed in dispatcher; retrying scraper`, error);
-		}
-	}
 	const params = new URLSearchParams({
 		q: query,
 		page: String(opts.page || 1),
 		type: opts.type || 'all'
 	});
-	return scraperFetch(
+	return workerSourceFetch(
+		sourceId,
 		`/anime/${encodeURIComponent(sourceId)}/search?${params.toString()}`
 	);
 }
@@ -109,16 +120,9 @@ export async function remoteAnimeDetails(
 	sourceId: string,
 	animeId: string
 ): Promise<AnimeDetails> {
-	if (isWorkerAnimeSource(sourceId)) {
-		try {
-			const source = await resolveWorkerAnimeSource(sourceId);
-			return source.getAnimeDetails(animeId);
-		} catch (error) {
-			console.warn(`[Anime Worker] ${sourceId} failed in dispatcher; retrying scraper`, error);
-		}
-	}
 	const id = encodePathId(animeId);
-	return scraperFetch(
+	return workerSourceFetch(
+		sourceId,
 		`/anime/${encodeURIComponent(sourceId)}/series/${id}`
 	);
 }
@@ -128,17 +132,10 @@ export async function remoteEpisodeStreams(
 	episodeId: string,
 	options: { resolveEmbeds?: boolean } = {}
 ): Promise<AnimeStreamSource[]> {
-	if (isWorkerAnimeSource(sourceId)) {
-		try {
-			const source = await resolveWorkerAnimeSource(sourceId);
-			return source.getEpisodeStreams(episodeId, options);
-		} catch (error) {
-			console.warn(`[Anime Worker] ${sourceId} failed in dispatcher; retrying scraper`, error);
-		}
-	}
 	const id = encodePathId(episodeId);
 	const resolveParam = options.resolveEmbeds ? '?resolveEmbeds=1' : '';
-	return scraperFetch(
+	return workerSourceFetch(
+		sourceId,
 		`/anime/${encodeURIComponent(sourceId)}/episode/${id}${resolveParam}`
 	);
 }
@@ -148,23 +145,14 @@ export async function remoteLatest(
 	page: number,
 	opts: { lang?: string; type?: string; q?: string } = {}
 ): Promise<Manga[]> {
-	if (isWorkerSource(sourceId)) {
-		try {
-			const source = await resolveWorkerSource(sourceId);
-			return opts.q?.trim()
-				? source.searchManga(opts.q.trim(), { page, lang: opts.lang, type: opts.type })
-				: source.getLatestManga(page, { lang: opts.lang, type: opts.type });
-		} catch (error) {
-			console.warn(`[Manga Worker] ${sourceId} failed in dispatcher; retrying scraper`, error);
-		}
-	}
 	const params = new URLSearchParams({
 		page: String(page),
 		lang: opts.lang || 'all',
 		type: opts.type || 'all'
 	});
 	if (opts.q?.trim()) params.set('q', opts.q.trim());
-	return scraperFetch(
+	return workerSourceFetch(
+		sourceId,
 		`/${encodeURIComponent(sourceId)}/latest?${params.toString()}`
 	);
 }
@@ -174,17 +162,9 @@ export async function remoteMangaDetails(
 	mangaId: string,
 	lang = 'all'
 ): Promise<MangaDetails> {
-	if (isWorkerSource(sourceId)) {
-		try {
-			const source = await resolveWorkerSource(sourceId);
-			const id = mangaId.startsWith('/') ? mangaId : `/${mangaId}`;
-			return source.getMangaDetails(id, { lang });
-		} catch (error) {
-			console.warn(`[Manga Worker] ${sourceId} failed in dispatcher; retrying scraper`, error);
-		}
-	}
 	const id = mangaId.replace(/^\/+/, '');
-	return scraperFetch(
+	return workerSourceFetch(
+		sourceId,
 		`/${encodeURIComponent(sourceId)}/series/${id}?lang=${encodeURIComponent(lang)}`
 	);
 }
@@ -208,17 +188,9 @@ export function getSeriesMetadata(
 }
 
 export async function remoteChapterPages(sourceId: string, chapterId: string): Promise<string[]> {
-	if (isWorkerSource(sourceId)) {
-		try {
-			const source = await resolveWorkerSource(sourceId);
-			const id = chapterId.startsWith('/') ? chapterId : `/${chapterId}`;
-			return source.getChapterPages(id);
-		} catch (error) {
-			console.warn(`[Manga Worker] ${sourceId} failed in dispatcher; retrying scraper`, error);
-		}
-	}
 	const id = chapterId.replace(/^\/+/, '');
-	return scraperFetch(
+	return workerSourceFetch(
+		sourceId,
 		`/${encodeURIComponent(sourceId)}/chapter/${id}`
 	);
 }
@@ -228,20 +200,9 @@ export async function remoteMangaFromChapter(
 	chapterId: string
 ): Promise<string | null> {
 	const chapter = chapterId.startsWith('/') ? chapterId : `/${chapterId.replace(/^\/+/, '')}`;
-	if (isWorkerSource(sourceId)) {
-		try {
-			const source = (await resolveWorkerSource(sourceId)) as {
-				resolveMangaIdFromChapter?: (id: string) => Promise<string | null>;
-			};
-			if (typeof source.resolveMangaIdFromChapter === 'function') {
-				return source.resolveMangaIdFromChapter(chapter);
-			}
-		} catch (error) {
-			console.warn(`[Manga Worker] ${sourceId} failed in dispatcher; retrying scraper`, error);
-		}
-	}
 	try {
-		const data = await scraperFetch<{ mangaId: string | null }>(
+		const data = await workerSourceFetch<{ mangaId: string | null }>(
+			sourceId,
 			`/${encodeURIComponent(sourceId)}/manga-from-chapter?chapter=${encodeURIComponent(chapter)}`
 		);
 		return data?.mangaId || null;
@@ -279,36 +240,8 @@ export async function remoteNovelChapter(
 ): Promise<NovelChapterPayload> {
 	const id = chapterId.startsWith('/') ? chapterId : `/${chapterId.replace(/^\/+/, '')}`;
 	const pathId = id.replace(/^\/+/, '');
-	if (isWorkerSource(sourceId)) {
-		try {
-			const source = (await resolveWorkerSource(sourceId)) as {
-				getChapterContent?: (id: string) => Promise<{
-					title: string;
-					content: string;
-					prevChapterId?: string | null;
-					nextChapterId?: string | null;
-					novelId?: string | null;
-				}>;
-			};
-			if (typeof source.getChapterContent === 'function') {
-				const data = await source.getChapterContent(id);
-				const novelId = data.novelId ?? null;
-				return {
-					title: data.title || 'Chapter',
-					content: data.content || '',
-					prevChapterId: data.prevChapterId ?? null,
-					nextChapterId: data.nextChapterId ?? null,
-					novelId,
-					novelInfo: novelId ? { id: novelId } : null,
-					prevChapter: data.prevChapterId ? { id: data.prevChapterId } : null,
-					nextChapter: data.nextChapterId ? { id: data.nextChapterId } : null
-				};
-			}
-		} catch (error) {
-			console.warn(`[Novel Worker] ${sourceId} failed in dispatcher; retrying scraper`, error);
-		}
-	}
-	return scraperFetch<NovelChapterPayload>(
+	return workerSourceFetch<NovelChapterPayload>(
+		sourceId,
 		`/${encodeURIComponent(sourceId)}/novel-chapter/${pathId}`
 	);
 }

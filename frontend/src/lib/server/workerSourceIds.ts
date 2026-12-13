@@ -1,6 +1,3 @@
-import type { IMangaSource } from '$lib/server/sources/types';
-import type { IAnimeSource } from '$lib/server/sources/types-anime';
-
 export const WORKER_SOURCE_IDS = new Set([
 	'klz9',
 	'rawkuma',
@@ -87,21 +84,3 @@ export const WORKER_ANIME_SOURCE_IDS = new Set([
 	'hanimu',
 	'samehadaku'
 ]);
-
-export function isWorkerSource(sourceId: string): boolean {
-	return WORKER_SOURCE_IDS.has(sourceId.toLowerCase());
-}
-
-export function isWorkerAnimeSource(sourceId: string): boolean {
-	return WORKER_ANIME_SOURCE_IDS.has(sourceId.toLowerCase());
-}
-
-export async function resolveWorkerSource(sourceId: string): Promise<IMangaSource> {
-	const registry = await import('../../../../scraper/src/sources/index');
-	return registry.getSource(sourceId);
-}
-
-export async function resolveWorkerAnimeSource(sourceId: string): Promise<IAnimeSource> {
-	const registry = await import('../../../../scraper/src/sources/anime/index');
-	return registry.getAnimeSource(sourceId);
-}
