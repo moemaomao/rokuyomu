@@ -404,7 +404,6 @@ export class HentaiCopSource extends BaseAnimeSource implements IAnimeSource {
 	const unduhPath = `/unduh/${videoId}/?q=${quality}`;
 
 	try {
-		// 1. Ambil halaman unduh
 		const page = await this.fetchHtml(unduhPath);
 		const decoded = page
 			.replace(/&#0*38;/gi, '&')
@@ -412,7 +411,6 @@ export class HentaiCopSource extends BaseAnimeSource implements IAnimeSource {
 			.replace(/\\u0026/gi, '&')
 			.replace(/\\\//g, '/');
 
-		// 2. Ekstrak go= token
 		const goMatch =
 			decoded.match(
 				new RegExp(
@@ -560,80 +558,81 @@ export class HentaiCopSource extends BaseAnimeSource implements IAnimeSource {
 }
 
 	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
-		let path = this.cleanId(episodeId);
-		if (!path.startsWith('/')) path = `/${path}`;
+	let path = this.cleanId(episodeId);
+	if (!path.startsWith('/')) path = `/${path}`;
 
-		const html = await this.fetchHtml(path);
-		const $ = cheerio.load(html);
-		const streams: AnimeStreamSource[] = [];
-		const seen = new Set<string>();
+	const html = await this.fetchHtml(path);
+	const $ = cheerio.load(html);
+	const streams: AnimeStreamSource[] = [];
+	const seen = new Set<string>();
 
-		const push = (label: string, url: string, type?: AnimeStreamType) => {
-			const abs = this.absUrl(url);
-			if (!abs || seen.has(abs)) return;
-			if (
-				/chatango|discord|doubleclick|googlesyndication|jads\.co|hc-ads|\/play\/v\//i.test(
-					abs
-				)
-			) {
-				return;
+	const push = (label: string, url: string, type?: AnimeStreamType) => {
+		const abs = this.absUrl(url);
+		if (!abs || seen.has(abs)) return;
+		if (/chatango|discord|doubleclick|googlesyndication|jads\.co|hc-ads/i.test(abs)) return;
+		seen.add(abs);
+		streams.push({
+			label: label || 'Server',
+			url: abs,
+			type: type || this.detectStreamType(abs),
+			headers: {
+				Referer: this.baseUrl + '/',
+				'User-Agent': this.headers?.['User-Agent'] || 'Mozilla/5.0 ...'
 			}
-			seen.add(abs);
-			streams.push({
-				label: label || 'Server',
-				url: abs,
-				type: type || this.detectStreamType(abs),
-				headers: {
-					Referer: this.baseUrl + '/',
-					'User-Agent':
-						(this.headers && this.headers['User-Agent']) ||
-						'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-				}
-			});
-		};
+		});
+	};
 
-		const videoId =
-			html.match(/\/play\/v\/([a-f0-9]+)\//i)?.[1] ||
-			html.match(/\/unduh\/([a-f0-9]+)\//i)?.[1];
+	const playerPath = path.replace(/\/$/, '') + '/v/1/';
+	try {
+		const playerHtml = await this.fetchHtml(playerPath);
+		const $p = cheerio.load(playerHtml);
 
-		if (videoId) {
-			const listed = Array.from(
-				html.matchAll(new RegExp(`/unduh/${videoId}/\\?q=(\\d+)`, 'gi'))
-			).map((x) => x[1]);
-			const qualities = (
-				listed.length ? [...new Set(listed)] : ['1080', '720', '480', '360']
-			).sort((a, b) => Number(b) - Number(a));
+		$p('iframe[src], iframe[data-src]').each((_, el) => {
+			const src = $p(el).attr('src') || $p(el).attr('data-src') || '';
+			if (src && !/ads|chatango/i.test(src)) {
+				push('HC Player', src, 'embed');
+			}
+		});
 
-			const results = await Promise.all(
-				qualities.map(async (q) => {
-					const resolved = await this.resolveDirectMp4(videoId, q);
-					return resolved ? { q, ...resolved } : null;
-				})
-			);
+		$p('video source[src], video[src]').each((_, el) => {
+			const src = $p(el).attr('src') || '';
+			if (src) push('HC Stream', src);
+		});
 
-			for (const r of results) {
-				if (!r) continue;
-				const { q, finalUrl, signedUrl } = r;
-				if (/\.mp4/i.test(finalUrl)) {
-					push(`HC ${q}p`, finalUrl, 'mp4');
-				} else if (/\.m3u8/i.test(finalUrl)) {
-					push(`HC ${q}p`, finalUrl, 'hls');
-				} else {
-					push(`HC ${q}p`, signedUrl, 'mp4');
-				}
+		const mp4Match = playerHtml.match(/https?:\/\/[^"'\\s]+\.mp4[^"'\\s]*/i);
+		const hlsMatch = playerHtml.match(/https?:\/\/[^"'\\s]+\.m3u8[^"'\\s]*/i);
+		if (mp4Match) push('HC MP4', mp4Match[0], 'mp4');
+		if (hlsMatch) push('HC HLS', hlsMatch[0], 'hls');
+	} catch {
+	}
+
+	$('iframe[src], iframe[data-src]').each((_, el) => {
+		const src = $(el).attr('src') || $(el).attr('data-src') || '';
+		if (src && !/ads|chatango|unduh/i.test(src)) {
+			push('HC Embed', src, 'embed');
+		}
+	});
+
+	const videoId =
+		html.match(/\/play\/v\/([a-f0-9]+)\//i)?.[1] ||
+		html.match(/\/unduh\/([a-f0-9]+)\//i)?.[1];
+
+	if (videoId) {
+		const qualities = ['1080', '720', '480', '360'];
+		for (const q of qualities) {
+			const resolved = await this.resolveDirectMp4(videoId, q);
+			if (!resolved) continue;
+
+			const { signedUrl, finalUrl } = resolved;
+
+			if (/\.mp4/i.test(finalUrl) && /ryuudrive|\.my\.id/i.test(finalUrl)) {
+				push(`Download ${q}p`, finalUrl, 'download');
+			} else {
 				push(`Download ${q}p`, signedUrl, 'download');
 			}
 		}
-
-		$('a[href*="gofile"], a[href*="pixeldrain"], a[href*="mediafire"], a[href$=".mp4"]').each(
-			(_, el) => {
-				const href = ($(el).attr('href') || '').trim();
-				if (!href || href.includes('#')) return;
-				const label = $(el).text().replace(/\s+/g, ' ').trim() || 'Download';
-				push(label, href, this.detectStreamType(href));
-			}
-		);
-
-		return streams;
 	}
+
+	return streams;
+  }
 }
