@@ -632,22 +632,21 @@ async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
 		}
 	}
 
-	if (videoId) {
-		const qualities = ['1080', '720', '480', '360'];
-		for (const q of qualities) {
-			const resolved = await this.resolveDirectMp4(videoId, q);
-			if (!resolved) continue;
+if (videoId) {
+	const qualities = ['1080', '720', '480', '360'];
+	for (const q of qualities) {
+		const resolved = await this.resolveDirectMp4(videoId, q);
+		if (!resolved) continue;
 
-			const { signedUrl, finalUrl } = resolved;
+		const { signedUrl, finalUrl } = resolved;
 
-			if (/\.mp4/i.test(finalUrl) && !/\/unduh\//i.test(finalUrl)) {
-				push(`Download ${q}p`, finalUrl, 'download');
-			} else {
-	
-				push(`Download ${q}p`, signedUrl, 'download');
-			}
+		if (/\.mp4/i.test(finalUrl) && !/\/unduh\//i.test(finalUrl)) {
+			push(`HC ${q}p`, finalUrl, 'mp4'); 
+		} else {
+			push(`HC ${q}p`, signedUrl, 'mp4'); 
 		}
 	}
+}
 
 	return streams;
  }
