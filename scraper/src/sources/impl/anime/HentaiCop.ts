@@ -5,15 +5,19 @@
  * Search  : /?s={query}  (filter /series/ only)
  * Detail  : /series/{slug}/
  * Episode : /{slug}-episode-{n}/
- * Streams : Direct CDN mp4 via /unduh/{id}/?q={q}&go={sig}
- *           (resolves to ryuudrive.my.id … .mp4 — NOT site /play/ iframe)
- * Downloads: same signed unduh links per quality
+ * Streams : Tries HLS from /play/v/{id}/, falls back to signed /unduh/ links as mp4
+ * Downloads: signed unduh links per quality
  *
  * ID format:
  *   anime   : /series/{slug}
  *   episode : /{slug}-episode-{n}
  *
  * Uses BaseAnimeSource.fetchHtml → fetchWithCf when CF is detected.
+ *
+ * Note:
+ * - Embed is disabled (X-Frame-Options: SAMEORIGIN)
+ * - True HLS requires Cloudflare clearance + browser fingerprint (often fails server-side)
+ * - Download links are the most reliable path currently
  */
 
 import * as cheerio from 'cheerio';
@@ -31,6 +35,32 @@ export class HentaiCopSource extends BaseAnimeSource implements IAnimeSource {
 	id = 'hentaicop';
 	name = 'HentaiCop';
 	baseUrl = 'https://hentaicop.com';
+
+	private readonly cfCookie =
+		typeof process !== 'undefined'
+			? (
+					process.env?.HENTAICOP_COOKIE ||
+					process.env?.CF_COOKIE_hentaicop_com ||
+					process.env?.CF_CLEARANCE ||
+					''
+				).trim()
+			: '';
+
+	protected headers: Record<string, string> = {
+		'User-Agent':
+			'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+		Referer: 'https://hentaicop.com/',
+		'Accept-Language': 'en-US,en;q=0.9,id;q=0.8',
+		Accept:
+			'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+		...(this.cfCookie
+			? {
+					Cookie: this.cfCookie.startsWith('cf_clearance=')
+						? this.cfCookie
+						: `cf_clearance=${this.cfCookie}`
+				}
+			: {})
+	};
 
 	private absUrl(url: string): string {
 		if (!url) return '';
@@ -79,18 +109,9 @@ export class HentaiCopSource extends BaseAnimeSource implements IAnimeSource {
 		const u = url.toLowerCase();
 		if (u.includes('.m3u8') || u.includes('/hls')) return 'hls';
 		if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return 'mp4';
-		if (/\/unduh\//i.test(u) || /gofile|pixeldrain|mediafire|mega\.nz/i.test(u)) return 'download';
+		if (/\/unduh\//i.test(u) || /gofile|pixeldrain|mediafire|mega\.nz/i.test(u))
+			return 'download';
 		return 'embed';
-	}
-
-	private decodeBase64IframeSrc(b64: string): string {
-		try {
-			const html = Buffer.from(b64, 'base64').toString('utf8');
-			const m = html.match(/src=["']([^"']+)["']/i);
-			return m?.[1] ? this.absUrl(m[1]) : '';
-		} catch {
-			return '';
-		}
 	}
 
 	private parseCard($: cheerio.CheerioAPI, el: any): Anime | null {
@@ -194,10 +215,7 @@ export class HentaiCopSource extends BaseAnimeSource implements IAnimeSource {
 					const cover = this.preferFullCover(
 						this.imgSrc($el.find('img').first())
 					);
-					const latestEpisode = this.parseEpisodeNumber(
-						$el.text(),
-						id
-					);
+					const latestEpisode = this.parseEpisodeNumber($el.text(), id);
 
 					seen.add(seriesId);
 					out.push({
@@ -286,7 +304,9 @@ export class HentaiCopSource extends BaseAnimeSource implements IAnimeSource {
 
 		const cover = this.preferFullCover(
 			$('meta[property="og:image"]').attr('content') ||
-				this.imgSrc($('.ht-series__poster img, .ht-detail__poster img, img.wp-post-image').first())
+				this.imgSrc(
+					$('.ht-series__poster img, .ht-detail__poster img, img.wp-post-image').first()
+				)
 		);
 
 		const description =
@@ -335,9 +355,7 @@ export class HentaiCopSource extends BaseAnimeSource implements IAnimeSource {
 		const yearMatch = (released || '').match(/\b(20\d{2}|19\d{2})\b/);
 		const year = yearMatch ? parseInt(yearMatch[1], 10) : undefined;
 		const totalEpisodes =
-			meta['total episode'] ||
-			meta['total episodes'] ||
-			undefined;
+			meta['total episode'] || meta['total episodes'] || undefined;
 
 		const genres: string[] = [];
 		const seenG = new Set<string>();
@@ -398,256 +416,264 @@ export class HentaiCopSource extends BaseAnimeSource implements IAnimeSource {
 	}
 
 	private async resolveDirectMp4(
-	videoId: string,
-	quality: string
-): Promise<{ signedUrl: string; finalUrl: string } | null> {
-	const unduhPath = `/unduh/${videoId}/?q=${quality}`;
+		videoId: string,
+		quality: string
+	): Promise<{ signedUrl: string; finalUrl: string } | null> {
+		const unduhPath = `/unduh/${videoId}/?q=${quality}`;
 
-	try {
-		const page = await this.fetchHtml(unduhPath);
-		const decoded = page
-			.replace(/&#0*38;/gi, '&')
-			.replace(/&amp;/gi, '&')
-			.replace(/\\u0026/gi, '&')
-			.replace(/\\\//g, '/')
-			.replace(/\\"/g, '"');
-
-		const goMatch =
-			decoded.match(
-				new RegExp(
-					`/unduh/${videoId}/\\?q=${quality}[^"'\\s>]*[&?]go=([a-zA-Z0-9.]+)`,
-					'i'
-				)
-			) ||
-			decoded.match(/[&?]go=([a-zA-Z0-9.]+)/i) ||
-			decoded.match(
-				new RegExp(
-					`href=["']([^"']*unduh/${videoId}/[^"']*go=[a-zA-Z0-9.]+[^"']*)["']`,
-					'i'
-				)
-			);
-
-		let goToken = '';
-		let signedUrl = '';
-
-		if (goMatch) {
-			if (goMatch[1] && goMatch[1].includes('go=')) {
-				signedUrl = this.absUrl(
-					goMatch[1].replace(/&#0*38;/gi, '&').replace(/&amp;/gi, '&')
-				);
-				goToken = signedUrl.match(/[&?]go=([a-zA-Z0-9.]+)/i)?.[1] || '';
-			} else if (goMatch[1]) {
-				goToken = goMatch[1];
-				signedUrl = this.absUrl(
-					`/unduh/${videoId}/?q=${quality}&go=${goToken}`
-				);
-			}
-		}
-
-		if (!signedUrl) {
-			const hrefMatch = decoded.match(
-				/href=["']([^"']*\/unduh\/[^"']*go=[a-zA-Z0-9.]+[^"']*)["']/i
-			);
-			if (hrefMatch?.[1]) {
-				signedUrl = this.absUrl(
-					hrefMatch[1].replace(/&#0*38;/gi, '&').replace(/&amp;/gi, '&')
-				);
-				goToken = signedUrl.match(/[&?]go=([a-zA-Z0-9.]+)/i)?.[1] || '';
-			}
-		}
-
-		if (!signedUrl || !goToken) return null;
-
-		let signedPage = '';
 		try {
-			signedPage = await this.fetchHtml(
-				signedUrl.replace(this.baseUrl, '')
-			);
-		} catch {
-			signedPage = decoded;
-		}
+			const page = await this.fetchHtml(unduhPath);
+			const decoded = page
+				.replace(/&#0*38;/gi, '&')
+				.replace(/&amp;/gi, '&')
+				.replace(/\\u0026/gi, '&')
+				.replace(/\\\//g, '/')
+				.replace(/\\"/g, '"');
 
-		const signedDecoded = (signedPage || decoded)
-			.replace(/&#0*38;/gi, '&')
-			.replace(/&amp;/gi, '&')
-			.replace(/\\u0026/gi, '&')
-			.replace(/\\\//g, '/')
-			.replace(/\\"/g, '"');
-
-		const candidates: string[] = [];
-
-		const ryuuRegex =
-			/https?:\/\/(?:www\.)?ryuudrive\.my\.id\/[^\s"'<>\\]+?\.mp4[^\s"'<>\\]*/gi;
-		for (const m of signedDecoded.matchAll(ryuuRegex)) {
-			candidates.push(m[0]);
-		}
-
-		const pathRegex =
-			/\/hc\/umum\/[a-f0-9]+\/[^\s"'<>\\]+?\.mp4[^\s"'<>\\]*/gi;
-		for (const m of signedDecoded.matchAll(pathRegex)) {
-			candidates.push(`https://ryuudrive.my.id${m[0]}`);
-		}
-
-		const mp4Regex =
-			/https?:\/\/[^\s"'<>\\]+?\.mp4(?:\?[^\s"'<>\\]*)?/gi;
-		for (const m of signedDecoded.matchAll(mp4Regex)) {
-			const u = m[0];
-			if (
-				u.includes(videoId) ||
-				u.includes(quality) ||
-				/thcs=|hce=|ryuudrive|cdn|\.my\.id|\.site/i.test(u)
-			) {
-				candidates.push(u);
-			}
-		}
-
-		const jsonUrlRegex =
-			/["'](https?:\\\/\\\/[^"']+?\.mp4[^"']*)["']/gi;
-		for (const m of signedDecoded.matchAll(jsonUrlRegex)) {
-			const u = m[1].replace(/\\\//g, '/').replace(/\\u0026/g, '&');
-			if (/ryuudrive|\.mp4|\.site/i.test(u)) candidates.push(u);
-		}
-
-		const cleanCandidates = [
-			...new Set(
-				candidates
-					.map((u) =>
-						u
-							.replace(/\\u0026/g, '&')
-							.replace(/&amp;/g, '&')
-							.replace(/\\\//g, '/')
-							.replace(/\\"/g, '')
-							.trim()
+			const goMatch =
+				decoded.match(
+					new RegExp(
+						`/unduh/${videoId}/\\?q=${quality}[^"'\\s>]*[&?]go=([a-zA-Z0-9.]+)`,
+						'i'
 					)
-					.filter((u) => u.startsWith('http') && /\.mp4/i.test(u))
-			)
-		];
-
-		let finalUrl = signedUrl;
-
-		if (cleanCandidates.length > 0) {
-			const preferred =
-				cleanCandidates.find(
-					(u) => u.includes(videoId) && u.includes(quality)
 				) ||
-				cleanCandidates.find((u) => u.includes(videoId)) ||
-				cleanCandidates[0];
+				decoded.match(/[&?]go=([a-zA-Z0-9.]+)/i) ||
+				decoded.match(
+					new RegExp(
+						`href=["']([^"']*unduh/${videoId}/[^"']*go=[a-zA-Z0-9.]+[^"']*)["']`,
+						'i'
+					)
+				);
 
-			finalUrl = preferred;
-		} else {
-			try {
-				const res = await fetch(signedUrl, {
-					method: 'GET',
-					redirect: 'manual',
-					headers: {
-						...this.headers,
-						Referer: this.absUrl(unduhPath),
-						Accept: '*/*',
-						'User-Agent':
-							(this.headers && this.headers['User-Agent']) ||
-							'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-					}
-				});
+			let goToken = '';
+			let signedUrl = '';
 
-				const loc =
-					res.headers.get('location') || res.headers.get('Location');
-				if (loc && /\.mp4|ryuudrive|cdn|\.my\.id|\.site/i.test(loc)) {
-					finalUrl = this.absUrl(loc);
+			if (goMatch) {
+				if (goMatch[1] && goMatch[1].includes('go=')) {
+					signedUrl = this.absUrl(
+						goMatch[1].replace(/&#0*38;/gi, '&').replace(/&amp;/gi, '&')
+					);
+					goToken = signedUrl.match(/[&?]go=([a-zA-Z0-9.]+)/i)?.[1] || '';
+				} else if (goMatch[1]) {
+					goToken = goMatch[1];
+					signedUrl = this.absUrl(
+						`/unduh/${videoId}/?q=${quality}&go=${goToken}`
+					);
 				}
+			}
+
+			if (!signedUrl) {
+				const hrefMatch = decoded.match(
+					/href=["']([^"']*\/unduh\/[^"']*go=[a-zA-Z0-9.]+[^"']*)["']/i
+				);
+				if (hrefMatch?.[1]) {
+					signedUrl = this.absUrl(
+						hrefMatch[1].replace(/&#0*38;/gi, '&').replace(/&amp;/gi, '&')
+					);
+					goToken = signedUrl.match(/[&?]go=([a-zA-Z0-9.]+)/i)?.[1] || '';
+				}
+			}
+
+			if (!signedUrl || !goToken) return null;
+
+			let signedPage = '';
+			try {
+				signedPage = await this.fetchHtml(signedUrl.replace(this.baseUrl, ''));
 			} catch {
-				// ignore
+				signedPage = decoded;
 			}
+
+			const signedDecoded = (signedPage || decoded)
+				.replace(/&#0*38;/gi, '&')
+				.replace(/&amp;/gi, '&')
+				.replace(/\\u0026/gi, '&')
+				.replace(/\\\//g, '/')
+				.replace(/\\"/g, '"');
+
+			const candidates: string[] = [];
+
+			const ryuuRegex =
+				/https?:\/\/(?:www\.)?ryuudrive\.my\.id\/[^\s"'<>\\]+?\.mp4[^\s"'<>\\]*/gi;
+			for (const m of signedDecoded.matchAll(ryuuRegex)) {
+				candidates.push(m[0]);
+			}
+
+			const pathRegex =
+				/\/hc\/umum\/[a-f0-9]+\/[^\s"'<>\\]+?\.mp4[^\s"'<>\\]*/gi;
+			for (const m of signedDecoded.matchAll(pathRegex)) {
+				candidates.push(`https://ryuudrive.my.id${m[0]}`);
+			}
+
+			const mp4Regex =
+				/https?:\/\/[^\s"'<>\\]+?\.mp4(?:\?[^\s"'<>\\]*)?/gi;
+			for (const m of signedDecoded.matchAll(mp4Regex)) {
+				const u = m[0];
+				if (
+					u.includes(videoId) ||
+					u.includes(quality) ||
+					/thcs=|hce=|ryuudrive|cdn|\.my\.id|\.site/i.test(u)
+				) {
+					candidates.push(u);
+				}
+			}
+
+			const jsonUrlRegex =
+				/["'](https?:\\\/\\\/[^"']+?\.mp4[^"']*)["']/gi;
+			for (const m of signedDecoded.matchAll(jsonUrlRegex)) {
+				const u = m[1].replace(/\\\//g, '/').replace(/\\u0026/g, '&');
+				if (/ryuudrive|\.mp4|\.site/i.test(u)) candidates.push(u);
+			}
+
+			const cleanCandidates = [
+				...new Set(
+					candidates
+						.map((u) =>
+							u
+								.replace(/\\u0026/g, '&')
+								.replace(/&amp;/g, '&')
+								.replace(/\\\//g, '/')
+								.replace(/\\"/g, '')
+								.trim()
+						)
+						.filter((u) => u.startsWith('http') && /\.mp4/i.test(u))
+				)
+			];
+
+			let finalUrl = signedUrl;
+
+			if (cleanCandidates.length > 0) {
+				const preferred =
+					cleanCandidates.find(
+						(u) => u.includes(videoId) && u.includes(quality)
+					) ||
+					cleanCandidates.find((u) => u.includes(videoId)) ||
+					cleanCandidates[0];
+
+				finalUrl = preferred;
+			} else {
+				try {
+					const res = await fetch(signedUrl, {
+						method: 'GET',
+						redirect: 'manual',
+						headers: {
+							...this.headers,
+							Referer: this.absUrl(unduhPath),
+							Accept: '*/*'
+						}
+					});
+
+					const loc =
+						res.headers.get('location') || res.headers.get('Location');
+					if (loc && /\.mp4|ryuudrive|cdn|\.my\.id|\.site/i.test(loc)) {
+						finalUrl = this.absUrl(loc);
+					}
+				} catch {
+					// ignore
+				}
+			}
+
+			return { signedUrl, finalUrl };
+		} catch {
+			return null;
 		}
-
-		return { signedUrl, finalUrl };
-	} catch {
-		return null;
-	}
-}
-
-async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
-	let path = this.cleanId(episodeId);
-	if (!path.startsWith('/')) path = `/${path}`;
-
-	const html = await this.fetchHtml(path);
-	const $ = cheerio.load(html);
-	const streams: AnimeStreamSource[] = [];
-	const seen = new Set<string>();
-
-	const push = (
-		label: string,
-		url: string,
-		type?: AnimeStreamType
-	) => {
-		const abs = this.absUrl(url);
-		if (!abs || seen.has(abs)) return;
-		if (
-			/chatango|discord|doubleclick|googlesyndication|jads\.co|hc-ads/i.test(
-				abs
-			)
-		)
-			return;
-		seen.add(abs);
-		streams.push({
-			label: label || 'Server',
-			url: abs,
-			type: type || this.detectStreamType(abs),
-			headers: {
-				Referer: this.baseUrl + '/',
-				'User-Agent':
-					this.headers?.['User-Agent'] ||
-					'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-			}
-		});
-	};
-
-	const videoId =
-		html.match(/\/play\/v\/([a-f0-9]+)\//i)?.[1] ||
-		html.match(/\/unduh\/([a-f0-9]+)\//i)?.[1] ||
-		html.match(/\/play\/v\/([a-f0-9]+)/i)?.[1] ||
-		html.match(/data-src="[^"]*play\/v\/([a-f0-9]+)/i)?.[1];
-
-	const m3u8Matches = html.match(
-		/https?:\/\/[^"'\\s<>]+?\.m3u8[^"'\\s<>]*/gi
-	);
-	if (m3u8Matches) {
-		for (const u of m3u8Matches) {
-			if (!/ads|jads/i.test(u)) {
-				push('HC HLS', u, 'hls');
-			}
-		}
 	}
 
-	const mp4Matches = html.match(
-		/https?:\/\/[^"'\\s<>]+?\.mp4(?:\?[^"'\\s<>]*)?/gi
-	);
-	if (mp4Matches) {
-		for (const u of mp4Matches) {
+	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
+		let path = this.cleanId(episodeId);
+		if (!path.startsWith('/')) path = `/${path}`;
+
+		const html = await this.fetchHtml(path);
+		const $ = cheerio.load(html);
+		const streams: AnimeStreamSource[] = [];
+		const seen = new Set<string>();
+
+		const push = (label: string, url: string, type?: AnimeStreamType) => {
+			const abs = this.absUrl(url);
+			if (!abs || seen.has(abs)) return;
 			if (
-				!/hc-ads|ads|jads/i.test(u) &&
-				(videoId ? u.includes(videoId) : true)
-			) {
-				push('HC MP4', u, 'mp4');
+				/chatango|discord|doubleclick|googlesyndication|jads\.co|hc-ads/i.test(
+					abs
+				)
+			)
+				return;
+			seen.add(abs);
+			streams.push({
+				label: label || 'Server',
+				url: abs,
+				type: type || this.detectStreamType(abs),
+				headers: {
+					Referer: this.baseUrl + '/',
+					'User-Agent':
+						this.headers['User-Agent'] ||
+						'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+				}
+			});
+		};
+
+		const videoId =
+			html.match(/\/play\/v\/([a-f0-9]+)\//i)?.[1] ||
+			html.match(/\/unduh\/([a-f0-9]+)\//i)?.[1] ||
+			html.match(/\/play\/v\/([a-f0-9]+)/i)?.[1] ||
+			html.match(/data-src="[^"]*play\/v\/([a-f0-9]+)/i)?.[1];
+
+		if (videoId) {
+			const qualities = ['1080', '720', '480', '360'];
+			for (const q of qualities) {
+				try {
+					const playerPath = `/play/v/${videoId}/?q=${q}`;
+					const playerHtml = await this.fetchHtml(playerPath);
+					const m3u8Matches = playerHtml.match(
+						/https?:\/\/[^"'\\s<>]+?\.m3u8[^"'\\s<>]*/gi
+					);
+					if (m3u8Matches) {
+						for (const u of m3u8Matches) {
+							if (!/ads|jads/i.test(u)) {
+								push(`HC HLS ${q}p`, u, 'hls');
+							}
+						}
+					}
+
+					const mp4Matches = playerHtml.match(
+						/https?:\/\/[^"'\\s<>]+?\.mp4(?:\?[^"'\\s<>]*)?/gi
+					);
+					if (mp4Matches) {
+						for (const u of mp4Matches) {
+							if (!/hc-ads|ads|jads/i.test(u)) {
+								push(`HC MP4 ${q}p`, u, 'mp4');
+							}
+						}
+					}
+				} catch {
+				
+				}
 			}
 		}
-	}
 
-if (videoId) {
-	const qualities = ['1080', '720', '480', '360'];
-	for (const q of qualities) {
-		const resolved = await this.resolveDirectMp4(videoId, q);
-		if (!resolved) continue;
-
-		const { signedUrl, finalUrl } = resolved;
-
-		if (/\.mp4/i.test(finalUrl) && !/\/unduh\//i.test(finalUrl)) {
-			push(`HC ${q}p`, finalUrl, 'mp4'); 
-		} else {
-			push(`HC ${q}p`, signedUrl, 'mp4'); 
+		const m3u8InPage = html.match(
+			/https?:\/\/[^"'\\s<>]+?\.m3u8[^"'\\s<>]*/gi
+		);
+		if (m3u8InPage) {
+			for (const u of m3u8InPage) {
+				if (!/ads|jads/i.test(u)) push('HC HLS', u, 'hls');
+			}
 		}
-	}
-}
 
-	return streams;
- }
+		if (videoId) {
+			const qualities = ['1080', '720', '480', '360'];
+			for (const q of qualities) {
+				const resolved = await this.resolveDirectMp4(videoId, q);
+				if (!resolved) continue;
+
+				const { signedUrl, finalUrl } = resolved;
+
+				if (/\.mp4/i.test(finalUrl) && !/\/unduh\//i.test(finalUrl)) {
+					push(`HC ${q}p`, finalUrl, 'mp4');
+				} else {
+					push(`HC ${q}p`, signedUrl, 'mp4');
+				}
+			}
+		}
+
+		return streams;
+	}
 }

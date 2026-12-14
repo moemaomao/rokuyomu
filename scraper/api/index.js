@@ -79883,7 +79883,7 @@ var MangaDexSource = class extends BaseSource {
   id = "mangadex";
   name = "MangaDex";
   baseUrl = "https://mangadex.org";
-  apiBase = "https://api.mangadex.org";
+  apiBase = (typeof process !== "undefined" && process.env?.MANGADEX_API_BASE || "https://api.mangadex.org").replace(/\/+$/, "");
   uploadsBase = "https://uploads.mangadex.org";
   PER_PAGE = 24;
   DEFAULT_LANG = "en";
@@ -79894,10 +79894,9 @@ var MangaDexSource = class extends BaseSource {
     if (trimmed.startsWith("<") || lower.includes("<!doctype") || lower.includes("<html")) {
       return true;
     }
-    if (lower.includes("bot challenge not passed") || lower.includes("refresh this page") || lower.includes("just a moment") || lower.includes("cf-browser-verification") || lower.includes("checking your browser")) {
+    if (lower.includes("bot challenge not passed") || lower.includes("refresh this page") || lower.includes("just a moment") || lower.includes("cf-browser-verification") || lower.includes("checking your browser") || lower.includes("challenge-platform") || lower.includes("cf-challenge") || lower.includes("_cf_chl_opt") || lower.includes("turnstile") || lower.includes("stackprotect")) {
       return true;
     }
-    if (isCloudflareChallenge(status, text3)) return true;
     if ((status === 403 || status === 503) && trimmed.length < 500) {
       if (!trimmed.startsWith("{") && !trimmed.startsWith("[") && (lower.includes("challenge") || lower.includes("blocked") || lower.includes("forbidden") || lower.includes("access denied") || lower.includes("captcha"))) {
         return true;
@@ -79906,8 +79905,9 @@ var MangaDexSource = class extends BaseSource {
     return false;
   }
   async apiGet(path, params) {
+    const cleanPath = path.replace(/^\/+/, "");
     const url = new URL(
-      path.startsWith("http") ? path : `${this.apiBase}${path}`
+      path.startsWith("http") ? path : `${this.apiBase}/${cleanPath}`
     );
     if (params) {
       for (const [key, val2] of Object.entries(params)) {
@@ -79924,7 +79924,7 @@ var MangaDexSource = class extends BaseSource {
     }
     const target = url.toString();
     const baseHeaders = {
-      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
       Accept: "application/json, text/plain, */*",
       "Accept-Language": "en-US,en;q=0.9",
       Origin: "https://mangadex.org",
@@ -79933,11 +79933,20 @@ var MangaDexSource = class extends BaseSource {
     };
     const maxAttempts = 3;
     let lastErr;
-    let usedSolver = false;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        const headers = applyCfSessionHeaders(target, { ...baseHeaders });
-        const res = await fetch(target, { headers, redirect: "follow" });
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8e3);
+        let res;
+        try {
+          res = await fetch(target, {
+            headers: baseHeaders,
+            redirect: "follow",
+            signal: controller.signal
+          });
+        } finally {
+          clearTimeout(timer);
+        }
         const text3 = await res.text();
         const trimmed = text3.trim();
         if (this.isBlockedBody(res.status, text3)) {
@@ -79950,77 +79959,6 @@ var MangaDexSource = class extends BaseSource {
           lastErr = new Error(
             `MangaDex blocked (${res.status}): ${trimmed.slice(0, 80)}`
           );
-          clearCfSession(target);
-          if (!usedSolver && isByparrEnabled()) {
-            usedSolver = true;
-            try {
-              console.warn(
-                `[mangadex] solving via byparr \u2192 ${url.pathname}`
-              );
-              const solved = await solveWithByparr(target, {
-                maxTimeoutMs: 6e4
-              });
-              if (!solved.cookieHeader) {
-                throw new Error("byparr returned empty cookies");
-              }
-              setCfSession(
-                target,
-                solved.cookieHeader,
-                solved.userAgent
-              );
-              const body = (solved.html || "").trim();
-              if (body && !this.isBlockedBody(200, body) && (body.startsWith("{") || body.startsWith("["))) {
-                try {
-                  return JSON.parse(body);
-                } catch {
-                }
-              }
-              const retryHeaders = applyCfSessionHeaders(target, {
-                ...baseHeaders,
-                Cookie: solved.cookieHeader,
-                "User-Agent": solved.userAgent
-              });
-              const retry = await fetch(target, {
-                headers: retryHeaders,
-                redirect: "follow"
-              });
-              const retryText = await retry.text();
-              const retryTrim = retryText.trim();
-              if (this.isBlockedBody(retry.status, retryText)) {
-                clearCfSession(target);
-                lastErr = new Error(
-                  `MangaDex still blocked after byparr (${retry.status})`
-                );
-                await new Promise(
-                  (r) => setTimeout(r, 500 * attempt)
-                );
-                continue;
-              }
-              if (!retry.ok) {
-                lastErr = new Error(
-                  `MangaDex HTTP ${retry.status}`
-                );
-                if (retry.status === 429 || retry.status === 503) {
-                  await new Promise(
-                    (r) => setTimeout(r, 600 * attempt)
-                  );
-                  continue;
-                }
-                throw lastErr;
-              }
-              return JSON.parse(retryTrim);
-            } catch (solveErr) {
-              console.error(
-                "[mangadex] byparr solve failed",
-                solveErr
-              );
-              lastErr = solveErr;
-            }
-          } else if (!isByparrEnabled()) {
-            console.error(
-              "[mangadex] BYPARR_URL not set \u2014 cannot solve bot challenge"
-            );
-          }
           await new Promise((r) => setTimeout(r, 400 * attempt));
           continue;
         }
@@ -138137,6 +138075,13 @@ var OploverzSource = class extends BaseAnimeSource {
     if (url.startsWith("//")) return `https:${url}`;
     return `${this.baseUrl}${url.startsWith("/") ? "" : "/"}${url}`;
   }
+  absPoster(url) {
+    if (!url) return "";
+    if (url.startsWith("http")) return url;
+    if (url.startsWith("//")) return `https:${url}`;
+    if (url.startsWith("/")) return `${this.apiBase}${url}`;
+    return `${this.apiBase}/uploads/${url.replace(/^uploads\//, "")}`;
+  }
   cleanId(link) {
     let id = (link || "").trim();
     if (id.startsWith("http")) {
@@ -138170,6 +138115,9 @@ var OploverzSource = class extends BaseAnimeSource {
     const u = url.toLowerCase();
     if (u.includes(".m3u8") || u.includes("/hls")) return "hls";
     if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return "mp4";
+    if (/vikingfile|pixeldrain|mediafire|gofile|mega\.nz|zippyshare|krakenfiles/i.test(u)) {
+      return "download";
+    }
     return "embed";
   }
   normalizeStatus(s) {
@@ -138202,7 +138150,7 @@ var OploverzSource = class extends BaseAnimeSource {
     return {
       id: this.seriesIdFromSlug(slug),
       title,
-      cover: s.poster || "",
+      cover: this.absPoster(s.poster),
       sourceId: this.id,
       type: s.releaseType || void 0,
       status: this.normalizeStatus(s.status),
@@ -138210,7 +138158,6 @@ var OploverzSource = class extends BaseAnimeSource {
       year: year ? parseInt(year, 10) : void 0
     };
   }
-  // ── Latest (from episode updates) ────────────────────────────────────────
   async getLatestAnime(page, _opts) {
     const p = Math.max(1, Number(page) || 1);
     const pagesPerUi = Math.ceil(this.targetPerPage / this.apiPageSize);
@@ -138220,7 +138167,9 @@ var OploverzSource = class extends BaseAnimeSource {
     for (let i = 0; i < pagesPerUi; i++) {
       const apiPage = startApiPage + i;
       try {
-        const res = await this.apiGet(`/api/episodes?page=${apiPage}`);
+        const res = await this.apiGet(
+          `/api/episodes?page=${apiPage}`
+        );
         const rows = res.data || [];
         if (!rows.length) break;
         for (const ep of rows) {
@@ -138253,7 +138202,6 @@ var OploverzSource = class extends BaseAnimeSource {
     }
     return out.slice(0, this.targetPerPage);
   }
-  // ── Search ───────────────────────────────────────────────────────────────
   async searchAnime(query, opts) {
     const q = (query || "").trim();
     if (!q) return [];
@@ -138271,7 +138219,6 @@ var OploverzSource = class extends BaseAnimeSource {
     }
     return out;
   }
-  // ── Episodes (all pages) ─────────────────────────────────────────────────
   async fetchAllEpisodes(slug) {
     const episodes = [];
     const seen = /* @__PURE__ */ new Set();
@@ -138303,7 +138250,6 @@ var OploverzSource = class extends BaseAnimeSource {
     episodes.sort((a, b) => (a.number || 0) - (b.number || 0));
     return episodes;
   }
-  // ── Details ──────────────────────────────────────────────────────────────
   async getAnimeDetails(animeId) {
     const slug = this.parseSlugFromAnimeId(animeId);
     const res = await this.apiGet(
@@ -138321,7 +138267,7 @@ var OploverzSource = class extends BaseAnimeSource {
     return {
       id: this.seriesIdFromSlug(s.slug),
       title: (s.title || s.slug).trim(),
-      cover: s.poster || "",
+      cover: this.absPoster(s.poster),
       sourceId: this.id,
       type: s.releaseType || void 0,
       status: this.normalizeStatus(s.status),
@@ -138338,16 +138284,109 @@ var OploverzSource = class extends BaseAnimeSource {
       episodes
     };
   }
-  // ── Streams ──────────────────────────────────────────────────────────────
+  parseSiteEpisodePayload(raw) {
+    const streams = [];
+    const downloads = [];
+    try {
+      const root2 = JSON.parse(raw);
+      const flat = [];
+      for (const node of root2.nodes || []) {
+        if (Array.isArray(node.data)) flat.push(...node.data);
+        else if (node.data != null) flat.push(node.data);
+      }
+      const resolve = (v, depth = 0) => {
+        if (depth > 12) return v;
+        if (typeof v === "number" && v >= 0 && v < flat.length) {
+          return resolve(flat[v], depth + 1);
+        }
+        if (Array.isArray(v)) return v.map((x) => resolve(x, depth + 1));
+        if (v && typeof v === "object") {
+          const out = {};
+          for (const [k, val2] of Object.entries(v)) {
+            out[k] = resolve(val2, depth + 1);
+          }
+          return out;
+        }
+        return v;
+      };
+      for (const item of flat) {
+        if (!item || typeof item !== "object") continue;
+        const obj = item;
+        if (!("streamUrl" in obj) && !("downloadUrl" in obj)) continue;
+        const streamUrl = resolve(obj.streamUrl);
+        if (Array.isArray(streamUrl)) {
+          for (const s of streamUrl) {
+            if (!s || typeof s !== "object") continue;
+            const src = s;
+            if (src.url) {
+              streams.push({
+                source: String(src.source || "Stream"),
+                url: String(src.url)
+              });
+            }
+          }
+        }
+        const downloadUrl = resolve(obj.downloadUrl);
+        if (Array.isArray(downloadUrl)) {
+          for (const block of downloadUrl) {
+            if (!block || typeof block !== "object") continue;
+            const b = block;
+            const format = String(b.format || "mp4").toUpperCase();
+            for (const resn of b.resolutions || []) {
+              const quality = String(resn?.quality || "SD");
+              for (const link of resn?.download_links || []) {
+                if (!link?.url) continue;
+                downloads.push({
+                  host: String(link.host || "DL"),
+                  quality,
+                  format,
+                  url: String(link.url)
+                });
+              }
+            }
+          }
+        }
+      }
+    } catch {
+    }
+    if (!streams.length) {
+      const re = /\{\s*"source"\s*:\s*"([^"]+)"\s*,\s*"url"\s*:\s*"(https?:[^"]+)"\s*\}/gi;
+      let m;
+      while (m = re.exec(raw)) {
+        streams.push({ source: m[1], url: m[2] });
+      }
+      if (!streams.length) {
+        const re2 = /"(HD|SD|360p|480p|720p|1080p|FHD|FullHD)"\s*,\s*"(https?:\/\/[^"]+\/(?:embed|e)\/[^"]+)"/gi;
+        while (m = re2.exec(raw)) {
+          streams.push({ source: m[1], url: m[2] });
+        }
+      }
+      if (!streams.length) {
+        const re3 = /"(https?:\/\/(?:filedon|megaplay|kwik|mp4upload|streamtape)[^"]+)"/gi;
+        while (m = re3.exec(raw)) {
+          streams.push({ source: "Embed", url: m[1] });
+        }
+      }
+    }
+    if (!downloads.length) {
+      const re = /\{\s*"host"\s*:\s*"([^"]+)"\s*,\s*"url"\s*:\s*"(https?:[^"]+)"\s*\}/gi;
+      let m;
+      while (m = re.exec(raw)) {
+        downloads.push({
+          host: m[1],
+          quality: "",
+          format: "",
+          url: m[2]
+        });
+      }
+    }
+    return { streams, downloads };
+  }
   async getEpisodeStreams(episodeId) {
     const { slug, number } = this.parseEpisodeRef(episodeId);
     if (!slug) {
       throw new Error(`Oploverz: cannot parse series slug from ${episodeId}`);
     }
-    const res = await this.apiGet(
-      `/api/series/${encodeURIComponent(slug)}/episodes/${encodeURIComponent(number)}`
-    );
-    const ep = res.data;
     const streams = [];
     const seen = /* @__PURE__ */ new Set();
     const push = (label, url, type) => {
@@ -138362,19 +138401,51 @@ var OploverzSource = class extends BaseAnimeSource {
         headers: { Referer: this.baseUrl + "/" }
       });
     };
-    for (const s of ep.streamUrl || []) {
-      if (!s?.url) continue;
-      push(s.source || "Stream", s.url, "embed");
-    }
-    for (const block of ep.downloadUrl || []) {
-      const format = (block.format || "mp4").toUpperCase();
-      for (const resn of block.resolutions || []) {
-        const quality = (resn.quality || "").trim() || "SD";
-        for (const link of resn.download_links || []) {
-          if (!link?.url) continue;
-          const host = (link.host || "DL").trim();
-          push(`DL ${quality} ${host} (${format})`, link.url, "download");
+    try {
+      const dataUrl = `${this.baseUrl}/series/${encodeURIComponent(slug)}/episode/${encodeURIComponent(number)}/__data.json`;
+      const res = await fetch(dataUrl, {
+        headers: {
+          ...this.headers,
+          Accept: "application/json",
+          Referer: `${this.baseUrl}/series/${slug}/episode/${number}`
+        },
+        redirect: "follow"
+      });
+      if (res.ok) {
+        const raw = await res.text();
+        const parsed = this.parseSiteEpisodePayload(raw);
+        for (const s of parsed.streams) {
+          push(s.source || "Stream", s.url, "embed");
         }
+        for (const d of parsed.downloads) {
+          const parts = [d.format, d.quality, d.host].filter(Boolean);
+          push(parts.length ? `DL ${parts.join(" \xB7 ")}` : d.host || "Download", d.url, "download");
+        }
+      }
+    } catch {
+    }
+    if (!streams.length) {
+      try {
+        const res = await this.apiGet(
+          `/api/series/${encodeURIComponent(slug)}/episodes/${encodeURIComponent(number)}`
+        );
+        const ep = res.data;
+        for (const s of ep.streamUrl || []) {
+          if (!s?.url) continue;
+          push(s.source || "Stream", s.url, "embed");
+        }
+        for (const block of ep.downloadUrl || []) {
+          const format = (block.format || "mp4").toUpperCase();
+          for (const resn of block.resolutions || []) {
+            const quality = (resn.quality || "").trim() || "SD";
+            for (const link of resn.download_links || []) {
+              if (!link?.url) continue;
+              const host = (link.host || "DL").trim();
+              push(`DL ${quality} ${host} (${format})`, link.url, "download");
+            }
+          }
+        }
+      } catch {
       }
     }
     return streams;
@@ -149771,10 +149842,1245 @@ var AnimePaheSource = class extends BaseAnimeSource {
   }
 };
 
+// src/sources/impl/anime/KissAnime.ts
+var KissAnimeSource = class extends BaseAnimeSource {
+  id = "kissanime";
+  name = "KissAnime";
+  baseUrl = "https://kissanime.org.ro";
+  absUrl(url) {
+    if (!url) return "";
+    if (url.startsWith("http")) return url;
+    if (url.startsWith("//")) return `https:${url}`;
+    return `${this.baseUrl}${url.startsWith("/") ? "" : "/"}${url}`;
+  }
+  cleanId(link) {
+    let id = (link || "").trim();
+    if (id.startsWith("http")) {
+      try {
+        const u = new URL(id);
+        id = u.pathname + (u.search || "");
+      } catch {
+      }
+    }
+    if (!id.startsWith("/")) id = `/${id}`;
+    const q = id.indexOf("?");
+    if (q >= 0) {
+      const path = id.slice(0, q).replace(/\/+$/, "") || "/";
+      return path + id.slice(q);
+    }
+    return id.replace(/\/+$/, "") || "/";
+  }
+  slugFromAnimeId(animeId) {
+    const id = this.cleanId(animeId);
+    const m = id.match(/\/Anime\/([^/?#]+)/i);
+    if (m?.[1]) return decodeURIComponent(m[1]);
+    return id.replace(/^\//, "").replace(/\/Episode-.*$/i, "");
+  }
+  imgSrc($el) {
+    return ($el.attr("data-src") || $el.attr("data-lazy-src") || $el.attr("srctemp") || $el.attr("src") || "").trim();
+  }
+  parseEpisodeNumber(text3, path = "") {
+    const fromPath = String(path).match(/Episode[_-]?(\d+(?:\.\d+)?)/i);
+    if (fromPath) return parseFloat(fromPath[1]);
+    const fromText = String(text3).match(/(?:episode|ep)\s*[#:]?\s*(\d+(?:\.\d+)?)/i);
+    if (fromText) return parseFloat(fromText[1]);
+    const bare = String(text3).match(/\b(\d{1,4}(?:\.\d+)?)\b/);
+    return bare ? parseFloat(bare[1]) : 0;
+  }
+  detectStreamType(url) {
+    const u = url.toLowerCase();
+    if (u.includes(".m3u8") || u.includes("/hls")) return "hls";
+    if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return "mp4";
+    if (this.isDownloadHost(u)) return "download";
+    return "embed";
+  }
+  isDownloadHost(url, text3 = "") {
+    const u = `${url} ${text3}`.toLowerCase();
+    return /gofile|filedon|pixeldrain|mediafire|mega\.nz|mp4upload|rapidvideo|streamtape|dood/i.test(
+      u
+    );
+  }
+  parseListingRow($2, tr) {
+    const $tr = $2(tr);
+    const $a = $tr.find('a[href*="/Anime/"]').first();
+    const href = $a.attr("href") || "";
+    if (!href || /\/Episode-/i.test(href)) return null;
+    const id = this.cleanId(href);
+    if (!/^\/Anime\//i.test(id)) return null;
+    const title = $a.text().replace(/\s+/g, " ").trim();
+    if (!title) return null;
+    const rowText = $tr.text().replace(/\s+/g, " ").trim();
+    const epMatch = rowText.match(/Episode\s*(\d+(?:\.\d+)?)/i);
+    const latestEpisode = epMatch ? parseFloat(epMatch[1]) : void 0;
+    const status = /\bCompleted\b/i.test(rowText) ? "Completed" : /\bOngoing\b/i.test(rowText) ? "Ongoing" : void 0;
+    const cover = this.absUrl(this.imgSrc($tr.find("img").first()));
+    return {
+      id,
+      title,
+      cover,
+      sourceId: this.id,
+      latestEpisode,
+      status
+    };
+  }
+  parseHomeCard($2, a) {
+    const $a = $2(a);
+    const href = $a.attr("href") || "";
+    if (!href || !/\/Anime\//i.test(href)) return null;
+    const id = this.cleanId(href);
+    if (/\/Episode-/i.test(id)) return null;
+    const titleAttr = ($a.attr("title") || "").trim();
+    const htmlText = $a.clone().children("img, span").remove().end().text().replace(/\s+/g, " ").trim();
+    const spanEp = $a.find("span.textDark, span").first().text().trim();
+    const title = htmlText.replace(/\s*Episode\s*\d+.*$/i, "").trim() || titleAttr.replace(/\s*Episode\s*\d+.*$/i, "").trim();
+    if (!title) return null;
+    const cover = this.absUrl(this.imgSrc($a.find("img").first()));
+    const latestEpisode = this.parseEpisodeNumber(spanEp || titleAttr, id);
+    return {
+      id,
+      title,
+      cover,
+      sourceId: this.id,
+      latestEpisode: latestEpisode || void 0
+    };
+  }
+  async fetchCoverForAnime(animeId) {
+    try {
+      const slug = this.slugFromAnimeId(animeId);
+      const html3 = await this.fetchHtml(`/Anime/${slug}`);
+      const $2 = load(html3);
+      const cover = $2('meta[property="og:image"]').attr("content") || $2('meta[name="twitter:image"]').attr("content") || this.imgSrc($2('#rightside img, .rightBox img, img[src*="upload"]').first());
+      return cover ? this.absUrl(cover) : "";
+    } catch {
+      return "";
+    }
+  }
+  async enrichCovers(items, concurrency = 6) {
+    const missing = items.filter((i) => !i.cover);
+    if (!missing.length) return;
+    for (let i = 0; i < missing.length; i += concurrency) {
+      const batch = missing.slice(i, i + concurrency);
+      await Promise.all(
+        batch.map(async (item) => {
+          const cover = await this.fetchCoverForAnime(item.id);
+          if (cover) item.cover = cover;
+        })
+      );
+    }
+  }
+  async getLatestAnime(page, _opts) {
+    const p = Math.max(1, Number(page) || 1);
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    const coverMap = /* @__PURE__ */ new Map();
+    const epMap = /* @__PURE__ */ new Map();
+    const push = (item) => {
+      if (!item?.id || seen.has(item.id)) return;
+      if (!item.cover && coverMap.has(item.id)) {
+        item.cover = coverMap.get(item.id);
+      }
+      if (item.latestEpisode == null && epMap.has(item.id)) {
+        item.latestEpisode = epMap.get(item.id);
+      }
+      seen.add(item.id);
+      out.push(item);
+    };
+    try {
+      const homeHtml = await this.fetchHtml("/home");
+      const $h = load(homeHtml);
+      $h('.scrollable .items a[href*="/Anime/"], .scrollable a[href*="/Anime/"]').each(
+        (_, a) => {
+          const card = this.parseHomeCard($h, a);
+          if (!card) return;
+          if (card.cover) coverMap.set(card.id, card.cover);
+          if (card.latestEpisode != null) epMap.set(card.id, Number(card.latestEpisode));
+          if (p === 1) push(card);
+        }
+      );
+    } catch {
+    }
+    const path = p <= 1 ? "/AnimeList/LatestUpdate" : `/AnimeList/LatestUpdate?page=${p}`;
+    try {
+      const html3 = await this.fetchHtml(path);
+      const $2 = load(html3);
+      $2("table.listing tr").each((_, tr) => {
+        const row = this.parseListingRow($2, tr);
+        if (!row) return;
+        if (seen.has(row.id)) {
+          const existing = out.find((x) => x.id === row.id);
+          if (existing) {
+            if (!existing.status && row.status) existing.status = row.status;
+            if (existing.latestEpisode == null && row.latestEpisode != null) {
+              existing.latestEpisode = row.latestEpisode;
+            }
+            if (!existing.cover && coverMap.has(row.id)) {
+              existing.cover = coverMap.get(row.id);
+            }
+          }
+          return;
+        }
+        push(row);
+      });
+    } catch {
+    }
+    const result = out.slice(0, 40);
+    await this.enrichCovers(result);
+    return result;
+  }
+  async searchAnime(query, opts) {
+    const q = String(query || "").trim();
+    if (!q) return [];
+    const page = Math.max(1, Number(opts?.page) || 1);
+    const path = page <= 1 ? `/Search/Anime?keyword=${encodeURIComponent(q)}` : `/Search/Anime?keyword=${encodeURIComponent(q)}&page=${page}`;
+    const html3 = await this.fetchHtml(path);
+    const $2 = load(html3);
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    $2("table.listing tr").each((_, tr) => {
+      const item = this.parseListingRow($2, tr);
+      if (!item || seen.has(item.id)) return;
+      seen.add(item.id);
+      out.push(item);
+    });
+    if (!out.length) {
+      const seriesA = $2('a.bigChar[href*="/Anime/"], h1 a[href*="/Anime/"]').first();
+      const href = seriesA.attr("href") || $2('a[href*="/Anime/"]').filter((_, el) => !/Episode/i.test($2(el).attr("href") || "")).first().attr("href");
+      if (href && /\/Anime\//i.test(href) && !/Episode/i.test(href)) {
+        const id = this.cleanId(href);
+        const title = seriesA.text().trim() || $2("a.bigChar").first().text().trim() || $2("h1, .barTitle").first().text().replace(/\s*information\s*$/i, "").trim();
+        const cover = this.absUrl(
+          this.imgSrc($2('.rightBox img, #rightside img, img[src*="upload"]').first())
+        );
+        if (title) {
+          out.push({
+            id,
+            title: title.replace(/\s*\(Sub\)\s*$/i, "").trim(),
+            cover,
+            sourceId: this.id
+          });
+        }
+      }
+    }
+    await this.enrichCovers(out);
+    return out;
+  }
+  async getAnimeDetails(animeId) {
+    const slug = this.slugFromAnimeId(animeId);
+    const path = `/Anime/${slug}`;
+    const html3 = await this.fetchHtml(path);
+    const $2 = load(html3);
+    const titleRaw = $2("a.bigChar").first().text().trim() || $2(".barTitle").first().text().replace(/\s*information\s*$/i, "").trim() || slug;
+    const title = titleRaw.replace(/\s*\((Sub|Dub)\)\s*$/i, "").trim();
+    const cover = this.absUrl(
+      $2('meta[property="og:image"]').attr("content") || this.imgSrc($2('#rightside img, .rightBox img, img[src*="upload"]').first())
+    );
+    const description = $2(".barContent p").filter((_, el) => {
+      const prev2 = $2(el).prevAll("p").find(".info").last().text();
+      return /summary/i.test(prev2) || /summary/i.test($2(el).prev().text());
+    }).first().text().replace(/\s+/g, " ").trim() || $2(".barContent").find("p").last().text().replace(/\s+/g, " ").trim() || $2('meta[property="og:description"]').attr("content")?.replace(/\s+/g, " ").trim() || "";
+    const meta = {};
+    $2(".barContent p, .barContent div").each((_, el) => {
+      const $p = $2(el);
+      const label = $p.find("span.info").first().text().replace(/:/g, "").trim().toLowerCase();
+      if (!label) return;
+      const value = $p.clone().children("span.info").remove().end().text().replace(/\s+/g, " ").replace(/^[:\s]+/, "").trim();
+      if (!value) return;
+      if (/other\s*name|synonym|aka/i.test(label)) meta["synonyms"] = value;
+      else if (/genre/i.test(label)) meta["genres"] = value;
+      else if (/date\s*aired|aired|released/i.test(label)) meta["released"] = value;
+      else if (/status/i.test(label)) meta["status"] = value;
+      else if (/view/i.test(label)) meta["views"] = value;
+    });
+    const genres = [];
+    const seenG = /* @__PURE__ */ new Set();
+    $2('a[href*="/Genre/"]').each((_, el) => {
+      const g = $2(el).text().replace(/\s+/g, " ").trim();
+      if (!g || g.length > 40) return;
+      const key = g.toLowerCase();
+      if (seenG.has(key)) return;
+      seenG.add(key);
+      genres.push(g);
+    });
+    if (!genres.length && meta["genres"]) {
+      for (const g of meta["genres"].split(/[,;]/)) {
+        const t = g.trim();
+        if (t && t.length < 40) genres.push(t);
+      }
+    }
+    let status = meta["status"] || void 0;
+    if (status) {
+      const m = status.match(/\b(ongoing|completed|complete|finished|upcoming)\b/i);
+      if (m) status = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
+      else if (status.length > 40) status = void 0;
+    }
+    const released = meta["released"] || void 0;
+    const yearMatch = (released || "").match(/(20\d{2}|19\d{2})/);
+    const year = yearMatch ? parseInt(yearMatch[1], 10) : void 0;
+    const synonyms = meta["synonyms"] ? meta["synonyms"].split(/[;|]/).map((s) => s.trim()).filter((s) => s && s.length < 120) : void 0;
+    const episodes = [];
+    const seenEp = /* @__PURE__ */ new Set();
+    $2('table.listing tr, .episodeList a[href*="Episode"], a[href*="/Episode-"]').each((_, el) => {
+      const $el = $2(el);
+      const $a = $el.is("a") ? $el : $el.find('a[href*="Episode"]').first();
+      const href = $a.attr("href") || "";
+      if (!href || !/Episode/i.test(href)) return;
+      const id = this.cleanId(href);
+      if (seenEp.has(id)) return;
+      seenEp.add(id);
+      const epTitle = $a.text().replace(/\s+/g, " ").trim() || id;
+      const number = this.parseEpisodeNumber(epTitle, id);
+      const date = $el.find("td").last().text().replace(/\s+/g, " ").trim() || $el.find(".date").text().trim() || void 0;
+      episodes.push({
+        id,
+        title: epTitle,
+        number: number || episodes.length + 1,
+        date: date && date !== epTitle ? date : void 0
+      });
+    });
+    episodes.sort((a, b) => b.number - a.number);
+    const latestEpisode = episodes[0]?.number;
+    const totalEpisodes = episodes.length > 0 ? String(Math.max(...episodes.map((e) => e.number))) : void 0;
+    return {
+      id: `/Anime/${slug}`,
+      title,
+      cover,
+      sourceId: this.id,
+      type: "Anime",
+      status,
+      latestEpisode,
+      year,
+      description,
+      genres,
+      synonyms,
+      released,
+      totalEpisodes,
+      episodes
+    };
+  }
+  extractKissServers(html3) {
+    const out = [];
+    const m = html3.match(/var\s+kissServers\s*=\s*(\{[\s\S]*?\});/);
+    if (!m?.[1]) return out;
+    try {
+      const obj = Function(`"use strict"; return (${m[1]});`)();
+      for (const [key, val2] of Object.entries(obj || {})) {
+        const raw = val2?.v || "";
+        if (!raw) continue;
+        const src = raw.match(/src=["']([^"']+)["']/i)?.[1] || (raw.startsWith("http") ? raw : "");
+        if (!src) continue;
+        const label = key.replace(/-/g, " ").replace(/\bsub\b/i, "(Sub)").replace(/\bdub\b/i, "(Dub)").replace(/\b\w/g, (c) => c.toUpperCase());
+        out.push({ label, url: this.absUrl(src) });
+      }
+    } catch {
+      const re = /["']([^"']+)["']\s*:\s*\{[^}]*?v\s*:\s*["']([^"']*iframe[^"']*)["']/gi;
+      let mm;
+      while (mm = re.exec(m[1])) {
+        const key = mm[1];
+        const raw = mm[2].replace(/\\"/g, '"').replace(/\\'/g, "'");
+        const src = raw.match(/src=["']([^"']+)["']/i)?.[1];
+        if (!src) continue;
+        out.push({
+          label: key.replace(/-/g, " "),
+          url: this.absUrl(src)
+        });
+      }
+    }
+    return out;
+  }
+  async getEpisodeStreams(episodeId) {
+    let path = this.cleanId(episodeId);
+    if (!path.startsWith("/")) path = `/${path}`;
+    const html3 = await this.fetchHtml(path);
+    const $2 = load(html3);
+    const streams = [];
+    const seen = /* @__PURE__ */ new Set();
+    const pushStream = (label, url, type) => {
+      const abs = this.absUrl(url);
+      if (!abs || seen.has(abs)) return;
+      if (/chatango|discord|doubleclick|googlesyndication|facebook|ads\./i.test(abs)) return;
+      seen.add(abs);
+      streams.push({
+        label: label || "Server",
+        url: abs,
+        type: type || this.detectStreamType(abs),
+        headers: { Referer: this.baseUrl + "/" }
+      });
+    };
+    const fromMap = this.extractKissServers(html3);
+    for (const s of fromMap) {
+      pushStream(s.label, s.url, "embed");
+    }
+    $2("#divContentVideo iframe, #player iframe, .player iframe, iframe").each((i, el) => {
+      const src = ($2(el).attr("src") || $2(el).attr("data-src") || "").trim();
+      if (!src) return;
+      pushStream(fromMap.length ? `Current ${i + 1}` : `Server ${i + 1}`, src, "embed");
+    });
+    $2('a[href*="download"], a[href$=".mp4"], a[href$=".mkv"]').each((_, el) => {
+      const href = ($2(el).attr("href") || "").trim();
+      if (!href || href === "#") return;
+      const label = $2(el).text().replace(/\s+/g, " ").trim() || "Download";
+      pushStream(label, href, this.isDownloadHost(href, label) ? "download" : void 0);
+    });
+    return streams;
+  }
+};
+
+// src/sources/impl/anime/HentaiCop.ts
+var HentaiCopSource = class extends BaseAnimeSource {
+  id = "hentaicop";
+  name = "HentaiCop";
+  baseUrl = "https://hentaicop.com";
+  cfCookie = typeof process !== "undefined" ? (process.env?.HENTAICOP_COOKIE || process.env?.CF_COOKIE_hentaicop_com || process.env?.CF_CLEARANCE || "").trim() : "";
+  headers = {
+    ...super.headers || {},
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    Referer: "https://hentaicop.com/",
+    "Accept-Language": "en-US,en;q=0.9,id;q=0.8",
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+    ...this.cfCookie ? {
+      Cookie: this.cfCookie.startsWith("cf_clearance=") ? this.cfCookie : `cf_clearance=${this.cfCookie}`
+    } : {}
+  };
+  absUrl(url) {
+    if (!url) return "";
+    if (url.startsWith("http")) return url;
+    if (url.startsWith("//")) return `https:${url}`;
+    return `${this.baseUrl}${url.startsWith("/") ? "" : "/"}${url}`;
+  }
+  cleanId(link) {
+    let id = (link || "").trim();
+    if (id.startsWith("http")) {
+      try {
+        id = new URL(id).pathname;
+      } catch {
+      }
+    }
+    if (!id.startsWith("/")) id = `/${id}`;
+    return id.replace(/\/+$/, "").split("?")[0] || "/";
+  }
+  imgSrc($el) {
+    return ($el.attr("data-src") || $el.attr("data-lazy-src") || $el.attr("data-original") || $el.attr("src") || "").trim();
+  }
+  preferFullCover(url) {
+    return this.absUrl(url).replace(/-\d+x\d+(\.(?:webp|jpe?g|png))/i, "$1");
+  }
+  parseEpisodeNumber(text3, path = "") {
+    const fromPath = String(path).match(/episode[_-]?(\d+(?:\.\d+)?)/i);
+    if (fromPath) return parseFloat(fromPath[1]);
+    const fromText = String(text3).match(/(?:episode|ep)\s*[#:]?\s*(\d+(?:\.\d+)?)/i);
+    if (fromText) return parseFloat(fromText[1]);
+    const bare = String(text3).match(/\b(\d{1,4}(?:\.\d+)?)\b/);
+    return bare ? parseFloat(bare[1]) : 0;
+  }
+  detectStreamType(url) {
+    const u = url.toLowerCase();
+    if (u.includes(".m3u8") || u.includes("/hls")) return "hls";
+    if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return "mp4";
+    if (/\/unduh\//i.test(u) || /gofile|pixeldrain|mediafire|mega\.nz/i.test(u))
+      return "download";
+    return "embed";
+  }
+  parseCard($2, el) {
+    const $el = $2(el);
+    const $a = $el.find('a[href*="/series/"]').first().length ? $el.find('a[href*="/series/"]').first() : $el.find("a[href]").first();
+    const href = $a.attr("href") || "";
+    if (!href) return null;
+    let id = this.cleanId(href);
+    if (/episode/i.test(id) && !/\/series\//i.test(id)) {
+      const seriesSlug = id.replace(/^\/+/, "").replace(/-episode-\d+.*$/i, "").replace(/\/$/, "");
+      if (seriesSlug) id = `/series/${seriesSlug}`;
+      else return null;
+    }
+    if (!/^\/series\//i.test(id)) return null;
+    const title = $el.find(".ht-card__title, .tt, h2, h3").first().text().replace(/\s+/g, " ").trim() || $a.attr("title")?.trim() || $a.text().replace(/\s+/g, " ").trim();
+    if (!title || title.length < 2) return null;
+    const cover = this.preferFullCover(this.imgSrc($el.find("img").first()));
+    const badges = $el.find(".ht-badge, .status, .type").map((_, b) => $2(b).text().replace(/\s+/g, " ").trim()).get().filter(Boolean);
+    let status;
+    if (badges.some((b) => /ongoing|sedang/i.test(b))) status = "Ongoing";
+    else if (badges.some((b) => /completed|selesai|finish/i.test(b))) status = "Completed";
+    const epText = $el.find('.ht-card__ep, .epx, .episode, [class*="ep"]').first().text() || $el.text();
+    const latestEpisode = this.parseEpisodeNumber(epText, id) || void 0;
+    return {
+      id,
+      title,
+      cover,
+      sourceId: this.id,
+      type: badges.find((b) => /hentai|jav|ova|movie/i.test(b)) || "Hentai",
+      status,
+      latestEpisode
+    };
+  }
+  async getLatestAnime(page, _opts) {
+    const p = Math.max(1, Number(page) || 1);
+    const path = p <= 1 ? "/hentai/?order=update" : `/hentai/page/${p}/?order=update`;
+    const html3 = await this.fetchHtml(path);
+    const $2 = load(html3);
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    $2("article.ht-card, .ht-card").each((_, el) => {
+      const item = this.parseCard($2, el);
+      if (!item || seen.has(item.id)) return;
+      seen.add(item.id);
+      out.push(item);
+    });
+    if (p === 1 && out.length < 12) {
+      try {
+        const homeHtml = await this.fetchHtml("/");
+        const $h = load(homeHtml);
+        $h('article.ht-card, .ht-card, a[href*="-episode-"]').each((_, el) => {
+          const $el = $h(el);
+          const href = $el.is("a") ? $el.attr("href") : $el.find("a[href]").first().attr("href");
+          if (!href || !/episode/i.test(href)) return;
+          const id = this.cleanId(href);
+          const slug = id.replace(/^\/+/, "").replace(/-episode-\d+.*$/i, "");
+          if (!slug) return;
+          const seriesId2 = `/series/${slug}`;
+          if (seen.has(seriesId2)) return;
+          const title = $el.find(".ht-card__title, h2, h3").first().text().replace(/\s+/g, " ").trim() || ($el.is("a") ? $el.text() : $el.find("a").first().text()).replace(/\s+/g, " ").replace(/\s*Episode\s*\d+.*$/i, "").trim();
+          if (!title) return;
+          const cover = this.preferFullCover(
+            this.imgSrc($el.find("img").first())
+          );
+          const latestEpisode = this.parseEpisodeNumber($el.text(), id);
+          seen.add(seriesId2);
+          out.push({
+            id: seriesId2,
+            title,
+            cover,
+            sourceId: this.id,
+            type: "Hentai",
+            latestEpisode: latestEpisode || void 0
+          });
+        });
+      } catch {
+      }
+    }
+    return out.slice(0, 40);
+  }
+  async searchAnime(query, opts) {
+    const q = String(query || "").trim();
+    if (!q) return [];
+    const page = Math.max(1, Number(opts?.page) || 1);
+    const path = page <= 1 ? `/?s=${encodeURIComponent(q)}` : `/page/${page}/?s=${encodeURIComponent(q)}`;
+    const html3 = await this.fetchHtml(path);
+    const $2 = load(html3);
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    $2("article.ht-card, .ht-card").each((_, el) => {
+      const item = this.parseCard($2, el);
+      if (!item || seen.has(item.id)) return;
+      const href = $2(el).find("a").first().attr("href") || "";
+      if (/\/manga\//i.test(href)) return;
+      seen.add(item.id);
+      out.push(item);
+    });
+    $2('a[href*="/series/"]').each((_, a) => {
+      const href = $2(a).attr("href") || "";
+      const id = this.cleanId(href);
+      if (!/^\/series\/[^/]+$/i.test(id) || seen.has(id)) return;
+      const title = $2(a).text().replace(/\s+/g, " ").trim();
+      if (!title || title.length < 2) return;
+      seen.add(id);
+      out.push({
+        id,
+        title,
+        cover: "",
+        sourceId: this.id,
+        type: "Hentai"
+      });
+    });
+    return out;
+  }
+  async getAnimeDetails(animeId) {
+    let path = this.cleanId(animeId);
+    if (!path.startsWith("/series/")) {
+      const slug = path.replace(/^\/+/, "").replace(/-episode-.*$/i, "");
+      path = `/series/${slug}`;
+    }
+    const html3 = await this.fetchHtml(path);
+    const $2 = load(html3);
+    const title = $2("h1").first().text().replace(/\s+/g, " ").trim() || $2(".ht-series__title, .entry-title").first().text().replace(/\s+/g, " ").trim();
+    const japaneseTitle = $2('.ht-series__alt, .alternative, .jp-title, [class*="japanese"]').first().text().replace(/\s+/g, " ").trim() || void 0;
+    const cover = this.preferFullCover(
+      $2('meta[property="og:image"]').attr("content") || this.imgSrc(
+        $2(".ht-series__poster img, .ht-detail__poster img, img.wp-post-image").first()
+      )
+    );
+    const description = $2(".ht-series__desc, .ht-detail__desc, .entry-content p, .sinopsis, .description").first().text().replace(/\s+/g, " ").trim() || $2('meta[property="og:description"]').attr("content")?.replace(/\s+/g, " ").trim() || "";
+    const meta = {};
+    $2(".ht-detail__meta li, .ht-info li, .info-item, .ht-meta tr, dl").each((_, el) => {
+      const $el = $2(el);
+      const text3 = $el.text().replace(/\s+/g, " ").trim();
+      const m = text3.match(
+        /^(Status|Tipe|Type|Studio|Season|Rilis|Released|Durasi|Duration|Total\s*episode|Sensor|Posted|Diposting)\s*[:：]?\s*(.+)$/i
+      );
+      if (m) meta[m[1].toLowerCase()] = m[2].trim();
+    });
+    $2("body").find("div, span, li, p").filter((_, el) => {
+      const t = $2(el).children().length === 0 ? $2(el).text() : "";
+      return /^(Status|Studio|Season|Rilis|Durasi|Total episode)\b/i.test(t.trim());
+    }).each((_, el) => {
+      const t = $2(el).text().replace(/\s+/g, " ").trim();
+      const m = t.match(/^([^:：]+)[:：]\s*(.+)$/);
+      if (m) meta[m[1].trim().toLowerCase()] = m[2].trim();
+    });
+    let status = meta["status"];
+    if (status) {
+      if (/ongoing|sedang/i.test(status)) status = "Ongoing";
+      else if (/completed|selesai|finish/i.test(status)) status = "Completed";
+    } else if ($2("body").text().match(/\bONGOING\b/)) status = "Ongoing";
+    else if ($2("body").text().match(/\bCOMPLETED\b|\bSELESAI\b/i)) status = "Completed";
+    const type = meta["tipe"] || meta["type"] || "Hentai";
+    const studios = meta["studio"] ? [meta["studio"]] : void 0;
+    const season = meta["season"] || void 0;
+    const duration = meta["durasi"] || meta["duration"] || void 0;
+    const released = meta["rilis"] || meta["released"] || void 0;
+    const yearMatch = (released || "").match(/\b(20\d{2}|19\d{2})\b/);
+    const year = yearMatch ? parseInt(yearMatch[1], 10) : void 0;
+    const totalEpisodes = meta["total episode"] || meta["total episodes"] || void 0;
+    const genres = [];
+    const seenG = /* @__PURE__ */ new Set();
+    $2('a[href*="/genre"], a[href*="/genres/"], a[href*="?genre"]').each((_, a) => {
+      const g = $2(a).text().replace(/\s+/g, " ").trim();
+      if (!g || g.length > 40 || /^(genre|genres)$/i.test(g)) return;
+      const key = g.toLowerCase();
+      if (seenG.has(key)) return;
+      seenG.add(key);
+      genres.push(g);
+    });
+    const episodes = [];
+    const seenEp = /* @__PURE__ */ new Set();
+    $2('a[href*="-episode-"]').each((_, a) => {
+      const href = $2(a).attr("href") || "";
+      if (!href || /\/v\/\d/.test(href)) return;
+      const id = this.cleanId(href);
+      if (!/episode/i.test(id) || seenEp.has(id)) return;
+      seenEp.add(id);
+      const text3 = $2(a).text().replace(/\s+/g, " ").trim();
+      const number = this.parseEpisodeNumber(text3, id);
+      const dateMatch = text3.match(
+        /(\d{1,2}\s+\w+\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})/
+      );
+      episodes.push({
+        id,
+        title: text3 || `Episode ${number}`,
+        number: number || episodes.length + 1,
+        date: dateMatch?.[1]
+      });
+    });
+    episodes.sort((a, b) => b.number - a.number);
+    const latestEpisode = episodes[0]?.number;
+    return {
+      id: path,
+      title: title || path,
+      cover,
+      sourceId: this.id,
+      type,
+      status,
+      latestEpisode,
+      year,
+      description,
+      genres,
+      studios,
+      japaneseTitle,
+      duration,
+      totalEpisodes,
+      season,
+      released,
+      episodes
+    };
+  }
+  async resolveDirectMp4(videoId, quality) {
+    const unduhPath = `/unduh/${videoId}/?q=${quality}`;
+    try {
+      const page = await this.fetchHtml(unduhPath);
+      const decoded = page.replace(/&#0*38;/gi, "&").replace(/&amp;/gi, "&").replace(/\\u0026/gi, "&").replace(/\\\//g, "/").replace(/\\"/g, '"');
+      const goMatch = decoded.match(
+        new RegExp(
+          `/unduh/${videoId}/\\?q=${quality}[^"'\\s>]*[&?]go=([a-zA-Z0-9.]+)`,
+          "i"
+        )
+      ) || decoded.match(/[&?]go=([a-zA-Z0-9.]+)/i) || decoded.match(
+        new RegExp(
+          `href=["']([^"']*unduh/${videoId}/[^"']*go=[a-zA-Z0-9.]+[^"']*)["']`,
+          "i"
+        )
+      );
+      let goToken = "";
+      let signedUrl = "";
+      if (goMatch) {
+        if (goMatch[1] && goMatch[1].includes("go=")) {
+          signedUrl = this.absUrl(
+            goMatch[1].replace(/&#0*38;/gi, "&").replace(/&amp;/gi, "&")
+          );
+          goToken = signedUrl.match(/[&?]go=([a-zA-Z0-9.]+)/i)?.[1] || "";
+        } else if (goMatch[1]) {
+          goToken = goMatch[1];
+          signedUrl = this.absUrl(
+            `/unduh/${videoId}/?q=${quality}&go=${goToken}`
+          );
+        }
+      }
+      if (!signedUrl) {
+        const hrefMatch = decoded.match(
+          /href=["']([^"']*\/unduh\/[^"']*go=[a-zA-Z0-9.]+[^"']*)["']/i
+        );
+        if (hrefMatch?.[1]) {
+          signedUrl = this.absUrl(
+            hrefMatch[1].replace(/&#0*38;/gi, "&").replace(/&amp;/gi, "&")
+          );
+          goToken = signedUrl.match(/[&?]go=([a-zA-Z0-9.]+)/i)?.[1] || "";
+        }
+      }
+      if (!signedUrl || !goToken) return null;
+      let signedPage = "";
+      try {
+        signedPage = await this.fetchHtml(signedUrl.replace(this.baseUrl, ""));
+      } catch {
+        signedPage = decoded;
+      }
+      const signedDecoded = (signedPage || decoded).replace(/&#0*38;/gi, "&").replace(/&amp;/gi, "&").replace(/\\u0026/gi, "&").replace(/\\\//g, "/").replace(/\\"/g, '"');
+      const candidates = [];
+      const ryuuRegex = /https?:\/\/(?:www\.)?ryuudrive\.my\.id\/[^\s"'<>\\]+?\.mp4[^\s"'<>\\]*/gi;
+      for (const m of signedDecoded.matchAll(ryuuRegex)) {
+        candidates.push(m[0]);
+      }
+      const pathRegex = /\/hc\/umum\/[a-f0-9]+\/[^\s"'<>\\]+?\.mp4[^\s"'<>\\]*/gi;
+      for (const m of signedDecoded.matchAll(pathRegex)) {
+        candidates.push(`https://ryuudrive.my.id${m[0]}`);
+      }
+      const mp4Regex = /https?:\/\/[^\s"'<>\\]+?\.mp4(?:\?[^\s"'<>\\]*)?/gi;
+      for (const m of signedDecoded.matchAll(mp4Regex)) {
+        const u = m[0];
+        if (u.includes(videoId) || u.includes(quality) || /thcs=|hce=|ryuudrive|cdn|\.my\.id|\.site/i.test(u)) {
+          candidates.push(u);
+        }
+      }
+      const jsonUrlRegex = /["'](https?:\\\/\\\/[^"']+?\.mp4[^"']*)["']/gi;
+      for (const m of signedDecoded.matchAll(jsonUrlRegex)) {
+        const u = m[1].replace(/\\\//g, "/").replace(/\\u0026/g, "&");
+        if (/ryuudrive|\.mp4|\.site/i.test(u)) candidates.push(u);
+      }
+      const cleanCandidates = [
+        ...new Set(
+          candidates.map(
+            (u) => u.replace(/\\u0026/g, "&").replace(/&amp;/g, "&").replace(/\\\//g, "/").replace(/\\"/g, "").trim()
+          ).filter((u) => u.startsWith("http") && /\.mp4/i.test(u))
+        )
+      ];
+      let finalUrl = signedUrl;
+      if (cleanCandidates.length > 0) {
+        const preferred = cleanCandidates.find(
+          (u) => u.includes(videoId) && u.includes(quality)
+        ) || cleanCandidates.find((u) => u.includes(videoId)) || cleanCandidates[0];
+        finalUrl = preferred;
+      } else {
+        try {
+          const res = await fetch(signedUrl, {
+            method: "GET",
+            redirect: "manual",
+            headers: {
+              ...this.headers,
+              Referer: this.absUrl(unduhPath),
+              Accept: "*/*"
+            }
+          });
+          const loc = res.headers.get("location") || res.headers.get("Location");
+          if (loc && /\.mp4|ryuudrive|cdn|\.my\.id|\.site/i.test(loc)) {
+            finalUrl = this.absUrl(loc);
+          }
+        } catch {
+        }
+      }
+      return { signedUrl, finalUrl };
+    } catch {
+      return null;
+    }
+  }
+  async getEpisodeStreams(episodeId) {
+    let path = this.cleanId(episodeId);
+    if (!path.startsWith("/")) path = `/${path}`;
+    const html3 = await this.fetchHtml(path);
+    const $2 = load(html3);
+    const streams = [];
+    const seen = /* @__PURE__ */ new Set();
+    const push = (label, url, type) => {
+      const abs = this.absUrl(url);
+      if (!abs || seen.has(abs)) return;
+      if (/chatango|discord|doubleclick|googlesyndication|jads\.co|hc-ads/i.test(
+        abs
+      ))
+        return;
+      seen.add(abs);
+      streams.push({
+        label: label || "Server",
+        url: abs,
+        type: type || this.detectStreamType(abs),
+        headers: {
+          Referer: this.baseUrl + "/",
+          "User-Agent": this.headers["User-Agent"] || "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        }
+      });
+    };
+    const videoId = html3.match(/\/play\/v\/([a-f0-9]+)\//i)?.[1] || html3.match(/\/unduh\/([a-f0-9]+)\//i)?.[1] || html3.match(/\/play\/v\/([a-f0-9]+)/i)?.[1] || html3.match(/data-src="[^"]*play\/v\/([a-f0-9]+)/i)?.[1];
+    if (videoId) {
+      const qualities = ["1080", "720", "480", "360"];
+      for (const q of qualities) {
+        try {
+          const playerPath = `/play/v/${videoId}/?q=${q}`;
+          const playerHtml = await this.fetchHtml(playerPath);
+          const m3u8Matches = playerHtml.match(
+            /https?:\/\/[^"'\\s<>]+?\.m3u8[^"'\\s<>]*/gi
+          );
+          if (m3u8Matches) {
+            for (const u of m3u8Matches) {
+              if (!/ads|jads/i.test(u)) {
+                push(`HC HLS ${q}p`, u, "hls");
+              }
+            }
+          }
+          const mp4Matches = playerHtml.match(
+            /https?:\/\/[^"'\\s<>]+?\.mp4(?:\?[^"'\\s<>]*)?/gi
+          );
+          if (mp4Matches) {
+            for (const u of mp4Matches) {
+              if (!/hc-ads|ads|jads/i.test(u)) {
+                push(`HC MP4 ${q}p`, u, "mp4");
+              }
+            }
+          }
+        } catch {
+        }
+      }
+    }
+    const m3u8InPage = html3.match(
+      /https?:\/\/[^"'\\s<>]+?\.m3u8[^"'\\s<>]*/gi
+    );
+    if (m3u8InPage) {
+      for (const u of m3u8InPage) {
+        if (!/ads|jads/i.test(u)) push("HC HLS", u, "hls");
+      }
+    }
+    if (videoId) {
+      const qualities = ["1080", "720", "480", "360"];
+      for (const q of qualities) {
+        const resolved = await this.resolveDirectMp4(videoId, q);
+        if (!resolved) continue;
+        const { signedUrl, finalUrl } = resolved;
+        if (/\.mp4/i.test(finalUrl) && !/\/unduh\//i.test(finalUrl)) {
+          push(`HC ${q}p`, finalUrl, "mp4");
+        } else {
+          push(`HC ${q}p`, signedUrl, "mp4");
+        }
+      }
+    }
+    return streams;
+  }
+};
+
+// src/sources/impl/anime/Hanimu.ts
+var PER_PAGE35 = 24;
+var QUALITIES = ["1080p", "1080p-saver", "720p", "720p-saver", "480p", "360p"];
+var HanimuSource = class extends BaseAnimeSource {
+  id = "hanimu";
+  name = "hanimu";
+  baseUrl = "https://hanimu.tv";
+  catalogCache = null;
+  catalogFetchedAt = 0;
+  catalogTtlMs = 30 * 60 * 1e3;
+  cleanId(id) {
+    return String(id || "").replace(/^\/+/, "").trim();
+  }
+  detectStreamType(url) {
+    const u = url.toLowerCase();
+    if (u.includes(".m3u8") || u.includes("/hls") || u.includes("master.m3u8")) return "hls";
+    if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return "mp4";
+    return "embed";
+  }
+  coverUrl(v) {
+    const vq = v.pictures ? `&v=${v.pictures}` : "";
+    return `${this.baseUrl}/api/pictures/${encodeURIComponent(v.slug)}/cover.webp?w=480${vq}`;
+  }
+  coverFallback(slug) {
+    return `${this.baseUrl}/stream/${encodeURIComponent(slug)}/media/cover.jpg`;
+  }
+  streamHeaders() {
+    return {
+      Referer: `${this.baseUrl}/`,
+      Origin: this.baseUrl,
+      "X-Hea": "1",
+      "User-Agent": this.headers["User-Agent"] || ""
+    };
+  }
+  async getText(path) {
+    const url = path.startsWith("http") ? path : `${this.baseUrl}${path}`;
+    return fetchWithCf(url, {
+      headers: {
+        ...this.headers,
+        Referer: `${this.baseUrl}/`,
+        "X-Hea": "1",
+        Accept: "*/*"
+      }
+    });
+  }
+  async pictureExists(slug) {
+    const url = `${this.baseUrl}/api/pictures/${encodeURIComponent(slug)}/thumb.webp?w=160`;
+    try {
+      const res = await fetch(url, {
+        method: "GET",
+        headers: {
+          ...this.headers,
+          Referer: `${this.baseUrl}/`,
+          "X-Hea": "1",
+          Accept: "image/webp,*/*"
+        }
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+  async loadCatalog() {
+    const now = Date.now();
+    if (this.catalogCache && now - this.catalogFetchedAt < this.catalogTtlMs) {
+      return this.catalogCache;
+    }
+    const home = await this.getText("/");
+    const assetPaths = Array.from(
+      home.matchAll(/src="(\/assets\/hea-catalog-\d+-[^"]+\.js)"/g)
+    ).map((m) => m[1]);
+    if (!assetPaths.length) {
+      throw new Error("[hanimu] catalog assets not found");
+    }
+    const all = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const path of assetPaths) {
+      let js = "";
+      try {
+        js = await this.getText(path);
+      } catch {
+        continue;
+      }
+      for (const obj of this.extractRawObjects(js)) {
+        const v = this.parseVideoObject(obj);
+        if (!v || seen.has(v.slug)) continue;
+        seen.add(v.slug);
+        all.push(v);
+      }
+    }
+    if (!all.length) {
+      throw new Error("[hanimu] no videos parsed from catalog");
+    }
+    this.catalogCache = all;
+    this.catalogFetchedAt = now;
+    return all;
+  }
+  extractRawObjects(js) {
+    const out = [];
+    const re = /(?:\[|,)(?:\d+,)?\{slug:"([^"]+)"/g;
+    let m;
+    while ((m = re.exec(js)) !== null) {
+      const brace = js.indexOf("{", m.index);
+      if (brace < 0) continue;
+      let depth = 0;
+      let inStr = false;
+      let esc3 = false;
+      for (let i = brace; i < js.length && i - brace < 6e3; i++) {
+        const ch = js[i];
+        if (inStr) {
+          if (esc3) esc3 = false;
+          else if (ch === "\\") esc3 = true;
+          else if (ch === '"') inStr = false;
+        } else {
+          if (ch === '"') inStr = true;
+          else if (ch === "{") depth++;
+          else if (ch === "}") {
+            depth--;
+            if (depth === 0) {
+              const obj = js.slice(brace, i + 1);
+              if (obj.includes("uploaded:") && obj.includes("title:")) {
+                out.push(obj);
+              }
+              break;
+            }
+          }
+        }
+      }
+    }
+    return out;
+  }
+  parseVideoObject(s) {
+    const slug = s.match(/slug:"([^"]+)"/)?.[1];
+    const title = s.match(/title:"((?:\\.|[^"\\])*)"/)?.[1];
+    const uploaded = s.match(/uploaded:"([^"]+)"/)?.[1];
+    if (!slug || !title || !uploaded) return null;
+    const unescape2 = (x) => x.replace(/\\n/g, " ").replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+    const eng = s.match(/english:("(?:\\.|[^"\\])*"|null)/);
+    const nat = s.match(/native:("(?:\\.|[^"\\])*"|null)/);
+    const ser = s.match(
+      /series:\{slug:"([^"]+)",name:"((?:\\.|[^"\\])*)",episode:(\d+)\}/
+    );
+    const studioM = s.match(/studio:("(?:\\.|[^"\\])*"|null)/);
+    const relM = s.match(/released:("(?:\\.|[^"\\])*"|null)/);
+    const dur = Number(s.match(/duration:(\d+)/)?.[1] || 0);
+    const views = Number(s.match(/views:(\d+)/)?.[1] || 0);
+    const pictures = Number(s.match(/pictures:(\d+)/)?.[1] || 0);
+    const censored = /censored:true/.test(s);
+    let tags = [];
+    const tagsM = s.match(/tags:(\[[^\]]*\])/);
+    if (tagsM) {
+      try {
+        tags = JSON.parse(tagsM[1]);
+      } catch {
+        tags = [];
+      }
+    }
+    const strOrNull = (m) => {
+      if (!m || m[1] === "null") return null;
+      return unescape2(m[1].slice(1, -1));
+    };
+    return {
+      slug,
+      title: unescape2(title),
+      english: strOrNull(eng),
+      native: strOrNull(nat),
+      seriesSlug: ser ? ser[1] : null,
+      seriesName: ser ? unescape2(ser[2]) : null,
+      episode: ser ? Number(ser[3]) : null,
+      studio: strOrNull(studioM),
+      released: strOrNull(relM),
+      uploaded,
+      duration: dur,
+      views,
+      pictures,
+      tags,
+      censored,
+      isHd: /-hd$/i.test(slug)
+    };
+  }
+  seriesKey(v) {
+    return v.seriesSlug || v.slug.replace(/-hd$/i, "").replace(/-\d+$/, "") || v.slug;
+  }
+  preferVideo(a, b) {
+    if (a.isHd !== b.isHd) return a.isHd ? a : b;
+    const ea = a.episode || 0;
+    const eb = b.episode || 0;
+    if (ea !== eb) return ea > eb ? a : b;
+    return a.uploaded >= b.uploaded ? a : b;
+  }
+  buildNewReleases(catalog) {
+    const withRelease = catalog.filter((v) => !!v.released);
+    withRelease.sort((a, b) => {
+      const ra = a.released || "";
+      const rb = b.released || "";
+      return ra < rb ? 1 : ra > rb ? -1 : 0;
+    });
+    const best = /* @__PURE__ */ new Map();
+    const order = [];
+    const maxEp = /* @__PURE__ */ new Map();
+    for (const v of withRelease) {
+      const key = this.seriesKey(v);
+      const ep = v.episode || 0;
+      if (ep > (maxEp.get(key) || 0)) maxEp.set(key, ep);
+      const prev2 = best.get(key);
+      if (!prev2) {
+        best.set(key, v);
+        order.push(key);
+      } else {
+        best.set(key, this.preferVideo(prev2, v));
+      }
+    }
+    return order.map((k) => {
+      const v = best.get(k);
+      const latest = maxEp.get(k);
+      return latest != null ? { ...v, episode: latest } : v;
+    });
+  }
+  toAnimeCard(v, coverSrc) {
+    const key = this.seriesKey(v);
+    const title = v.seriesName || v.english || v.title;
+    const coverFrom = coverSrc || v;
+    return {
+      id: key,
+      title,
+      cover: this.coverUrl(coverFrom),
+      sourceId: this.id,
+      type: "OVA",
+      ...v.episode != null ? { latestEpisode: v.episode } : {}
+    };
+  }
+  async expandSeriesEpisodes(seriesSlug, known) {
+    const byEp = /* @__PURE__ */ new Map();
+    let maxEp = 0;
+    for (const v of known) {
+      const ep = v.episode || 0;
+      if (ep > 0) {
+        maxEp = Math.max(maxEp, ep);
+        const prev2 = byEp.get(ep);
+        byEp.set(ep, prev2 ? this.preferVideo(prev2, v) : v);
+      }
+    }
+    const probeUntil = Math.min(Math.max(maxEp + 3, 12), 40);
+    const missing = [];
+    for (let n = 1; n <= probeUntil; n++) {
+      if (!byEp.has(n)) missing.push(n);
+    }
+    for (let i = 0; i < missing.length; i += 6) {
+      const batch = missing.slice(i, i + 6);
+      const results = await Promise.all(
+        batch.map(async (n) => {
+          const base = `${seriesSlug}-${n}`;
+          const hd = `${base}-hd`;
+          if (await this.pictureExists(hd)) {
+            return {
+              n,
+              slug: hd,
+              isHd: true
+            };
+          }
+          if (await this.pictureExists(base)) {
+            return { n, slug: base, isHd: false };
+          }
+          return null;
+        })
+      );
+      for (const r of results) {
+        if (!r) continue;
+        maxEp = Math.max(maxEp, r.n);
+        byEp.set(r.n, {
+          slug: r.slug,
+          title: `Episode ${r.n}`,
+          seriesSlug,
+          seriesName: known[0]?.seriesName || seriesSlug,
+          episode: r.n,
+          uploaded: known[0]?.uploaded || "",
+          duration: 0,
+          views: 0,
+          pictures: 0,
+          tags: [],
+          isHd: r.isHd
+        });
+      }
+    }
+    return [...byEp.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+  }
+  async getLatestAnime(page, _opts) {
+    const p = Math.max(1, Number(page) || 1);
+    const catalog = await this.loadCatalog();
+    const list = this.buildNewReleases(catalog);
+    const bySlug = new Map(catalog.map((v) => [v.slug, v]));
+    const start = (p - 1) * PER_PAGE35;
+    return list.slice(start, start + PER_PAGE35).map((v) => {
+      const base = v.slug.replace(/-hd$/i, "");
+      const hd = bySlug.get(`${base}-hd`);
+      const coverSrc = hd || v;
+      const card = this.toAnimeCard(v, coverSrc);
+      if (!hd && !v.isHd) {
+        card.cover = this.coverFallback(v.slug);
+      }
+      return card;
+    });
+  }
+  async searchAnime(query, opts) {
+    const q = String(query || "").trim().toLowerCase();
+    if (!q) return [];
+    const p = Math.max(1, Number(opts?.page) || 1);
+    const catalog = await this.loadCatalog();
+    const matched = catalog.filter((v) => {
+      const hay = [v.title, v.english, v.native, v.seriesName, v.slug].filter(Boolean).join(" ").toLowerCase();
+      return hay.includes(q);
+    });
+    const grouped = this.buildNewReleases(matched);
+    const start = (p - 1) * PER_PAGE35;
+    return grouped.slice(start, start + PER_PAGE35).map((v) => this.toAnimeCard(v));
+  }
+  async getAnimeDetails(animeId) {
+    const id = this.cleanId(animeId).split("/")[0];
+    const catalog = await this.loadCatalog();
+    const known = catalog.filter(
+      (v) => this.seriesKey(v) === id || v.seriesSlug === id || v.slug === id
+    );
+    const unique = await this.expandSeriesEpisodes(id, known);
+    if (!unique.length) {
+      return {
+        id,
+        title: id,
+        cover: "",
+        sourceId: this.id,
+        description: "",
+        genres: [],
+        episodes: []
+      };
+    }
+    const rep = known.find((v) => v.isHd) || known[0] || unique.reduce((a, b) => this.preferVideo(a, b));
+    const title = rep.seriesName || rep.english || rep.title || id;
+    const synonyms = [rep.english, rep.native, rep.title].filter((x) => !!x && x !== title).filter((v, i, a) => a.indexOf(v) === i);
+    const episodes = unique.map((v, i) => ({
+      id: v.slug,
+      title: v.title || `Episode ${v.episode ?? i + 1}`,
+      number: v.episode != null && v.episode > 0 ? v.episode : i + 1
+    }));
+    const latestEpisode = episodes.length > 0 ? Math.max(...episodes.map((e) => e.number)) : void 0;
+    const duration = rep.duration > 0 ? `${Math.round(rep.duration / 60)} min` : void 0;
+    return {
+      id,
+      title,
+      cover: this.coverUrl(rep),
+      sourceId: this.id,
+      description: "",
+      genres: (rep.tags || []).slice(0, 24),
+      japaneseTitle: rep.native || void 0,
+      englishTitle: rep.english || void 0,
+      synonyms: synonyms.length ? synonyms : void 0,
+      studios: rep.studio ? [rep.studio] : void 0,
+      released: rep.released || void 0,
+      duration,
+      type: "OVA",
+      totalEpisodes: String(episodes.length),
+      latestEpisode,
+      episodes
+    };
+  }
+  async getEpisodeStreams(episodeId, _options) {
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    let slug = this.cleanId(episodeId).split("/").pop() || "";
+    if (!slug) return out;
+    if (!/-hd$/i.test(slug)) {
+      const hd = `${slug}-hd`;
+      if (await this.pictureExists(hd)) slug = hd;
+    }
+    const headers = this.streamHeaders();
+    const push = (label, url, type) => {
+      if (!url || seen.has(url)) return;
+      seen.add(url);
+      out.push({
+        label,
+        url,
+        type: type || this.detectStreamType(url),
+        headers
+      });
+    };
+    push("HLS \xB7 Master", `${this.baseUrl}/stream/${encodeURIComponent(slug)}/master.m3u8`);
+    for (const q of QUALITIES) {
+      push(
+        `HLS \xB7 ${q}`,
+        `${this.baseUrl}/stream/${encodeURIComponent(slug)}/${q}/index.m3u8`
+      );
+    }
+    push("Embed", `${this.baseUrl}/embed/${encodeURIComponent(slug)}`, "embed");
+    return out;
+  }
+};
+
 // src/sources/anime/index.ts
 var animeSources = {
+  hanimu: new HanimuSource(),
   animesex: new AnimeSexSource(),
   animepahe: new AnimePaheSource(),
+  kissanime: new KissAnimeSource(),
+  hentaicop: new HentaiCopSource(),
   hentaiplay: new HentaiPlaySource(),
   hentaiworld: new HentaiWorldSource(),
   ohentai: new OhentaiSource(),
