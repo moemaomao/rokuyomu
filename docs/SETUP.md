@@ -248,6 +248,14 @@ Jika menghubungkan repositori GitHub langsung ke Cloudflare Workers (**Workers &
 - Pastikan Account Resources token mencakup akun tempat Worker `rokuyomu` dan namespace KV dibuat. Jangan gunakan namespace KV milik akun lain.
 - Jika log menampilkan `code: 10013`, biasanya API token tidak memiliki izin Worker Scripts, token milik akun berbeda, atau token tidak mencakup akun tersebut. Buat ulang token dengan izin di atas atau cabut dan sambungkan kembali Git integration.
 
+Untuk source yang dilindungi Turnstile/Cloudflare, tambahkan secret di Cloudflare Worker:
+
+- `CF_COOKIE_SORARAW_COM`
+- `CF_UA_SORARAW_COM`
+- `BYPARR_URL` (opsional, harus URL publik)
+
+Set cookie dan UA melalui **Worker > Settings > Variables**, bukan melalui `wrangler.jsonc`, dan jangan commit nilai cookie asli.
+
 #### Opsi B: Manual via CLI
 
 1. Isi ID KV dan URL publik scraper di `frontend/wrangler.jsonc`.

@@ -232,6 +232,14 @@ Cloudflare Git deployments use the account API token or Git integration credenti
 
 If Wrangler reports `code: 10013`, verify that the token belongs to the same Cloudflare account as the KV namespace and has permission to edit Worker scripts. Recreate or reauthorize the Cloudflare Git integration after changing token permissions.
 
+For sources protected by Cloudflare Turnstile, configure these secrets in the Worker (Settings > Variables):
+
+- `CF_COOKIE_SORARAW_COM=<cf_clearance=...; __cf_bm=...>`
+- `CF_UA_SORARAW_COM=<matching browser User-Agent>`
+- `BYPARR_URL=<public Byparr URL>` (optional)
+
+Do not put cookie values in `wrangler.jsonc` or commit them to Git. Browser clearance cookies are time-limited and must match the browser profile used to obtain them.
+
 ---
 
 ## Related

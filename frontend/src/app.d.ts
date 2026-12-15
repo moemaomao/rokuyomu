@@ -39,6 +39,12 @@ declare global {
 		interface Platform {
 			env: {
 				MIKOROKU_CACHE: KVNamespace;
+				BYPARR_URL?: string;
+				CF_COOKIE_SORARAW_COM?: string;
+				CF_UA_SORARAW_COM?: string;
+				CF_COOKIE?: string;
+				CF_UA?: string;
+				CF_CLEARANCE?: string;
 			};
 			context: {
 				waitUntil(promise: Promise<any>): void;
