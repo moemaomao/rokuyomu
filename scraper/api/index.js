@@ -54101,13 +54101,17 @@ function seedEnvCookiesForHost(url) {
   const hostKeys = [
     `CF_COOKIE_${host}`,
     `CF_COOKIE_${host.replace(/\./g, "_")}`,
+    `CF_COOKIE_${host.replace(/\./g, "_").toUpperCase()}`,
+    `CF_COOKIE_${host.toUpperCase()}`,
     host.includes("aniwaves") ? "ANIWAVES_COOKIE" : ""
   ].filter(Boolean);
   let cookie = "";
+  let cookieSource = "";
   for (const k of hostKeys) {
     const v = (env[k] || "").trim();
     if (v) {
       cookie = v;
+      cookieSource = k;
       break;
     }
   }
@@ -54117,30 +54121,42 @@ function seedEnvCookiesForHost(url) {
     const hosts = (env.CF_HOSTS || env.CF_COOKIE_HOSTS || "").split(/[,;\s]+/).map((h) => h.trim().toLowerCase().replace(/^www\./, "")).filter(Boolean);
     if (globalCookie && (hosts.length === 0 || hosts.includes(host))) {
       cookie = globalCookie;
+      cookieSource = "CF_COOKIE";
     } else if (clearanceOnly && (hosts.length === 0 || hosts.includes(host))) {
       cookie = clearanceOnly.includes("=") ? clearanceOnly : `cf_clearance=${clearanceOnly}`;
+      cookieSource = "CF_CLEARANCE";
     }
   }
-  if (!cookie) return false;
+  if (!cookie) {
+    console.warn(`[cf] no env cookies configured for host=${host}`);
+    return false;
+  }
   const uaKeys = [
     `CF_UA_${host}`,
     `CF_UA_${host.replace(/\./g, "_")}`,
+    `CF_UA_${host.replace(/\./g, "_").toUpperCase()}`,
+    `CF_UA_${host.toUpperCase()}`,
     host.includes("aniwaves") ? "ANIWAVES_UA" : "",
     "CF_UA",
     "CF_USER_AGENT"
   ].filter(Boolean);
   let ua = DEFAULT_UA;
+  let uaSource = "default";
   for (const k of uaKeys) {
     const v = (env[k] || "").trim();
     if (v) {
       ua = v;
+      uaSource = k;
       break;
     }
   }
   const ttl = Number(env.CF_COOKIE_TTL_MS) || Number(env.CF_MANUAL_COOKIE_TTL_MS) || 4 * 60 * 60 * 1e3;
   setCfSession(url, cookie, ua, ttl);
   envSeeded.add(host);
-  console.log(`[cf] seeded env cookies host=${host} ttlMs=${ttl}`);
+  const cookieNames = cookie.split(";").map((part) => part.trim().match(/^([^=]+)/)?.[1]?.trim()).filter(Boolean).join(",");
+  console.log(
+    `[cf] seeded env cookies host=${host} source=${cookieSource} names=${cookieNames || "unknown"} uaSource=${uaSource} ttlMs=${ttl}`
+  );
   return true;
 }
 async function fetchWithCf(url, opts = {}) {

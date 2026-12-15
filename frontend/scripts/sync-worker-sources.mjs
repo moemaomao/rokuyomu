@@ -512,6 +512,21 @@ function main() {
 		console.log(`   ✓ ${info.filename}  (${id} → ${info.className}) [${info.kind}]`);
 	}
 
+	const copiedMangaFiles = found
+		.map((id) => sourceMap.get(id))
+		.filter((info) => info?.kind === 'manga');
+	const needsCanvaHelper = copiedMangaFiles.some((info) =>
+		fs.readFileSync(info.absPath, 'utf8').includes('canva2Descramble')
+	);
+	if (needsCanvaHelper) {
+		const helperSource = path.join(SCRAPER_MANGA, 'canva2Descramble.ts');
+		const helperDest = path.join(WORKER_IMPL, 'canva2Descramble.ts');
+		if (fs.existsSync(helperSource)) {
+			copyAndRewrite(helperSource, helperDest, rewriteImportsForWorker);
+			console.log('   ✓ canva2Descramble.ts  (shared Soraraw/Mangarsw helper)');
+		}
+	}
+
 	for (const builtin of builtinMangaSources) {
 		const dest = path.join(WORKER_IMPL, builtin.filename);
 		copyAndRewrite(
