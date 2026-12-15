@@ -241,7 +241,12 @@ Jika menghubungkan repositori GitHub langsung ke Cloudflare Workers (**Workers &
 - **Build watch paths:**
   - **Include paths:** `*`
   - **Exclude paths:** `node_modules/**, .git/`
-- **API token:** Pilih atau buat API token dengan izin deployment Workers.
+- **API token:** Buat token yang mencakup akun yang benar dan izin:
+  - **Account > Workers Scripts: Edit**
+  - **Account > Workers KV Storage: Edit** jika binding `MIKOROKU_CACHE` dipakai
+  - **Account > Workers Builds Configuration: Edit** untuk Build dan Deploy melalui Git
+- Pastikan Account Resources token mencakup akun tempat Worker `rokuyomu` dan namespace KV dibuat. Jangan gunakan namespace KV milik akun lain.
+- Jika log menampilkan `code: 10013`, biasanya API token tidak memiliki izin Worker Scripts, token milik akun berbeda, atau token tidak mencakup akun tersebut. Buat ulang token dengan izin di atas atau cabut dan sambungkan kembali Git integration.
 
 #### Opsi B: Manual via CLI
 

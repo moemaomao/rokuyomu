@@ -228,6 +228,10 @@ the script.
 2. `pnpm sync-worker-sources` when adapters change
 3. `pnpm deploy`
 
+Cloudflare Git deployments use the account API token or Git integration credentials. The token needs **Account > Workers Scripts: Edit** and **Account > Workers KV Storage: Edit** when `MIKOROKU_CACHE` is configured.
+
+If Wrangler reports `code: 10013`, verify that the token belongs to the same Cloudflare account as the KV namespace and has permission to edit Worker scripts. Recreate or reauthorize the Cloudflare Git integration after changing token permissions.
+
 ---
 
 ## Related
