@@ -120,6 +120,25 @@ export class SorarawSource extends BaseSource {
 	name = 'Soraraw';
 	baseUrl = 'https://soraraw.com';
 
+	protected override headers: Record<string, string> = {
+		'User-Agent':
+			'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36',
+		Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
+		'Accept-Encoding': 'gzip, deflate, br, zstd',
+		'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8',
+		'Cache-Control': 'no-cache',
+		Pragma: 'no-cache',
+		Priority: 'u=0, i',
+		'Sec-CH-UA': '"Chromium";v="142", "Google Chrome";v="142", "Not_A Brand";v="99"',
+		'Sec-CH-UA-Mobile': '?0',
+		'Sec-CH-UA-Platform': '"Windows"',
+		'Sec-Fetch-Dest': 'document',
+		'Sec-Fetch-Mode': 'navigate',
+		'Sec-Fetch-Site': 'same-origin',
+		'Sec-Fetch-User': '?1',
+		'Upgrade-Insecure-Requests': '1'
+	};
+
 	private readonly DEFAULT_LANG = 'ja';
 
 	private siteConfig: SiteConfig | null = null;
@@ -262,14 +281,18 @@ export class SorarawSource extends BaseSource {
 		const html = await fetchWithCf(url, {
 			headers: {
 				...this.headers,
-				Accept: 'application/json,text/plain,*/*',
-				Referer: this.baseUrl
+				Accept: 'application/json, text/plain, */*',
+				'Accept-Encoding': 'gzip, deflate, br, zstd',
+				'Accept-Language': 'ja,en-US;q=0.9,en;q=0.8',
+				Referer: this.baseUrl,
+				'Sec-Fetch-Dest': 'empty',
+				'Sec-Fetch-Mode': 'cors',
+				'Sec-Fetch-Site': 'same-origin'
 			}
 		});
 		return JSON.parse(html) as T;
 	}
 
-	/** Ambil config.json (apiImage + catalogPages) */
 	private async ensureSiteConfig(): Promise<void> {
 		if (this.siteConfig) return;
 		try {
