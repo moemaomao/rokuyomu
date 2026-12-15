@@ -106,14 +106,17 @@ scraper/
 
 ---
 
-## Byparr (Cloudflare bypass)
+## Cloudflare / StackProtect bypass
 
 Flow inside the scraper:
 
-1. `BaseSource.fetchHtml` uses `fetchWithCf`.  
-2. If the response looks like a CF challenge (markers / 403 + `cf-ray`) → call Byparr.  
-3. Store cookies + user-agent in `cfCookieJar` (per domain, TTL).  
-4. Return solved body or retry with stored cookies.
+1. `BaseSource.fetchHtml` uses `fetchWithCf` and reuses the matching in-memory cookie jar session.
+2. It seeds static cookies and a matching browser `User-Agent` from `CF_COOKIE_*` / `CF_UA_*` environment variables.
+3. `fetchWithCf` uses `wreq-js` for TLS/browser fingerprint impersonation when available. Native `fetch` is used as fallback.
+4. If a challenge is detected, it retries with environment-seeded cookies, then calls Byparr only when `BYPARR_URL` is configured.
+5. Successful cookie and `User-Agent` values are stored in `cfCookieJar` for later requests.
+
+`wreq-js` provides TLS fingerprint impersonation only. It does not solve JavaScript challenges or Turnstile challenges.
 
 ### Run Byparr
 
@@ -138,12 +141,17 @@ uv run main.py
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `BYPARR_URL` | _(empty)_ | e.g. `http://localhost:8191`. Empty = Byparr **disabled** |
+| `USE_WREQ` | `1` / auto | Set `0`, `false`, `no`, or `off` to disable `wreq-js` |
+| `WREQ_BROWSER` | `chrome_142` | Browser profile passed to `wreq-js` |
+| `WREQ_OS` | `windows` | OS profile passed to `wreq-js` |
 | `CF_COOKIE_TTL_MS` | `900000` | Cookie TTL (15 minutes) |
 | `PORT` | `3000` | Listen port (local / Render) |
 | `SCRAPER_API_KEY` | _(empty)_ | Optional shared secret if you add auth |
 | `VERCEL` | _(platform)_ | Skip `app.listen` on Vercel |
 
-Without `BYPARR_URL`, CF-protected sources fail with an explicit error that Byparr is disabled.
+Static cookies use host-specific names, for example `CF_COOKIE_anichin.moe=cf_clearance=...; __cf_bm=...` and `CF_UA_anichin.moe=Mozilla/5.0 ...`. The user agent must match the browser session that obtained the cookies. Never commit real cookie values.
+
+Without `BYPARR_URL`, CF-protected sources can still work with valid static cookies or `wreq-js` TLS requests. JavaScript/Turnstile challenges require cookies obtained in a real browser or a reachable solver.
 
 ---
 
@@ -217,6 +225,8 @@ Episode stream responses are not cached because stream URLs may expire quickly.
 
 - Build command: `npm run vercel-build` (or project setting equivalent)  
 - Output: `api/index.js` serverless entry  
+- `wreq-js` and `@wreq-js/*` are externalized in esbuild: native platform bindings must be left in `node_modules` and installed normally by the package manager. Do not add these packages or `@wreq-js/*` to a Vercel ignore list.
+- Use Node.js 20 or newer. Set `USE_WREQ=1` and browser/OS profiles in project environment variables.
 - Set env vars in the Vercel project (`BYPARR_URL` only if Byparr is reachable from Vercel — often **not** true for `localhost`; use a public Byparr URL or omit)
 
 ### Render / Koyeb / Fly

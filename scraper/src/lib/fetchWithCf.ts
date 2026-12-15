@@ -1,15 +1,17 @@
 /**
- * Fetch with Cloudflare / StackProtect awareness.
+ * Fetch with Cloudflare / StackProtect awareness + optional wreq-js TLS impersonation.
  *
  * Order:
  *  1) Reuse in-memory cf cookie jar (from prior success / env seed)
- *  2) Seed static cookies from env (no Byparr needed):
- *       CF_COOKIE_<host>   e.g. CF_COOKIE_aniwaves.tv=cf_clearance=...; __cf_bm=...
- *       CF_UA_<host>       matching User-Agent (must match browser that got clearance)
- *       or CF_COOKIE / CF_CLEARANCE + CF_HOSTS=aniwaves.tv,other.com
- *  3) Plain fetch
+ *  2) Seed static cookies from env (CF_COOKIE_<host> / CF_UA_<host>)
+ *  3) Fetch via wreq-js (browser TLS fingerprint) bila tersedia, else native fetch
  *  4) If challenge → Byparr only if BYPARR_URL set
  *  5) Else throw with clear message how to set CF_COOKIE_*
+ *
+ * Env:
+ *   USE_WREQ=1|true          → paksa coba wreq-js (default: auto jika package ada)
+ *   WREQ_BROWSER=chrome_142  → profile browser (default chrome_142 / chrome)
+ *   WREQ_OS=windows          → os emulation
  */
 
 import {
@@ -24,6 +26,86 @@ const DEFAULT_UA =
 	'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const envSeeded = new Set<string>();
+
+// --- wreq-js (lazy, optional) ---
+type WreqFetch = (
+	input: string | URL,
+	init?: Record<string, unknown>
+) => Promise<Response>;
+
+let wreqFetch: WreqFetch | null = null;
+let wreqTried = false;
+
+function getWreqFetch(): WreqFetch | null {
+	if (wreqTried) return wreqFetch;
+	wreqTried = true;
+
+	const env = typeof process !== 'undefined' ? process.env : ({} as NodeJS.ProcessEnv);
+	const forceOff = /^(0|false|no|off)$/i.test(String(env.USE_WREQ || ''));
+	if (forceOff) {
+		console.log('[cf] wreq-js disabled via USE_WREQ');
+		return null;
+	}
+
+	try {
+		// eslint-disable-next-line @typescript-eslint/no-require-imports
+		const mod = require('wreq-js') as { fetch?: WreqFetch };
+		if (typeof mod.fetch === 'function') {
+			wreqFetch = mod.fetch;
+			console.log('[cf] wreq-js loaded (TLS impersonation enabled)');
+		}
+	} catch (e) {
+		console.warn('[cf] wreq-js not available, using native fetch:', (e as Error)?.message || e);
+		wreqFetch = null;
+	}
+	return wreqFetch;
+}
+
+function wreqOpts(): { browser: string; os: string } {
+	const env = typeof process !== 'undefined' ? process.env : ({} as NodeJS.ProcessEnv);
+	return {
+		browser: (env.WREQ_BROWSER || 'chrome_142').trim(),
+		os: (env.WREQ_OS || 'windows').trim()
+	};
+}
+
+async function doFetch(
+	url: string,
+	headers: Record<string, string>
+): Promise<{ status: number; statusText: string; ok: boolean; html: string }> {
+	const wfetch = getWreqFetch();
+	const initBase = {
+		headers,
+		redirect: 'follow' as const
+	};
+
+	if (wfetch) {
+		const { browser, os } = wreqOpts();
+		const res = await wfetch(url, {
+			...initBase,
+			browser,
+			os
+		});
+		const html = await res.text();
+		return {
+			status: res.status,
+			statusText: res.statusText,
+			ok: res.ok,
+			html
+		};
+	}
+
+	const res = await fetch(url, initBase);
+	const html = await res.text();
+	return {
+		status: res.status,
+		statusText: res.statusText,
+		ok: res.ok,
+		html
+	};
+}
+
+// --- challenge detection (unchanged) ---
 
 export function isCloudflareChallenge(status: number, html: string): boolean {
 	const head = html.slice(0, 15000);
@@ -193,14 +275,13 @@ export async function fetchWithCf(
 		console.log(`[cf] reuse cookie ${safeHost(url)}`);
 	}
 
-	const res = await fetch(url, { headers, redirect: 'follow' });
-	const html = await res.text();
+	const res = await doFetch(url, headers);
 
-	if (!isCloudflareChallenge(res.status, html)) {
+	if (!isCloudflareChallenge(res.status, res.html)) {
 		if (!res.ok) {
 			throw new Error(`Failed to fetch ${url}: ${res.status} ${res.statusText}`);
 		}
-		return html;
+		return res.html;
 	}
 
 	console.warn(`[cf] challenge detected: ${url}`);
@@ -209,11 +290,10 @@ export async function fetchWithCf(
 	envSeeded.delete(hostOf(url));
 	if (seedEnvCookiesForHost(url)) {
 		const retryHeaders = applyCfSessionHeaders(url, baseHeaders);
-		const retry = await fetch(url, { headers: retryHeaders, redirect: 'follow' });
-		const retryHtml = await retry.text();
-		if (!isCloudflareChallenge(retry.status, retryHtml) && retry.ok) {
+		const retry = await doFetch(url, retryHeaders);
+		if (!isCloudflareChallenge(retry.status, retry.html) && retry.ok) {
 			console.log(`[cf] ok with env cookies ${safeHost(url)}`);
-			return retryHtml;
+			return retry.html;
 		}
 	}
 
@@ -251,10 +331,9 @@ export async function fetchWithCf(
 		'User-Agent': solved.userAgent
 	});
 
-	const retry = await fetch(url, { headers: retryHeaders, redirect: 'follow' });
-	const retryHtml = await retry.text();
+	const retry = await doFetch(url, retryHeaders);
 
-	if (isCloudflareChallenge(retry.status, retryHtml)) {
+	if (isCloudflareChallenge(retry.status, retry.html)) {
 		clearCfSession(url);
 		throw new Error(`Still blocked after Byparr for ${url}`);
 	}
@@ -263,7 +342,7 @@ export async function fetchWithCf(
 	}
 
 	console.log(`[cf] ok after solve ${safeHost(url)} status=${retry.status}`);
-	return retryHtml;
+	return retry.html;
 }
 
 function safeHost(url: string): string {
