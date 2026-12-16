@@ -102,15 +102,11 @@ export class MangaDexSource extends BaseSource {
 
 		const target = url.toString();
 
-		const baseHeaders: Record<string, string> = {
-			'User-Agent':
-				'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-			Accept: 'application/json, text/plain, */*',
-			'Accept-Language': 'en-US,en;q=0.9',
-			Origin: 'https://mangadex.org',
-			Referer: 'https://mangadex.org/',
-			'Cache-Control': 'no-cache'
-		};
+		const baseHeaders = {
+           'User-Agent': 'Mozilla/5.0 (compatible; Rokuyomu/1.0; +https://github.com/moemaomao/rokuyomu)',
+            Accept: 'application/json',
+           'Accept-Language': 'en'
+          };
 
 		const maxAttempts = 3;
 		let lastErr: unknown;
