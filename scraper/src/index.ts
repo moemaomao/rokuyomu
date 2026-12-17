@@ -10,10 +10,84 @@ import {
 } from './sources/anime/index.js';
 import { isByparrEnabled } from './lib/byparr';
 import { cfJarStats } from './lib/cfCookieJar';
+import { getDb } from './db';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const API_KEY = process.env.SCRAPER_API_KEY || '';
+const MONGODB_URI = process.env.MONGODB_URI || '';
+const parsedCacheTtl = Number(process.env.SCRAPE_CACHE_TTL_MINUTES);
+const SCRAPE_CACHE_TTL_MS =
+  (Number.isFinite(parsedCacheTtl) && parsedCacheTtl >= 15 && parsedCacheTtl <= 60
+    ? parsedCacheTtl
+    : 30) * 60 * 1000;
+const SCRAPE_CACHE_COLLECTION = 'scrape_cache';
+const MONGO_FAILURE_COOLDOWN_MS = 5 * 60 * 1000;
+
+let mongoCacheDisabledUntil = 0;
+let mongoFailureLogged = false;
+
+function cacheKey(source: string, endpoint: string, params: Record<string, unknown>) {
+  return `${source}:${endpoint}:${JSON.stringify(params)}`;
+}
+
+let cacheIndexPromise: Promise<void> | null = null;
+
+async function getCacheCollection() {
+  if (!MONGODB_URI) return null;
+  if (Date.now() < mongoCacheDisabledUntil) return null;
+  mongoFailureLogged = false;
+  const db = await getDb();
+  const collection = db.collection(SCRAPE_CACHE_COLLECTION);
+  if (!cacheIndexPromise) {
+    cacheIndexPromise = collection
+      .createIndex({ key: 1 }, { unique: true })
+      .then(() => undefined)
+      .catch((error) => {
+        cacheIndexPromise = null;
+        throw error;
+      });
+  }
+  await cacheIndexPromise;
+  return collection;
+}
+
+function handleMongoCacheFailure(error: unknown) {
+  mongoCacheDisabledUntil = Date.now() + MONGO_FAILURE_COOLDOWN_MS;
+  if (!mongoFailureLogged) {
+    mongoFailureLogged = true;
+    console.warn('[mongo cache unavailable]', error);
+  }
+}
+
+async function getCachedScrape(key: string): Promise<any | undefined> {
+  try {
+    const collection = await getCacheCollection();
+    if (!collection) return undefined;
+    const entry = await collection.findOne({
+      key,
+      updatedAt: { $gte: new Date(Date.now() - SCRAPE_CACHE_TTL_MS) }
+    });
+    return entry && Object.prototype.hasOwnProperty.call(entry, 'data') ? entry.data : undefined;
+  } catch (error) {
+    handleMongoCacheFailure(error);
+    return undefined;
+  }
+}
+
+async function persistCachedScrape(key: string, data: unknown): Promise<void> {
+  try {
+    const collection = await getCacheCollection();
+    if (!collection) return;
+    await collection.updateOne(
+      { key },
+      { $set: { key, data, updatedAt: new Date() } },
+      { upsert: true }
+    );
+  } catch (error) {
+    handleMongoCacheFailure(error);
+  }
+}
 
 app.use(cors({ origin: true }));
 app.use(express.json({ limit: '1mb' }));
@@ -75,8 +149,13 @@ app.get('/anime/:sourceId/latest', requireAnimeSource, async (req, res) => {
   try {
     const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
     const type = String(req.query.type || 'all');
+    const key = cacheKey(req.params.sourceId, 'anime/latest', { page, type });
+    const cached = await getCachedScrape(key);
+    if (cached !== undefined) return res.json(cached);
     const data = await getAnimeSource(req.params.sourceId).getLatestAnime(page, { type });
-    res.json(Array.isArray(data) ? data : []);
+    const result = Array.isArray(data) ? data : [];
+    await persistCachedScrape(key, result);
+    res.json(result);
   } catch (error) {
     sendAnimeRouteError('latest', req.params.sourceId, res, error);
   }
@@ -89,8 +168,13 @@ app.get('/anime/:sourceId/search', requireAnimeSource, async (req, res) => {
   try {
     const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
     const type = String(req.query.type || 'all');
+    const key = cacheKey(req.params.sourceId, 'anime/search', { query, page, type });
+    const cached = await getCachedScrape(key);
+    if (cached !== undefined) return res.json(cached);
     const data = await getAnimeSource(req.params.sourceId).searchAnime(query, { page, type });
-    res.json(Array.isArray(data) ? data : []);
+    const result = Array.isArray(data) ? data : [];
+    await persistCachedScrape(key, result);
+    res.json(result);
   } catch (error) {
     sendAnimeRouteError('search', req.params.sourceId, res, error);
   }
@@ -101,7 +185,11 @@ app.get('/anime/:sourceId/series/*', requireAnimeSource, async (req, res) => {
   if (!animeId) return res.status(400).json({ error: 'Invalid animeId' });
 
   try {
+    const key = cacheKey(req.params.sourceId, 'anime/series', { animeId });
+    const cached = await getCachedScrape(key);
+    if (cached !== undefined) return res.json(cached);
     const data = await getAnimeSource(req.params.sourceId).getAnimeDetails(animeId);
+    await persistCachedScrape(key, data);
     res.json(data);
   } catch (error) {
     sendAnimeRouteError('series', req.params.sourceId, res, error);
@@ -130,11 +218,21 @@ app.get('/:sourceId/latest', async (req, res) => {
     const lang = String(req.query.lang || 'all');
     const type = String(req.query.type || 'all');
     const q = String(req.query.q || '').trim();
+    const key = cacheKey(sourceId, q ? 'manga/search' : 'manga/latest', {
+      page,
+      lang,
+      type,
+      ...(q ? { q } : {})
+    });
+    const cached = await getCachedScrape(key);
+    if (cached !== undefined) return res.json(cached);
     const adapter = getSource(sourceId);
     const data = q
       ? await adapter.searchManga(q, { page, lang, type })
       : await adapter.getLatestManga(page, { lang, type });
-    res.json(Array.isArray(data) ? data : []);
+    const result = Array.isArray(data) ? data : [];
+    await persistCachedScrape(key, result);
+    res.json(result);
   } catch (e: any) {
     console.error('[latest]', req.params.sourceId, e);
     res.status(500).json({ error: e?.message || 'scraping failed' });
@@ -148,8 +246,12 @@ const getSeriesDetails = async (req: Request, res: Response) => {
     const seriesId = '/' + String(raw).replace(/^\/+/, '');
     const lang = String(req.query.lang || 'all');
     if (!seriesId || seriesId === '/') return res.status(400).json({ error: 'Invalid seriesId' });
+    const key = cacheKey(sourceId, 'series/details', { seriesId, lang });
+    const cached = await getCachedScrape(key);
+    if (cached !== undefined) return res.json(cached);
     const adapter = getSource(sourceId);
     const data = await adapter.getMangaDetails(seriesId, { lang });
+    await persistCachedScrape(key, data);
     res.json(data);
   } catch (e: any) {
     console.error('[series]', req.params.sourceId, e);
@@ -166,9 +268,14 @@ app.get('/:sourceId/chapter/*', async (req, res) => {
     const raw = (req.params as any)[0] || '';
     const chapterId = '/' + String(raw).replace(/^\/+/, '');
     if (!chapterId || chapterId === '/') return res.status(400).json({ error: 'Invalid chapterId' });
+    const key = cacheKey(sourceId, 'chapter/pages', { chapterId });
+    const cached = await getCachedScrape(key);
+    if (cached !== undefined) return res.json(cached);
     const adapter = getSource(sourceId);
     const pages = await adapter.getChapterPages(chapterId);
-    res.json(Array.isArray(pages) ? pages : []);
+    const result = Array.isArray(pages) ? pages : [];
+    await persistCachedScrape(key, result);
+    res.json(result);
   } catch (e: any) {
     console.error('[chapter]', req.params.sourceId, e);
     res.status(500).json({ error: e?.message || 'scraping failed' });
@@ -184,6 +291,9 @@ app.get('/:sourceId/novel-chapter/*', async (req, res) => {
     if (!chapterId || chapterId === '/') {
       return res.status(400).json({ error: 'Invalid chapterId' });
     }
+    const key = cacheKey(sourceId, 'novel/chapter', { chapterId });
+    const cached = await getCachedScrape(key);
+    if (cached !== undefined) return res.json(cached);
     const adapter = getSource(sourceId) as any;
     if (typeof adapter.getChapterContent !== 'function') {
       return res.status(400).json({
@@ -194,7 +304,7 @@ app.get('/:sourceId/novel-chapter/*', async (req, res) => {
     // Pass novelId through so novel-reader can key read-markers to the same
     // manga.id used on the detail page (Themesia: /series/{slug}).
     const novelId = data?.novelId || data?.novelInfo?.id || null;
-    res.json({
+    const result = {
       title: data?.title || 'Chapter',
       content: data?.content || '',
       prevChapterId: data?.prevChapterId ?? null,
@@ -203,7 +313,9 @@ app.get('/:sourceId/novel-chapter/*', async (req, res) => {
       nextChapter: data?.nextChapterId ? { id: data.nextChapterId } : null,
       novelId,
       novelInfo: data?.novelInfo || (novelId ? { id: novelId } : null)
-    });
+    };
+    await persistCachedScrape(key, result);
+    res.json(result);
   } catch (e: any) {
     console.error('[novel-chapter]', req.params.sourceId, e);
     res.status(500).json({ error: e?.message || 'scraping failed' });
@@ -217,10 +329,15 @@ app.get('/:sourceId/manga-from-chapter', async (req, res) => {
     if (!chapter) {
       return res.status(400).json({ error: 'chapter query required' });
     }
+    const key = cacheKey(sourceId, 'manga/from-chapter', { chapter });
+    const cached = await getCachedScrape(key);
+    if (cached !== undefined) return res.json(cached);
     const adapter = getSource(sourceId) as any;
     if (typeof adapter.resolveMangaIdFromChapter === 'function') {
       const mangaId = await adapter.resolveMangaIdFromChapter(chapter);
-      return res.json({ mangaId: mangaId || null });
+      const result = { mangaId: mangaId || null };
+      await persistCachedScrape(key, result);
+      return res.json(result);
     }
 
     const hierarchical = chapter.replace(
@@ -229,7 +346,9 @@ app.get('/:sourceId/manga-from-chapter', async (req, res) => {
     );
     const mangaId =
       hierarchical !== chapter && hierarchical.length > 1 ? hierarchical : null;
-    res.json({ mangaId });
+    const result = { mangaId };
+    await persistCachedScrape(key, result);
+    res.json(result);
   } catch (e: any) {
     console.error('[manga-from-chapter]', req.params.sourceId, e);
     res.status(500).json({ error: e?.message || 'resolve failed' });
