@@ -24,7 +24,7 @@
 	const isNotFound = $derived(status === 404);
 
 	// --- Auto-retry logic ---
-	const MAX_RETRIES = 5;
+	const MAX_RETRIES = 2;
 	const RETRY_DELAY_MS = 2500;
 
 	let retryCount = $state(0);
@@ -113,7 +113,7 @@
 		const current = saved ? parseInt(saved, 10) : 0;
 		retryCount = current;
 
-		const shouldAutoRetry = status === 404 || status === 500 || status === 503;
+		const shouldAutoRetry = status === 500 || status === 503;
 
 		if (shouldAutoRetry && current < MAX_RETRIES) {
 			scheduleRetry();

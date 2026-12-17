@@ -247,6 +247,11 @@
 		}
 	}
 
+	$effect(() => {
+		if (!browser || isLoading()) return;
+		if (getUser()) void runCloudSyncOnce();
+	});
+
 	async function handleAuthSuccess() {
 		isAuthOpen = false;
 		await runCloudSyncOnce();
@@ -541,10 +546,6 @@
 		}
 
 		loadBrokenSourcesOnce();
-
-		setTimeout(() => {
-			runCloudSyncOnce();
-		}, 800);
 
 		return () => {
 			mqDark.removeEventListener('change', onSystemTheme);

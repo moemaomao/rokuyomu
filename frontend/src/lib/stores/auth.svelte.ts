@@ -16,10 +16,25 @@ let loading = $state(true);
 let error = $state<string | null>(null);
 
 if (browser && auth) {
-	onAuthStateChanged(auth, (u) => {
-		user = u;
-		loading = false;
-	});
+	const authStateTimeout = setTimeout(() => {
+		if (loading) loading = false;
+	}, 12_000);
+
+	onAuthStateChanged(
+		auth,
+		(u) => {
+			clearTimeout(authStateTimeout);
+			user = u;
+			loading = false;
+		},
+		(e) => {
+			clearTimeout(authStateTimeout);
+			error = e.message || 'Authentication could not be initialized';
+			loading = false;
+		}
+	);
+} else if (browser) {
+	loading = false;
 }
 
 export function getUser() {
