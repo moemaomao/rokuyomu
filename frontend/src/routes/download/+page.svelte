@@ -28,6 +28,8 @@
 		Download,
 		Clapperboard,
 		Play,
+		ChevronLeft,
+		ChevronRight,
 		X
 	} from 'lucide-svelte';
 	import {
@@ -117,6 +119,27 @@
 	let animePlayerSection = $state<HTMLElement | undefined>(undefined);
 	let activeAnimeEpisode = $state<OfflineAnimeEpisode | null>(null);
 	let activeAnimeVideoUrl = $state('');
+	let activeAnimeGroupEpisodes = $derived.by(() => {
+		if (!activeAnimeEpisode) return [];
+		const group = offlineAnimeGroups.find((item) =>
+			item.episodes.some((episode) => episode.key === activeAnimeEpisode?.key)
+		);
+		return group?.episodes ?? [];
+	});
+	let activeAnimeEpisodeIndex = $derived(
+		activeAnimeEpisode
+			? activeAnimeGroupEpisodes.findIndex((episode) => episode.key === activeAnimeEpisode?.key)
+			: -1
+	);
+	let previousOfflineAnimeEpisode = $derived(
+		activeAnimeEpisodeIndex > 0 ? activeAnimeGroupEpisodes[activeAnimeEpisodeIndex - 1] : null
+	);
+	let nextOfflineAnimeEpisode = $derived(
+		activeAnimeEpisodeIndex >= 0 &&
+			activeAnimeEpisodeIndex < activeAnimeGroupEpisodes.length - 1
+			? activeAnimeGroupEpisodes[activeAnimeEpisodeIndex + 1]
+			: null
+	);
 	let removingKeys = $state<Set<string>>(new Set());
 	let syncingKey = $state('');
 	let syncingBookmarks = $state(false);
@@ -1058,6 +1081,24 @@
 <svelte:head>
 	<title>Download | Rokuyomu</title>
 	<style>
+		.episode-number-scroll {
+			scrollbar-width: thin;
+			scrollbar-color: rgba(161, 161, 170, 0.55) transparent;
+		}
+
+		.episode-number-scroll::-webkit-scrollbar {
+			height: 3px;
+		}
+
+		.episode-number-scroll::-webkit-scrollbar-track {
+			background: transparent;
+		}
+
+		.episode-number-scroll::-webkit-scrollbar-thumb {
+			border-radius: 999px;
+			background: rgba(161, 161, 170, 0.55);
+		}
+
 		.badge-stick {
 			display: inline-flex;
 			align-items: center;
@@ -1373,6 +1414,41 @@
 				class="aspect-video w-full rounded-none bg-black md:rounded-lg"
 				aria-label="{activeAnimeEpisode.animeTitle} episode {activeAnimeEpisode.episodeNumber}"
 			></video>
+			{#if activeAnimeGroupEpisodes.length > 1}
+				<div class="flex flex-wrap items-center gap-2 px-3 py-3 md:px-0">
+					<button
+						type="button"
+						onclick={() => previousOfflineAnimeEpisode && void playOfflineAnime(previousOfflineAnimeEpisode)}
+						disabled={!previousOfflineAnimeEpisode}
+						class="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-300 px-2 text-xs text-zinc-700 disabled:cursor-not-allowed disabled:opacity-35 dark:border-zinc-700 dark:text-zinc-200"
+					>
+						<ChevronLeft class="h-4 w-4" /> Prev
+					</button>
+					<div class="episode-number-scroll flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+						{#each activeAnimeGroupEpisodes as episode (episode.key)}
+							<button
+								type="button"
+								onclick={() => void playOfflineAnime(episode)}
+								class="h-8 min-w-8 rounded-md border px-1.5 text-xs font-semibold {activeAnimeEpisode?.key ===
+								episode.key
+									? 'border-violet-500 bg-violet-600 text-white'
+									: 'border-zinc-300 dark:border-zinc-700'}"
+								aria-label={`Play episode ${episode.episodeNumber}`}
+							>
+								{episode.episodeNumber}
+							</button>
+						{/each}
+					</div>
+					<button
+						type="button"
+						onclick={() => nextOfflineAnimeEpisode && void playOfflineAnime(nextOfflineAnimeEpisode)}
+						disabled={!nextOfflineAnimeEpisode}
+						class="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-300 px-2 text-xs text-zinc-700 disabled:cursor-not-allowed disabled:opacity-35 dark:border-zinc-700 dark:text-zinc-200"
+					>
+						Next <ChevronRight class="h-4 w-4" />
+					</button>
+				</div>
+			{/if}
 		</section>
 	{/if}
 

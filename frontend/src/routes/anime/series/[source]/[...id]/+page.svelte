@@ -15,6 +15,8 @@
 		CalendarRange,
 		Check,
 		ChevronDown,
+		ChevronLeft,
+		ChevronRight,
 		Clapperboard,
 		Clock3,
 		ExternalLink,
@@ -151,6 +153,22 @@
 	);
 	const latestEpisode = $derived(
 		[...data.anime.episodes].sort((left, right) => right.number - left.number)[0] || null
+	);
+	const orderedEpisodes = $derived(
+		[...data.anime.episodes].sort((left, right) => left.number - right.number)
+	);
+	const selectedEpisodeIndex = $derived(
+		selectedEpisode
+			? orderedEpisodes.findIndex((episode) => episode.id === selectedEpisode?.id)
+			: -1
+	);
+	const previousEpisode = $derived(
+		selectedEpisodeIndex > 0 ? orderedEpisodes[selectedEpisodeIndex - 1] : null
+	);
+	const nextEpisode = $derived(
+		selectedEpisodeIndex >= 0 && selectedEpisodeIndex < orderedEpisodes.length - 1
+			? orderedEpisodes[selectedEpisodeIndex + 1]
+			: null
 	);
 	const selectedEpisodeHeading = $derived.by(() => {
 		if (!selectedEpisode) return null;
@@ -1532,6 +1550,41 @@
 								{/if}
 							{/if}
 						{/if}
+						{#if orderedEpisodes.length > 1}
+							<div class="mx-3 mt-3 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3 md:mx-0">
+								<button
+									type="button"
+									onclick={() => previousEpisode && selectEpisode(previousEpisode)}
+									disabled={!previousEpisode}
+									class="inline-flex h-8 items-center gap-1 rounded-md border border-white/15 bg-black/30 px-2 text-xs text-zinc-200 disabled:cursor-not-allowed disabled:opacity-35"
+								>
+									<ChevronLeft class="h-4 w-4" /> Prev
+								</button>
+								<div class="episode-number-scroll flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+									{#each orderedEpisodes as episode (episode.id)}
+										<button
+											type="button"
+											onclick={() => selectEpisode(episode)}
+											class="h-8 min-w-8 rounded-md border px-1.5 text-xs font-semibold {selectedEpisode?.id ===
+											episode.id
+												? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+												: 'border-white/15 bg-black/30'}"
+											aria-label={`Play episode ${episode.number}`}
+										>
+											{episode.number}
+										</button>
+									{/each}
+								</div>
+								<button
+									type="button"
+									onclick={() => nextEpisode && selectEpisode(nextEpisode)}
+									disabled={!nextEpisode}
+									class="inline-flex h-8 items-center gap-1 rounded-md border border-white/15 bg-black/30 px-2 text-xs text-zinc-200 disabled:cursor-not-allowed disabled:opacity-35"
+								>
+									Next <ChevronRight class="h-4 w-4" />
+								</button>
+							</div>
+						{/if}
 					</section>
 				{/if}
 
@@ -1942,6 +1995,24 @@
 {/if}
 
 <style>
+	.episode-number-scroll {
+		scrollbar-width: thin;
+		scrollbar-color: rgba(161, 161, 170, 0.55) transparent;
+	}
+
+	.episode-number-scroll::-webkit-scrollbar {
+		height: 3px;
+	}
+
+	.episode-number-scroll::-webkit-scrollbar-track {
+		background: transparent;
+	}
+
+	.episode-number-scroll::-webkit-scrollbar-thumb {
+		border-radius: 999px;
+		background: rgba(161, 161, 170, 0.55);
+	}
+
 	.anime-hero-grid {
 		position: relative;
 		display: grid;
