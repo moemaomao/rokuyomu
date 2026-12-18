@@ -1,6 +1,6 @@
 # Rokuyomu — Scraper
 
-**Node.js** microservice (**Express** + **Cheerio**) that scrapes external **anime, manga/comic, and novel** sites and returns normalized JSON.
+**Node.js** microservice (**Express** + **Cheerio**) that scrapes external **anime, movie, manga/comic, and novel** sites and returns normalized JSON.
 
 The Cloudflare Worker frontend calls this service over HTTP so Worker CPU stays low on the free tier. Optional **Byparr** integration solves Cloudflare challenges.
 
@@ -56,6 +56,11 @@ Adapter scale changes as sources are added or removed. Each source has a dedicat
 | `GET` | `/anime/:sourceId/search?q=&page=&type=` | Search anime |
 | `GET` | `/anime/:sourceId/series/*` | Anime detail and episode list |
 | `GET` | `/anime/:sourceId/episode/*` | Episode stream sources (not cached) |
+| `GET` | `/movie/sources` | Registered movie sources |
+| `GET` | `/movie/:sourceId/latest?page=` | Latest movies |
+| `GET` | `/movie/:sourceId/search?q=&page=` | Search movies |
+| `GET` | `/movie/:sourceId/detail/*` | Movie details |
+| `GET` | `/movie/:sourceId/streams/*` | Movie stream/embed sources |
 
 Exact query parameters depend on the adapter (page, lang, q, type, chapter, …). Manga/novel responses use the normalized source types; anime uses `types-anime.ts`.
 
@@ -94,10 +99,14 @@ scraper/
 │       ├── types-manga.ts    # manga interfaces
 │       ├── types-novel.ts    # novel interfaces
 │       ├── types-anime.ts    # anime interfaces
+│       ├── types-movie.ts    # movie interfaces
+│       ├── anime/           # anime registry
+│       ├── movie/           # movie registry
 │       └── impl/
 │           ├── anime/        # anime source adapters
 │           ├── manga/        # manga source adapters
-│           └── novel/        # novel source adapters
+│           ├── novel/        # novel source adapters
+│           └── movie/        # movie source adapters
 ├── api/index.js              # esbuild CJS bundle for Vercel (generated)
 ├── vercel.json
 ├── render.yaml               # optional alternate host

@@ -1,6 +1,6 @@
 # Rokuyomu (Mikoroku v2)
 
-Multi-source **anime, manga, comics & light novel** reader built with **SvelteKit** on **Cloudflare Workers**, with a **Node scraper microservice** and optional **Byparr** Cloudflare bypass.
+Multi-source **anime, movie, manga, comics & light novel** reader built with **SvelteKit** on **Cloudflare Workers**, with a **Node scraper microservice** and optional **Byparr** Cloudflare bypass.
 
 Browse latest releases and search across many sources (anime, manga, manhwa, manhua, doujin, adult titles, light novels, and more) in one UI.
 
@@ -13,11 +13,11 @@ Browse latest releases and search across many sources (anime, manga, manhwa, man
 ### Browse & read
 
 - Browse recent updates from one source or combine preferred sources on the home page.
-- Search and filter by content kind (anime, comic, or novel), source, language, and supported title types.
+- Search and filter by content kind (anime, movie, comic, or novel), source, language, and supported title types.
 - **Deep Search** searches titles across sources.
 - View title details including covers, descriptions, genres, and chapter or episode lists.
 - Read comic chapters in the image reader and text chapters in the novel reader.
-- Watch supported anime streams and download MP4 or HLS episodes to a local folder for offline playback.
+- Watch supported anime and movie streams and download supported MP4/HLS media to a local folder for offline playback.
 - Choose light, dark, system, or Vocaloid themes; customize homepage layout and reader preferences.
 - Source availability and supported filters depend on each external source.
 
@@ -40,9 +40,13 @@ Rokuyomu/
 ├── Download/
 │   ├── Manga/<Title>/…
 │   ├── Novel/<Title>/…
-│   └── Anime/<Title>/
-│       ├── Episode <N>.mp4 or .ts
-│       ├── cover.<image extension>
+│   ├── Anime/<Title>/
+│   │   ├── Episode <N>.mp4 or .ts
+│   │   ├── cover.<image extension>
+│   │   └── meta.json
+│   └── Movie/<Title>/
+│       ├── <Title>.mp4 or .ts
+│       ├── cover.*
 │       └── meta.json
 ├── Bookmark/
 │   ├── bookmarks.json
@@ -126,7 +130,7 @@ rokuyomu/
     └── src/
         ├── index.ts
         ├── lib/              # byparr, cfCookieJar, fetchWithCf
-        └── sources/          # registry + impl/anime + impl/manga + impl/novel
+        └── sources/          # registry + impl/anime + impl/manga + impl/novel + impl/movie
 ```
 
 ---

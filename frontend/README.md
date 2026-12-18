@@ -1,6 +1,6 @@
 # Rokuyomu — Frontend
 
-SvelteKit app deployed as a **Cloudflare Worker**. UI, KV cache, hybrid scrape routing, and offline client (anime episodes, Download, Bookmark, History).
+SvelteKit app deployed as a **Cloudflare Worker**. UI, KV cache, hybrid scrape routing, and offline client (anime episodes, movies, Download, Bookmark, History).
 
 Monorepo: [mikoroku/rokuyomu](https://github.com/mikoroku/rokuyomu) · package: `frontend/`
 
@@ -66,6 +66,8 @@ frontend/
 │       ├── manga-reader/[source]/[...id]/  # Image reader
 │       ├── novel-reader/[source]/[...id]/
 │       ├── anime/series/[source]/[...id]/  # Anime detail + episode player
+│       ├── movie/[source]/[...id]/          # Movie detail + shared anime-style player
+│       ├── movie/                           # Redirect/compat route to main browse
 │       ├── download/             # Download manager UI
 │       ├── bookmark/
 │       ├── history/              # History + storage mode toggle
@@ -82,6 +84,7 @@ frontend/
 │           ├── novel-chapter/
 │           ├── proxy/
 │           ├── deep-search/
+│           ├── movie/browse/, movie/sources/, movie/streams/
 │           ├── warm/ · cron/sync/
 │           └── admin/…
 │
@@ -102,6 +105,7 @@ frontend/
 | `/manga-reader/[source]/[...id]` | `/manga-reader/hitomi/...` | Manga reader |
 | `/novel-reader/[source]/[...id]` | `/novel-reader/...` | Novel reader |
 | `/anime/series/[source]/[...id]` | `/anime/series/hanime/...` | Anime detail, episode player, and offline episodes |
+| `/movie/[source]/[...id]` | `/movie/nontongo/...` | Movie detail and shared anime-style player |
 | `/download` | `/download` | Download manager |
 | `/bookmark` · `/history` · `/notification` | | User lists |
 | `/settings` | `/settings` | Preferences & privacy |
@@ -122,9 +126,13 @@ Rokuyomu/                 # or AppCache/ if “Hide main folder”
 ├── Download/             # or _media/
 │   ├── Manga/<Title>/…
 │   ├── Novel/<Title>/…
-│   └── Anime/<Title>/
-│       ├── Episode <N>.mp4 or .ts
-│       ├── cover.<image extension>
+│   ├── Anime/<Title>/
+│   │   ├── Episode <N>.mp4 or .ts
+│   │   ├── cover.<image extension>
+│   │   └── meta.json
+│   └── Movie/<Title>/
+│       ├── <Title>.mp4 or .ts
+│       ├── cover.*
 │       └── meta.json
 ├── Bookmark/             # or _fav/
 │   ├── bookmarks.json
