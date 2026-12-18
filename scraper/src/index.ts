@@ -8,6 +8,11 @@ import {
 	getAnimeSourceList,
 	hasAnimeSource
 } from './sources/anime/index.js';
+import {
+	getMovieSource,
+	getMovieSourceList,
+	hasMovieSource
+} from './sources/movie/index.js';
 import { isByparrEnabled } from './lib/byparr';
 import { cfJarStats } from './lib/cfCookieJar';
 import { getDb } from './db';
@@ -122,6 +127,62 @@ app.get('/anime/sources', (_req, res) => {
     res.json(getAnimeSourceList());
   } catch (e: any) {
     res.status(500).json({ error: e?.message || 'failed' });
+  }
+});
+
+app.get('/movie/sources', (_req, res) => {
+  res.json(getMovieSourceList());
+});
+
+function requireMovieSource(req: Request, res: Response, next: NextFunction) {
+  if (!hasMovieSource(req.params.sourceId)) {
+    return res.status(404).json({ error: `Unknown movie source "${req.params.sourceId}"` });
+  }
+  next();
+}
+
+function movieIdFromWildcard(req: Request): string {
+  const raw = String((req.params as any)[0] || '').replace(/^\/+|\/+$/g, '');
+  return raw ? `/${raw}` : '';
+}
+
+app.get('/movie/:sourceId/latest', requireMovieSource, async (req, res) => {
+  try {
+    const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+    res.json(await getMovieSource(req.params.sourceId).latest(page));
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : 'scraping failed' });
+  }
+});
+
+app.get('/movie/:sourceId/search', requireMovieSource, async (req, res) => {
+  const query = String(req.query.q || '').trim();
+  if (!query) return res.status(400).json({ error: 'query is required' });
+  try {
+    const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+    res.json(await getMovieSource(req.params.sourceId).search(query, page));
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : 'scraping failed' });
+  }
+});
+
+app.get('/movie/:sourceId/detail/*', requireMovieSource, async (req, res) => {
+  const id = movieIdFromWildcard(req);
+  if (!id) return res.status(400).json({ error: 'Invalid movie id' });
+  try {
+    res.json(await getMovieSource(req.params.sourceId).detail(id));
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : 'scraping failed' });
+  }
+});
+
+app.get('/movie/:sourceId/streams/*', requireMovieSource, async (req, res) => {
+  const id = movieIdFromWildcard(req);
+  if (!id) return res.status(400).json({ error: 'Invalid movie id' });
+  try {
+    res.json((await getMovieSource(req.params.sourceId).streams?.(id)) || []);
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : 'scraping failed' });
   }
 });
 

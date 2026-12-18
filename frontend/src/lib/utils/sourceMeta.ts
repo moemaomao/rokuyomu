@@ -36,7 +36,7 @@ add('cucumbermanga transweaver dragonholic puffberry', meta('gb', 'EN', true, { 
 add('flenser', meta('gb', 'EN', true, { isGL: true }));
 
 // Indonesian / ID
-add('komiku anisail samehadaku voratoon softkomik komikindo mangaindo mgkomik kiryuu komikstation shinigami ainzscans bacami comicaso holodek ikiru isekaikomik maid lumos lunarx manhwaindo manhwadesu natsu ngomik noromax ryukomik siikomik westmanga soulscans kuramanime otakudesu oploverz sakunime nontonanimeid nimegami anichin anichinmyid animeku ylnime anoboy animeindo sakuranovel meionovel bacalightnovel', meta('id', 'ID'));
+add('nontongo komiku anisail samehadaku voratoon softkomik komikindo mangaindo mgkomik kiryuu komikstation shinigami ainzscans bacami comicaso holodek ikiru isekaikomik maid lumos lunarx manhwaindo manhwadesu natsu ngomik noromax ryukomik siikomik westmanga soulscans kuramanime otakudesu oploverz sakunime nontonanimeid nimegami anichin anichinmyid animeku ylnime anoboy animeindo sakuranovel meionovel bacalightnovel', meta('id', 'ID'));
 
 // Indonesian R18 / ID
 add('hentaicop doujindesu crotpedia bacakomik pixhentai luvyaa dojing doujinku mangakuri mangasusu sasangeyou sektedoujin kumopoi areakomik hentaicrot nekopoi', meta('id', 'ID', true));

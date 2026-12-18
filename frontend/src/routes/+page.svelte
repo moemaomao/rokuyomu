@@ -47,6 +47,9 @@
 			animeSources?: Array<{ id: string; name: string }>;
 			animeSourcesError?: string | null;
 			animeBrowseError?: string | null;
+			movieSources?: Array<{ id: string; name: string }>;
+			movieSourcesError?: string | null;
+			movieBrowseError?: string | null;
 			mixedFeed?: boolean;
 			browseKind?: ContentKind;
 		}
@@ -54,6 +57,7 @@
 
 	let sources = $derived(pageData.sources);
 	let animeSources = $derived(pageData.animeSources ?? []);
+	let movieSources = $derived(pageData.movieSources ?? []);
 	let searchQueryOverride = $state<string | null>(null);
 	let searchQuery = $derived(searchQueryOverride ?? pageData.searchQuery);
 	let isMultiOverride = $state<boolean | null>(null);
@@ -66,17 +70,21 @@
 	let currentSource = $state<string | null>(null);
 	let browseKind: ContentKind = $derived.by(() => {
 		const kind = ($page.url.searchParams.get('kind') || '').toLowerCase();
-		if (kind === 'anime' || kind === 'novel' || kind === 'comic') return kind;
+		if (kind === 'anime' || kind === 'novel' || kind === 'comic' || kind === 'movie') return kind;
 		const sourceId = currentSource;
 		if (sourceId) {
 			if (animeSources.some((source) => source.id.toLowerCase() === sourceId.toLowerCase())) {
 				return 'anime';
+			}
+			if (movieSources.some((source) => source.id.toLowerCase() === sourceId.toLowerCase())) {
+				return 'movie';
 			}
 			return isNovelSource(sourceId) ? 'novel' : 'comic';
 		}
 		return pageData.browseKind ?? 'comic';
 	});
 	let isAnimeBrowse = $derived(browseKind === 'anime');
+	let isMovieBrowse = $derived(browseKind === 'movie');
 	let isMixedFeed = $derived(pageData.mixedFeed ?? false);
 	let currentPage = $state(1);
 	let skipNextServerSync = $state(false);
@@ -122,8 +130,13 @@
 		params: URLSearchParams,
 		signal: AbortSignal
 	): Promise<PageData['mangas']> {
+		const kind = params.get('kind');
 		const endpoint =
-			params.get('kind') === 'anime' ? '/api/anime/browse' : '/api/browse';
+			kind === 'anime'
+				? '/api/anime/browse'
+				: kind === 'movie'
+					? '/api/movie/browse'
+					: '/api/browse';
 		const response = await fetch(`${endpoint}?${params.toString()}`, { signal });
 		if (!response.ok) {
 			const result: unknown = await response.json().catch(() => null);
@@ -493,6 +506,9 @@
 		const sourceId = manga.sourceId || '';
 		let id = manga.id.startsWith('/') ? manga.id : `/${manga.id}`;
 		const isAnimeItem = isAnimeSource(sourceId);
+		if (isMovieSource(sourceId)) {
+			return `/movie/${sourceId}${id}`;
+		}
 
 		if (isAnimeItem) {
 			if (sourceId === 'anisail') {
@@ -777,8 +793,13 @@
 		return animeSources.some((source) => source.id.toLowerCase() === sourceId.toLowerCase());
 	}
 
+	function isMovieSource(sourceId: string): boolean {
+		return movieSources.some((source) => source.id.toLowerCase() === sourceId.toLowerCase());
+	}
+
 	function sourceKind(sourceId: string): ContentKind {
 		if (isAnimeSource(sourceId)) return 'anime';
+		if (isMovieSource(sourceId)) return 'movie';
 		return isNovelSource(sourceId) ? 'novel' : 'comic';
 	}
 
@@ -794,7 +815,10 @@
 		requestedKind?: string | null
 	): string {
 		const kind =
-			requestedKind === 'anime' || requestedKind === 'novel' || requestedKind === 'comic'
+			requestedKind === 'anime' ||
+			requestedKind === 'novel' ||
+			requestedKind === 'comic' ||
+			requestedKind === 'movie'
 				? requestedKind
 				: browseKind;
 		const type = isMixedFeed ? `${opts.type || 'all'}:mixed:${kind}` : opts.type;
@@ -1041,6 +1065,7 @@
 		{sources}
 		{animeSources}
 		animeSourcesError={pageData.animeSourcesError ?? ''}
+		{movieSources}
 		currentSource={currentSource ?? ''}
 		contentKind={browseKind}
 		{searchQuery}
@@ -1236,11 +1261,15 @@
 
 											{#if !shouldHideBadge('status', prefs)}
 												<span class="badge-stick badge-stick-tl absolute top-0 left-0 z-20 {statusClass(manga.status)}">
-												{manga.status || 'ONGOING'}
+												{#if isMovieSource(manga.sourceId)}
+													{manga.status || 'RELEASED'}{(manga as any).year ? ` · ${(manga as any).year}` : ''}
+												{:else}
+													{manga.status || 'ONGOING'}
+												{/if}
 											</span>
 											{/if}
 
-											{#if !shouldHideBadge('chapter', prefs) && (manga.latestChapter || (manga as any).chapter)}
+											{#if !(isMovieSource(manga.sourceId) && manga.type !== 'anime' && manga.type !== 'series') && !shouldHideBadge('chapter', prefs) && (manga.latestChapter || (manga as any).chapter)}
 												<span class="badge-stick badge-stick-ch badge-chapter absolute top-[14px] left-0 z-20 sm:top-[17px]">
 													{#if cardLanguageFlag(manga)}
 														<span
@@ -1248,7 +1277,9 @@
 														></span>
 													{/if}
 													<span>
-														{isAnimeSource(manga.sourceId) ? 'Ep.' : 'Ch.'}
+														{isAnimeSource(manga.sourceId) || manga.type === 'anime' || manga.type === 'series'
+															? 'Ep.'
+															: 'Ch.'}
 														{manga.latestChapter || (manga as any).chapter}
 													</span>
 												</span>
@@ -1490,11 +1521,15 @@
 
 									{#if !shouldHideBadge('status', prefs)}
 										<span class="badge-stick badge-stick-tl absolute top-0 left-0 z-20 {statusClass(manga.status)}">
-										{manga.status || 'ONGOING'}
+										{#if isMovieSource(manga.sourceId)}
+											{manga.status || 'RELEASED'}{(manga as any).year ? ` · ${(manga as any).year}` : ''}
+										{:else}
+											{manga.status || 'ONGOING'}
+										{/if}
 									</span>
 									{/if}
 
-									{#if !shouldHideBadge('chapter', prefs) && (manga.latestChapter || (manga as any).chapter)}
+									{#if !(isMovieSource(manga.sourceId) && manga.type !== 'anime' && manga.type !== 'series') && !shouldHideBadge('chapter', prefs) && (manga.latestChapter || (manga as any).chapter)}
 										<span class="badge-stick badge-stick-ch badge-chapter absolute top-[14px] left-0 z-20 sm:top-[17px]">
 											{#if cardLanguageFlag(manga)}
 												<span
@@ -1502,7 +1537,9 @@
 												></span>
 											{/if}
 											<span>
-												{isAnimeSource(manga.sourceId) ? 'Ep.' : 'Ch.'}
+												{isAnimeSource(manga.sourceId) || manga.type === 'anime' || manga.type === 'series'
+													? 'Ep.'
+													: 'Ch.'}
 												{manga.latestChapter || (manga as any).chapter}
 											</span>
 										</span>

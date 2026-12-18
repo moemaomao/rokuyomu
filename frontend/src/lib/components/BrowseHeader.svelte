@@ -10,7 +10,8 @@
 		Layers,
 		BookOpen,
 		BookMarked,
-		Clapperboard
+		Clapperboard,
+		Film
 	} from 'lucide-svelte';
 	import {
 		getImpl,
@@ -40,6 +41,7 @@
 		sources,
 		animeSources: initialAnimeSources = [],
 		animeSourcesError: initialAnimeSourcesError = '',
+		movieSources: initialMovieSources = [],
 		currentSource = '',
 		contentKind = 'comic',
 		searchQuery = '',
@@ -51,6 +53,7 @@
 		sources: SourceItem[];
 		animeSources?: SourceItem[];
 		animeSourcesError?: string;
+		movieSources?: SourceItem[];
 		currentSource?: string;
 		contentKind?: ContentKind;
 		searchQuery?: string;
@@ -112,10 +115,11 @@
 		{ id: 'donghua', name: 'Donghua', icon: '🐉' }
 	] as const;
 
-	const KIND_OPTIONS: { id: ContentKind; name: string; icon: 'comic' | 'novel' | 'anime' }[] = [
+	const KIND_OPTIONS: { id: ContentKind; name: string; icon: 'comic' | 'novel' | 'anime' | 'movie' }[] = [
 		{ id: 'comic', name: 'Comic', icon: 'comic' },
 		{ id: 'novel', name: 'Novel', icon: 'novel' },
-		{ id: 'anime', name: 'Anime', icon: 'anime' }
+		{ id: 'anime', name: 'Anime', icon: 'anime' },
+		{ id: 'movie', name: 'Movie', icon: 'movie' }
 	];
 
 	// ── State ────────────────────────────────────────────────────────────────
@@ -125,6 +129,9 @@
 	let animeSourcesError = $state('');
 	let animeSourcesLoading = $state(false);
 	let animeSourcesPromise: Promise<SourceItem[]> | null = null;
+	let movieSources = $state<SourceItem[]>([]);
+	let movieSourcesLoading = $state(false);
+	let movieSourcesPromise: Promise<SourceItem[]> | null = null;
 	let prefs = $state<AppPreferences>(getPreferences());
 	let activeDropdown = $state<'kind' | 'source' | 'lang' | 'type' | null>(null);
 	let sourceListEl = $state<HTMLDivElement | null>(null);
@@ -138,6 +145,7 @@
 		if (k === 'anime') return 'anime';
 		if (k === 'novel') return 'novel';
 		if (k === 'comic') return 'comic';
+		if (k === 'movie') return 'movie';
 		if (currentSource && isNovelSource(currentSource)) return 'novel';
 		return 'comic';
 	}
@@ -152,10 +160,15 @@
 	let isMultiMode = $derived(!currentSource);
 
 	let filteredSources = $derived(
-		(selectedKind === 'anime' ? animeSources : sources).filter((s) => {
+		(selectedKind === 'anime'
+			? animeSources
+			: selectedKind === 'movie'
+				? movieSources
+				: sources).filter((s) => {
 			const isNovel = isNovelSource(s.id);
 			const kindOk =
 				selectedKind === 'anime' ||
+				selectedKind === 'movie' ||
 				(selectedKind === 'novel' ? isNovel : !isNovel);
 			if (!kindOk) return false;
 			// Hide R18 sources when preference is on
@@ -177,7 +190,7 @@
 	let TYPES = $derived(
 		selectedKind === 'novel'
 			? NOVEL_TYPES
-			: selectedKind === 'anime'
+			: selectedKind === 'anime' || selectedKind === 'movie'
 				? ANIME_TYPES
 				: COMIC_TYPES
 	);
@@ -210,6 +223,10 @@
 		if (initialAnimeSources.length) animeSources = initialAnimeSources;
 	});
 
+	$effect(() => {
+		if (initialMovieSources.length) movieSources = initialMovieSources;
+	});
+
 	onMount(() => {
 		prefs = getPreferences();
 		const unsub = subscribePreferences((p) => {
@@ -220,6 +237,9 @@
 		}
 		if (selectedKind === 'anime' && animeSources.length === 0) {
 			void loadAnimeSources();
+		}
+		if (selectedKind === 'movie' && movieSources.length === 0) {
+			void loadMovieSources();
 		}
 		return () => unsub();
 	});
@@ -260,6 +280,42 @@
 			}
 		})();
 		return animeSourcesPromise;
+	}
+
+	async function loadMovieSources(): Promise<SourceItem[]> {
+		if (movieSources.length) return movieSources;
+		if (movieSourcesPromise) return movieSourcesPromise;
+		movieSourcesLoading = true;
+		movieSourcesPromise = (async () => {
+			try {
+				const response = await fetch('/api/movie/sources');
+				if (!response.ok) throw new Error(`Movie source list failed (${response.status}).`);
+				const result = (await response.json()) as unknown;
+				if (
+					!Array.isArray(result) ||
+					!result.every(
+						(item) =>
+							item &&
+							typeof item === 'object' &&
+							'id' in item &&
+							'name' in item &&
+							typeof item.id === 'string' &&
+							typeof item.name === 'string'
+					)
+				) {
+					throw new Error('Movie source response has an invalid format.');
+				}
+				movieSources = result as SourceItem[];
+				return movieSources;
+			} catch (error) {
+				console.error('[Browse] movie sources failed:', error);
+				return [];
+			} finally {
+				movieSourcesLoading = false;
+				movieSourcesPromise = null;
+			}
+		})();
+		return movieSourcesPromise;
 	}
 
 	// ── Helpers ──────────────────────────────────────────────────────────────
@@ -352,7 +408,16 @@
 		selectedType = 'all';
 		closeDropdown();
 
-		const kindSources = id === 'anime' ? await loadAnimeSources() : sources;
+		if (id === 'movie') {
+			setMultiMode(id);
+			await goto('/?kind=movie', { invalidateAll: true, keepFocus: true, noScroll: false });
+			return;
+		}
+
+		const kindSources =
+			id === 'anime'
+				? await loadAnimeSources()
+				: sources;
 		const lastForKind = getLastSourceForKind(id);
 		const validLast =
 			lastForKind &&
@@ -399,7 +464,9 @@
 	}
 
 	async function doSelectSource(id: string) {
-		if (selectedKind === 'anime' || animeSources.some((source) => source.id === id)) {
+		if (movieSources.some((source) => source.id.toLowerCase() === id.toLowerCase())) {
+			selectedKind = 'movie';
+		} else if (selectedKind === 'anime' || animeSources.some((source) => source.id === id)) {
 			selectedKind = 'anime';
 		} else if (selectedKind === 'novel' || isNovelSource(id)) {
 			selectedKind = 'novel';
@@ -510,6 +577,8 @@
 				<Clapperboard class="h-4 w-4 shrink-0 text-rose-500" />
 			{:else if selectedKind === 'novel'}
 				<BookOpen class="h-4 w-4 shrink-0 text-amber-500" />
+			{:else if selectedKind === 'movie'}
+				<Film class="h-4 w-4 shrink-0 text-emerald-500" />
 			{:else}
 				<BookMarked class="h-4 w-4 shrink-0 text-violet-500" />
 			{/if}
@@ -536,6 +605,8 @@
 									<Clapperboard class="h-4 w-4 text-rose-500" />
 								{:else if k.id === 'novel'}
 									<BookOpen class="h-4 w-4 text-amber-500" />
+								{:else if k.id === 'movie'}
+									<Film class="h-4 w-4 text-emerald-500" />
 								{:else}
 									<BookMarked class="h-4 w-4 text-violet-500" />
 								{/if}

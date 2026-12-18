@@ -79,12 +79,12 @@ define(['./workbox-2c3f9d7c'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "/",
-    "revision": "0.f99u44h70kk"
+    "revision": "0.2uivfuu5h58"
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("/"), {
     allowlist: [/^\/$/],
-    denylist: [/^\/api\//, /^\/~/, /\/[^/?]+\.[^/]+$/]
+    denylist: [/^\/api\//, /^\/movie(?:\/|$)/, /^\/~/, /\/[^/?]+\.[^/]+$/]
   }));
   workbox.registerRoute(({
     request

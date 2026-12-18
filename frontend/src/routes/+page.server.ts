@@ -11,7 +11,10 @@ import { parseUpdatedAt, syntheticUpdatedAt } from '$lib/server/parseUpdatedAt';
 import {
 	remoteAnimeSourceList,
 	remoteLatestAnime,
-	remoteSearchAnime
+	remoteSearchAnime,
+	remoteMovieSourceList,
+	remoteLatestMovies,
+	remoteSearchMovies
 } from '$lib/server/scraperClient';
 import {
 	parsePreferredFromCookie,
@@ -65,9 +68,11 @@ function parseSectionPages(raw: string | null): Record<string, number> {
 
 function getSourceKind(
 	sourceId: string,
-	animeSourceIds: Set<string>
-): 'anime' | 'novel' | 'comic' {
+	animeSourceIds: Set<string>,
+	movieSourceIds: Set<string>
+): 'anime' | 'novel' | 'comic' | 'movie' {
 	if (animeSourceIds.has(sourceId.toLowerCase())) return 'anime';
+	if (movieSourceIds.has(sourceId.toLowerCase())) return 'movie';
 	return isNovelSource(sourceId) ? 'novel' : 'comic';
 }
 
@@ -123,6 +128,41 @@ async function fetchAnimeSourceList(
 	}
 }
 
+async function fetchMovieSourceList(
+	id: string,
+	page: number,
+	query: string,
+	limit: number,
+	kv?: KVNamespace | null
+): Promise<Manga[]> {
+	const q = query.trim();
+	const cacheKey = `browse:movie:${id}:p${page}:q${q}:lim${limit}`;
+	try {
+		return await getCached(
+			cacheKey,
+			async () => {
+				const movies = q
+					? await remoteSearchMovies(id, q, page)
+					: await remoteLatestMovies(id, page);
+				return movies.slice(0, limit).map((item) => ({
+					id: item.id,
+					title: item.title,
+					cover: item.cover || '',
+					sourceId: item.sourceId || id,
+					type: 'movie',
+					status: item.status,
+					year: item.year
+				}));
+			},
+			LIST_CACHE_TTL,
+			kv
+		);
+	} catch (error) {
+		console.error(`[Browse] movie source ${id} failed:`, error);
+		return [];
+	}
+}
+
 export const load: PageServerLoad = async ({ url, request, setHeaders, depends, locals }) => {
 	const cookieHeader = request.headers.get('cookie');
 	const requestedKind = (url.searchParams.get('kind') || '').toLowerCase();
@@ -140,7 +180,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	}
 	const restoredFromCookie = !explicitSource && !!sourceParam;
 	const activeKind =
-		requestedKind === 'anime' || requestedKind === 'novel' || requestedKind === 'comic'
+		requestedKind === 'anime' || requestedKind === 'novel' || requestedKind === 'comic' || requestedKind === 'movie'
 			? requestedKind
 			: sourceParam && isNovelSource(sourceParam)
 				? 'novel'
@@ -156,6 +196,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 				!!lastAnimeSource &&
 				sourceParam.toLowerCase() === lastAnimeSource.toLowerCase()) ||
 				(!explicitSource && lastKind === 'anime')));
+	const isMovie = requestedKind === 'movie';
 	const pageNum = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
 	const query = (url.searchParams.get('q') || '').trim();
 	const lang = (url.searchParams.get('lang') || 'all').toLowerCase();
@@ -163,6 +204,9 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	let animeSources: Array<{ id: string; name: string }> = [];
 	let animeSourcesError: string | null = null;
 	let animeBrowseError: string | null = null;
+	let movieSources: Array<{ id: string; name: string }> = [];
+	let movieSourcesError: string | null = null;
+	let movieBrowseError: string | null = null;
 	if (isAnime || !sourceParam) {
 		try {
 			animeSources = await remoteAnimeSourceList();
@@ -171,11 +215,20 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 			animeSourcesError = 'Anime sources could not be loaded. Please try again later.';
 		}
 	}
+	if (isMovie || !sourceParam) {
+		try {
+			movieSources = await remoteMovieSourceList();
+		} catch (error) {
+			console.error('[Browse] movie sources failed:', error);
+			movieSourcesError = 'Movie sources could not be loaded. Please try again later.';
+		}
+	}
 	const sectionPages = parseSectionPages(url.searchParams.get('sp'));
 
 	const disabledIds = await getDisabledSourceIds(locals.kv);
 	const disabledSet = new Set(disabledIds.map((id) => id.toLowerCase()));
 	animeSources = animeSources.filter((source) => !disabledSet.has(source.id.toLowerCase()));
+	movieSources = movieSources.filter((source) => !disabledSet.has(source.id.toLowerCase()));
 	const sources = filterEnabledSources(getSourceList(), disabledIds);
 	let mangas: Manga[] = [];
 	let currentSource: string | null = sourceParam;
@@ -196,20 +249,21 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 		const cookie = request.headers.get('cookie');
 		const savedPreferredSources = parsePreferredFromCookie(cookie);
 		homeLayout = parseHomeLayoutFromCookie(cookie);
-		const sourceCatalog = [...sources, ...animeSources];
+		const sourceCatalog = [...sources, ...animeSources, ...movieSources];
 		const validIds = new Set(sourceCatalog.map((source) => source.id.toLowerCase()));
 		const animeSourceIds = new Set(animeSources.map((source) => source.id.toLowerCase()));
+		const movieSourceIds = new Set(movieSources.map((source) => source.id.toLowerCase()));
 		const availablePreferredSources = savedPreferredSources
 			.filter((id) => validIds.has(id.toLowerCase()))
 			.slice(0, MAX_PREFERRED);
 		const preferredKinds = new Set(
-			availablePreferredSources.map((id) => getSourceKind(id, animeSourceIds))
+			availablePreferredSources.map((id) => getSourceKind(id, animeSourceIds, movieSourceIds))
 		);
 		isMixedFeed = preferredKinds.size > 1;
 		preferredSources = isMixedFeed
 			? availablePreferredSources
 			: availablePreferredSources.filter(
-					(id) => getSourceKind(id, animeSourceIds) === activeKind
+					(id) => getSourceKind(id, animeSourceIds, movieSourceIds) === activeKind
 				);
 
 		const fetchPreferredSourceList = (
@@ -217,12 +271,14 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 			page: number,
 			limit: number
 		): Promise<Manga[]> => {
-			const kind = getSourceKind(id, animeSourceIds);
+			const kind = getSourceKind(id, animeSourceIds, movieSourceIds);
 			const sourceType = isMixedFeed && kind !== activeKind ? 'all' : type;
 			const sourceLang = isMixedFeed && kind !== activeKind ? 'all' : lang;
 			return kind === 'anime'
 				? fetchAnimeSourceList(id, page, query, sourceType, limit, locals.kv)
-				: fetchSourceList(id, page, query, sourceLang, sourceType, locals.kv, limit);
+				: kind === 'movie'
+					? fetchMovieSourceList(id, page, query, limit, locals.kv)
+					: fetchSourceList(id, page, query, sourceLang, sourceType, locals.kv, limit);
 		};
 
 		isMulti = true;
@@ -235,7 +291,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 			const pageKey = preferredSources
 				.map((id) => `${id}:${sectionPages[id] || 1}`)
 				.join(',');
-			const cacheKey = `browse:${isMixedFeed ? `mixed-sectioned-${activeKind}` : isAnime ? 'anime-sectioned' : 'sectioned'}:${pageKey}:q${query}:l${lang}:t${type}:lim${MAX_MANGAS}`;
+			const cacheKey = `browse:${isMixedFeed ? `mixed-sectioned-${activeKind}` : isMovie ? 'movie-sectioned' : isAnime ? 'anime-sectioned' : 'sectioned'}:${pageKey}:q${query}:l${lang}:t${type}:lim${MAX_MANGAS}`;
 
 			const sectionLists = await getCached(
 				cacheKey,
@@ -289,7 +345,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 			const perSourceLimit = Math.ceil(MAX_MANGAS / preferredSources.length);
 
 			const sortedSources = [...preferredSources].sort().join(',');
-			const cacheKey = `browse:${isMixedFeed ? `mixed-multi-${activeKind}` : isAnime ? 'anime-multi' : 'multi'}:${sortedSources}:p${pageNum}:q${query}:l${lang}:t${type}:ps${perSourceLimit}`;
+			const cacheKey = `browse:${isMixedFeed ? `mixed-multi-${activeKind}` : isMovie ? 'movie-multi' : isAnime ? 'anime-multi' : 'multi'}:${sortedSources}:p${pageNum}:q${query}:l${lang}:t${type}:ps${perSourceLimit}`;
 
 			mangas = await getCached(
 				cacheKey,
@@ -315,7 +371,29 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	// ── Single source mode ───────────────────────────────────────────────────
 	else if (sourceParam) {
 		depends(`browse:${sourceParam}`);
-		if (isAnime) {
+		if (isMovie) {
+			if (disabledSet.has(sourceParam.toLowerCase())) {
+				movieBrowseError = 'This movie source is currently hidden by the administrator.';
+			} else {
+				try {
+					const movies = query
+						? await remoteSearchMovies(sourceParam, query, pageNum)
+						: await remoteLatestMovies(sourceParam, pageNum);
+					mangas = movies.slice(0, MAX_MANGAS).map((item) => ({
+						id: item.id,
+						title: item.title,
+						cover: item.cover || '',
+						sourceId: item.sourceId || sourceParam,
+						status: item.status,
+						type: 'movie',
+						year: item.year
+					})) as Manga[];
+				} catch (error) {
+					console.error(`[Browse] movie ${sourceParam} failed:`, error);
+					movieBrowseError = 'Unable to load movies from this source.';
+				}
+			}
+		} else if (isAnime) {
 			if (disabledSet.has(sourceParam.toLowerCase())) {
 				animeBrowseError = 'This anime source is currently hidden by the administrator.';
 			} else {
@@ -380,9 +458,14 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 		animeSources,
 		animeSourcesError,
 		animeBrowseError,
+		movieSources,
+		movieSourcesError,
+		movieBrowseError,
 		mixedFeed: isMixedFeed,
-		browseKind: isAnime
-			? 'anime'
+		browseKind: isMovie
+			? 'movie'
+			: isAnime
+				? 'anime'
 			: requestedKind === 'novel'
 				? 'novel'
 				: requestedKind === 'comic'

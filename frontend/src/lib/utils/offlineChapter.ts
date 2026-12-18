@@ -36,6 +36,7 @@ export type OfflineAnimeEpisode = {
 	animeId: string;
 	episodeId: string;
 	animeTitle: string;
+	contentType?: 'anime' | 'movie';
 	cover?: string;
 	episodeTitle: string;
 	episodeNumber: number;

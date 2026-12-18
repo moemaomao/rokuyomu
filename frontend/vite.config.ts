@@ -47,6 +47,7 @@ export default defineConfig({
 				navigateFallback: '/',
 				navigateFallbackDenylist: [
 					/^\/api\//,
+					/^\/movie(?:\/|$)/,
 					/^\/~/,
 					/\/[^/?]+\.[^/]+$/
 				],
@@ -138,7 +139,8 @@ export default defineConfig({
 			devOptions: {
 				enabled: true,
 				type: 'module',
-				navigateFallback: '/'
+				navigateFallback: '/',
+				navigateFallbackAllowlist: [/^\/$/]
 			},
 			kit: {
 				includeVersionFile: true

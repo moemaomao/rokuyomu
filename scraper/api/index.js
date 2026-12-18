@@ -158998,7 +158998,7 @@ var PuffberrySource = class extends BaseSource {
     if (!$section.length) {
       $section = $2("body");
     }
-    const parseCard = (el) => {
+    const parseCard2 = (el) => {
       const $el = $2(el);
       const a = $el.find('a.card__image, a[href*="/story/"]').filter((_, link) => {
         const p = pathOnly42($2(link).attr("href") || "");
@@ -159035,7 +159035,7 @@ var PuffberrySource = class extends BaseSource {
       });
     };
     $section.find('.card, li.card, .post-card, article.card, [class*="card"]').each((_, el) => {
-      parseCard(el);
+      parseCard2(el);
     });
     if (list.length < 8) {
       $section.find('a[href*="/story/"]').each((_, el) => {
@@ -159058,7 +159058,7 @@ var PuffberrySource = class extends BaseSource {
     }
     if (list.length < PER_PAGE13) {
       $2(".latest-stories .card, .small-card-block .card, .splide__slide .card").each((_, el) => {
-        parseCard(el);
+        parseCard2(el);
       });
     }
     return this.dedupeById(list).slice(0, PER_PAGE13);
@@ -183930,6 +183930,403 @@ function getSourceList() {
   return [...getMangaSourceList(), ...getNovelSourceList()];
 }
 
+// src/sources/impl/movie/nontongo.ts
+var BASE39 = "https://nontongo.site";
+var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+var BLOCKED_SLUGS2 = /* @__PURE__ */ new Set([
+  "movie",
+  "series",
+  "anime",
+  "rating",
+  "genre",
+  "page",
+  "cari",
+  "search",
+  "aksi",
+  "animasi",
+  "drama",
+  "fantasi",
+  "horor",
+  "komedi",
+  "kriminal",
+  "misteri",
+  "romantis",
+  "thriller",
+  "beranda"
+]);
+async function fetchHtml(url) {
+  const res = await fetch(url, {
+    headers: {
+      "User-Agent": UA,
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+      Referer: BASE39 + "/"
+    },
+    redirect: "follow"
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} for ${url}`);
+  }
+  return res.text();
+}
+function absoluteUrl(href) {
+  if (!href) return "";
+  if (href.startsWith("http")) return href;
+  if (href.startsWith("//")) return "https:" + href;
+  return BASE39 + (href.startsWith("/") ? href : "/" + href);
+}
+function slugFromHref(href) {
+  try {
+    const u = new URL(absoluteUrl(href));
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (parts[0] === "genre") return "";
+    if (["movie", "series", "anime"].includes(parts[0]) && parts.length === 1) return "";
+    if (parts[0] === "page") return "";
+    return parts[parts.length - 1] || "";
+  } catch {
+    return "";
+  }
+}
+function parseDurationToMinutes(text3) {
+  if (!text3) return void 0;
+  const h = text3.match(/(\d+)\s*(?:j|h|jam)/i);
+  const m = text3.match(/(\d+)\s*(?:m|menit|min)/i);
+  const hours = h ? parseInt(h[1], 10) : 0;
+  const mins = m ? parseInt(m[1], 10) : 0;
+  const total = hours * 60 + mins;
+  return total > 0 ? total : void 0;
+}
+function parseRating(text3) {
+  const m = text3.match(/([\d.]+)/);
+  if (!m) return void 0;
+  const n = parseFloat(m[1]);
+  return Number.isFinite(n) ? n : void 0;
+}
+function parseYear(text3) {
+  const m = text3.match(/\b(19|20)\d{2}\b/);
+  return m ? parseInt(m[0], 10) : void 0;
+}
+function parseEpisodeCount(text3) {
+  const m = text3.match(/(\d+)\s*Eps?/i);
+  if (!m) return void 0;
+  const n = parseInt(m[1], 10);
+  return Number.isFinite(n) && n > 0 ? n : void 0;
+}
+function detectMediaType(card) {
+  if (card.find(".ng-b-movie").length > 0) return "movie";
+  if (card.find(".ng-b-series").length > 0) return "series";
+  if (card.find(".ng-b-anime").length > 0) return "anime";
+  const badge = card.find(".ng-badge").text();
+  if (/\bFilm\b/i.test(badge)) return "movie";
+  if (/\bSerial\b/i.test(badge)) return "series";
+  if (/\bAnime\b/i.test(badge)) return "anime";
+  return null;
+}
+function parseJsonLd($2) {
+  let meta;
+  let video;
+  $2('script[type="application/ld+json"]').each((_, el) => {
+    try {
+      const data2 = JSON.parse($2(el).html() || "");
+      if (data2["@type"] === "Movie" || data2["@type"] === "TVSeries") meta = data2;
+      if (data2["@type"] === "VideoObject") video = data2;
+    } catch {
+    }
+  });
+  return { meta, video };
+}
+function parseCard($2, el, filter4) {
+  const root2 = $2(el);
+  const card = root2.hasClass("ng-kartu") ? root2 : root2.find("a.ng-kartu").first();
+  if (!card.length) return null;
+  const href = card.attr("href");
+  if (!href) return null;
+  if (/\/genre\//i.test(href)) return null;
+  if (/\/(movie|series|anime)\/?$/i.test(href)) return null;
+  const slug = slugFromHref(href);
+  if (!slug || BLOCKED_SLUGS2.has(slug.toLowerCase())) return null;
+  const mediaType = detectMediaType(card);
+  if (!mediaType) return null;
+  if (filter4 !== "all" && mediaType !== filter4) return null;
+  const title = card.find(".ng-judul").first().text().trim() || card.attr("title")?.trim() || card.find("img").attr("alt")?.trim() || "";
+  if (!title || BLOCKED_SLUGS2.has(title.toLowerCase())) return null;
+  const img = card.find(".ng-poster img, img").first();
+  const cover = img.attr("src") || img.attr("data-src") || img.attr("data-lazy-src") || void 0;
+  const yearText = card.find(".ng-sub").first().text().trim();
+  const rateText = card.find(".ng-rate").first().text().trim();
+  const epsText = card.find(".ng-b-eps").first().text().trim() || card.find(".ng-badge").text();
+  const year = parseYear(yearText) || parseYear(title);
+  const episodes = mediaType === "movie" ? void 0 : parseEpisodeCount(epsText);
+  const kind = mediaType === "movie" ? "movie" : mediaType === "anime" ? "anime" : "series";
+  const item = {
+    id: slug,
+    sourceId: "nontongo",
+    kind,
+    mediaType,
+    title,
+    cover: cover ? absoluteUrl(cover) : void 0,
+    year,
+    rating: parseRating(rateText),
+    url: absoluteUrl(href),
+    status: "released"
+  };
+  if (episodes != null) {
+    item.episodes = episodes;
+    item.latestEpisode = episodes;
+    item.chapters = episodes;
+  }
+  return item;
+}
+function collectCards($2, filter4) {
+  const results = [];
+  const seen = /* @__PURE__ */ new Set();
+  const push = (el) => {
+    const item = parseCard($2, el, filter4);
+    if (item && !seen.has(item.id)) {
+      seen.add(item.id);
+      results.push(item);
+    }
+  };
+  let sectionRoot = null;
+  $2("*").each((_, el) => {
+    if (sectionRoot) return;
+    const t = $2(el).children().first().text() || $2(el).text();
+    if (/Semua Judul Terbaru/i.test(t) && t.length < 80) {
+      sectionRoot = $2(el);
+    }
+  });
+  if (sectionRoot) {
+    const scope = sectionRoot.parent();
+    const inScope = scope.find("a.ng-kartu");
+    if (inScope.length) {
+      inScope.each((_, el) => push(el));
+    } else {
+      let sib = sectionRoot.get(0)?.nextSibling;
+      let guard = 0;
+      while (sib && guard++ < 30) {
+        if (sib.type === "tag") {
+          const $sib = $2(sib);
+          const head = $sib.text().slice(0, 40);
+          if (/^(Film Terbaru|Serial Terbaru|Anime Terbaru|Rating)/i.test(head)) {
+            break;
+          }
+          $sib.find("a.ng-kartu").addBack("a.ng-kartu").each((_, el) => {
+            if (el.type === "tag") push(el);
+          });
+        }
+        sib = sib.nextSibling;
+      }
+    }
+  }
+  if (results.length === 0) {
+    $2("a.ng-kartu").each((_, el) => push(el));
+  }
+  return results;
+}
+function listUrl(filter4, page) {
+  const p = Math.max(1, page | 0);
+  if (filter4 === "movie") {
+    return p <= 1 ? `${BASE39}/movie/` : `${BASE39}/movie/page/${p}/`;
+  }
+  if (filter4 === "series") {
+    return p <= 1 ? `${BASE39}/series/` : `${BASE39}/series/page/${p}/`;
+  }
+  if (filter4 === "anime") {
+    return p <= 1 ? `${BASE39}/anime/` : `${BASE39}/anime/page/${p}/`;
+  }
+  return p <= 1 ? `${BASE39}/` : `${BASE39}/page/${p}/`;
+}
+var NontonGoMovieSource = class {
+  id = "nontongo";
+  name = "NontonGo";
+  kind = "movie";
+  baseUrl = BASE39;
+  supportsSearch = true;
+  supportsLatest = true;
+  supportsDownload = true;
+  async latest(page = 1, filter4 = "all") {
+    const url = listUrl(filter4, page);
+    const html3 = await fetchHtml(url);
+    const $2 = load(html3);
+    return collectCards($2, filter4);
+  }
+  async latestMovies(page = 1) {
+    return this.latest(page, "movie");
+  }
+  async search(query, page = 1, filter4 = "all") {
+    const q = encodeURIComponent(query.trim());
+    const p = Math.max(1, page | 0);
+    const url = p <= 1 ? `${BASE39}/?s=${q}` : `${BASE39}/page/${p}/?s=${q}`;
+    const html3 = await fetchHtml(url);
+    const $2 = load(html3);
+    return collectCards($2, filter4);
+  }
+  async detail(id) {
+    const slug = id.replace(/^\/+|\/+$/g, "");
+    const url = `${BASE39}/${slug}/`;
+    const html3 = await fetchHtml(url);
+    const $2 = load(html3);
+    const { meta: ld, video: ldVideo } = parseJsonLd($2);
+    let mediaType = "movie";
+    if ($2(".ng-b-series").length || ld?.["@type"] === "TVSeries") mediaType = "series";
+    else if ($2(".ng-b-anime").length) mediaType = "anime";
+    else if ($2(".ng-b-movie").length) mediaType = "movie";
+    else {
+      const head = $2("body").text().slice(0, 1500);
+      if (/\bSerial\b/i.test(head)) mediaType = "series";
+      else if (/\bAnime\b/i.test(head)) mediaType = "anime";
+    }
+    const title = ld?.name || $2("h1.ng-h1, h1").first().text().replace(/^Nonton\s+(Film|Serial|Anime)\s*/i, "").replace(/\s*Sub Indo.*$/i, "").trim() || $2("title").text().split(/[-|]/)[0].replace(/Nonton\s+(Film|Serial|Anime)/i, "").trim();
+    const cover = ld?.image || ldVideo?.thumbnailUrl || $2("#ng-play").attr("style")?.match(/url\(['"]?([^'")]+)/)?.[1] || $2('meta[property="og:image"]').attr("content");
+    const description = ld?.description || ldVideo?.description || $2('meta[name="description"]').attr("content") || void 0;
+    let genres = Array.isArray(ld?.genre) ? ld.genre : typeof ld?.genre === "string" ? [ld.genre] : [];
+    if (genres.length === 0) {
+      $2('a[href*="/genre/"]').each((_, el) => {
+        const g = $2(el).text().trim();
+        if (g && g.length < 30 && !genres.includes(g)) genres.push(g);
+      });
+    }
+    const metaLine = $2("h1").first().parent().text() || $2('[class*="meta"], .ng-meta').first().text() || "";
+    const year = ld?.datePublished ? parseInt(String(ld.datePublished).slice(0, 4), 10) : parseYear(metaLine);
+    const duration = mediaType === "movie" ? parseDurationToMinutes(metaLine) : void 0;
+    const rating = parseRating(
+      metaLine.match(/★\s*([\d.]+)/)?.[0] || metaLine
+    );
+    let episodes;
+    if (mediaType !== "movie") {
+      episodes = parseEpisodeCount($2(".ng-b-eps").first().text()) || parseEpisodeCount(metaLine);
+    }
+    let country;
+    let director;
+    let cast;
+    const bodyText = $2("body").text();
+    const countryM = bodyText.match(/Negara\s+([^\n]+)/i);
+    if (countryM) country = countryM[1].trim().split("\n")[0].trim();
+    const directorM = bodyText.match(/Sutradara\s+([^\n]+)/i);
+    if (directorM) director = directorM[1].trim().split("\n")[0].trim();
+    const castM = bodyText.match(/Pemeran\s+([^\n]+)/i);
+    if (castM) {
+      cast = castM[1].trim().split("\n")[0].split(",").map((s) => s.trim()).filter(Boolean);
+    }
+    const embedUrl = $2("#ng-player").attr("data-src")?.trim() || ldVideo?.embedUrl?.trim() || void 0;
+    const streams = [];
+    const servers = [];
+    if (embedUrl) {
+      const serverId = "1";
+      const serverName = this.guessServerName(embedUrl);
+      servers.push({ id: serverId, name: serverName, supportsDub: false });
+      streams.push({
+        serverId,
+        serverName,
+        type: "sub",
+        url: embedUrl,
+        embedUrl
+      });
+    }
+    $2(".ng-eps-t[data-src]").each((_, el) => {
+      const src = $2(el).attr("data-src")?.trim();
+      if (!src || streams.some((s) => s.embedUrl === src)) return;
+      const serverId = String(servers.length + 1);
+      const serverName = $2(el).text().trim() || this.guessServerName(src);
+      servers.push({ id: serverId, name: serverName });
+      streams.push({
+        serverId,
+        serverName,
+        type: "sub",
+        url: src,
+        embedUrl: src
+      });
+    });
+    const kind = mediaType === "movie" ? "movie" : mediaType === "anime" ? "anime" : "series";
+    const item = {
+      id: slug,
+      sourceId: this.id,
+      kind,
+      mediaType,
+      title: title || slug,
+      cover: cover ? absoluteUrl(cover) : void 0,
+      description: description || void 0,
+      genres: genres.length ? genres : void 0,
+      year,
+      duration,
+      rating,
+      country,
+      director,
+      cast,
+      servers: servers.length ? servers : void 0,
+      streams: streams.length ? streams : void 0,
+      url,
+      status: "released"
+    };
+    if (episodes != null) {
+      item.episodes = episodes;
+      item.latestEpisode = episodes;
+      item.chapters = episodes;
+    }
+    return item;
+  }
+  async streams(id) {
+    return (await this.detail(id)).streams || [];
+  }
+  guessServerName(embedUrl) {
+    try {
+      const host = new URL(embedUrl).hostname.replace(/^www\./, "");
+      if (host.includes("putarin")) return "Putarin";
+      if (host.includes("megaplay")) return "MegaPlay";
+      if (host.includes("filemoon")) return "Filemoon";
+      if (host.includes("streamtape")) return "Streamtape";
+      if (host.includes("dood")) return "Dood";
+      return host.split(".")[0] || "Server";
+    } catch {
+      return "Server";
+    }
+  }
+};
+var nontongoSource = new NontonGoMovieSource();
+
+// src/sources/movie/index.ts
+function asMovieTitle(item) {
+  return { ...item, kind: "movie" };
+}
+var nontongoMovieSource = {
+  id: nontongoSource.id,
+  name: nontongoSource.name,
+  kind: "movie",
+  supportsSearch: nontongoSource.supportsSearch,
+  supportsLatest: nontongoSource.supportsLatest,
+  supportsDownload: nontongoSource.supportsDownload,
+  async latest(page = 1) {
+    return (await nontongoSource.latest(page, "movie")).map(asMovieTitle);
+  },
+  async search(query, page = 1) {
+    return (await nontongoSource.search(query, page, "movie")).map(asMovieTitle);
+  },
+  async detail(id) {
+    return asMovieTitle(await nontongoSource.detail(id));
+  },
+  async streams(id) {
+    return nontongoSource.streams?.(id) || [];
+  }
+};
+var movieSources = {
+  nontongo: nontongoMovieSource
+};
+var MOVIE_SOURCE_IDS = new Set(Object.keys(movieSources));
+function getMovieSource(sourceId) {
+  const source = movieSources[sourceId.toLowerCase()];
+  if (!source) throw new Error(`Movie source "${sourceId}" not found.`);
+  return source;
+}
+function hasMovieSource(sourceId) {
+  return MOVIE_SOURCE_IDS.has(sourceId.toLowerCase());
+}
+function getAllMovieSources() {
+  return Object.values(movieSources);
+}
+function getMovieSourceList() {
+  return getAllMovieSources().map(({ id, name }) => ({ id, name }));
+}
+
 // src/db.ts
 var import_mongodb = __toESM(require_lib7());
 var client = null;
@@ -184048,6 +184445,55 @@ app.get("/anime/sources", (_req, res) => {
     res.json(getAnimeSourceList());
   } catch (e) {
     res.status(500).json({ error: e?.message || "failed" });
+  }
+});
+app.get("/movie/sources", (_req, res) => {
+  res.json(getMovieSourceList());
+});
+function requireMovieSource(req, res, next2) {
+  if (!hasMovieSource(req.params.sourceId)) {
+    return res.status(404).json({ error: `Unknown movie source "${req.params.sourceId}"` });
+  }
+  next2();
+}
+function movieIdFromWildcard(req) {
+  const raw = String(req.params[0] || "").replace(/^\/+|\/+$/g, "");
+  return raw ? `/${raw}` : "";
+}
+app.get("/movie/:sourceId/latest", requireMovieSource, async (req, res) => {
+  try {
+    const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
+    res.json(await getMovieSource(req.params.sourceId).latest(page));
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : "scraping failed" });
+  }
+});
+app.get("/movie/:sourceId/search", requireMovieSource, async (req, res) => {
+  const query = String(req.query.q || "").trim();
+  if (!query) return res.status(400).json({ error: "query is required" });
+  try {
+    const page = Math.max(1, parseInt(String(req.query.page || "1"), 10) || 1);
+    res.json(await getMovieSource(req.params.sourceId).search(query, page));
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : "scraping failed" });
+  }
+});
+app.get("/movie/:sourceId/detail/*", requireMovieSource, async (req, res) => {
+  const id = movieIdFromWildcard(req);
+  if (!id) return res.status(400).json({ error: "Invalid movie id" });
+  try {
+    res.json(await getMovieSource(req.params.sourceId).detail(id));
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : "scraping failed" });
+  }
+});
+app.get("/movie/:sourceId/streams/*", requireMovieSource, async (req, res) => {
+  const id = movieIdFromWildcard(req);
+  if (!id) return res.status(400).json({ error: "Invalid movie id" });
+  try {
+    res.json(await getMovieSource(req.params.sourceId).streams?.(id) || []);
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : "scraping failed" });
   }
 });
 function requireAnimeSource(req, res, next2) {

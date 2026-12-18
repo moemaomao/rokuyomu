@@ -27,6 +27,7 @@
 		BookMarked,
 		Download,
 		Clapperboard,
+		Film,
 		Play,
 		ChevronLeft,
 		ChevronRight,
@@ -68,9 +69,9 @@
 	};
 
 	let items = $state<LibraryEntry[]>([]);
-	let selectedDownloadCategory = $state<'comic' | 'novel' | 'anime'>('comic');
+	let selectedDownloadCategory = $state<'comic' | 'novel' | 'anime' | 'movie'>('comic');
 	let categoryItems = $derived(
-		selectedDownloadCategory === 'anime'
+		selectedDownloadCategory === 'anime' || selectedDownloadCategory === 'movie'
 			? []
 			: items.filter((item) => entryIsNovel(item) === (selectedDownloadCategory === 'novel'))
 	);
@@ -84,9 +85,32 @@
 	let busy = $state(false);
 	let offlineMangaCount = $state(0);
 	let offlineAnimeEpisodes = $state<OfflineAnimeEpisode[]>([]);
+	let offlineMovieEpisodes = $derived(
+		offlineAnimeEpisodes.filter((episode) => episode.contentType === 'movie')
+	);
+	let offlineMovieGroups = $derived.by(() => {
+		const groups = new Map<string, Omit<OfflineAnimeGroup, 'latestEpisode'>>();
+		for (const episode of offlineMovieEpisodes) {
+			const key = `${episode.sourceId}:${episode.animeId}`;
+			const group = groups.get(key) || {
+				key,
+				sourceId: episode.sourceId,
+				animeId: episode.animeId,
+				animeTitle: episode.animeTitle,
+				episodes: []
+			};
+			group.episodes.push(episode);
+			groups.set(key, group);
+		}
+		return Array.from(groups.values()).map((group) => {
+			const episodes = [...group.episodes].sort((a, b) => a.savedAt - b.savedAt);
+			return { ...group, episodes, latestEpisode: episodes[episodes.length - 1] };
+		});
+	});
 	let offlineAnimeGroups = $derived.by(() => {
 		const groups = new Map<string, Omit<OfflineAnimeGroup, 'latestEpisode'>>();
 		for (const episode of offlineAnimeEpisodes) {
+			if (episode.contentType === 'movie') continue;
 			const normalizedAnimeId = episode.animeId.replace(/^\/+|\/+$/g, '');
 			const key = `${episode.sourceId}:${normalizedAnimeId}`;
 			let group = groups.get(key);
@@ -711,7 +735,7 @@
 		activeAnimeEpisode = null;
 	}
 
-	function setDownloadCategory(category: 'comic' | 'novel' | 'anime') {
+	function setDownloadCategory(category: 'comic' | 'novel' | 'anime' | 'movie') {
 		if (category !== 'anime' && activeAnimeEpisode) closeOfflineAnimePlayer();
 		selectedDownloadCategory = category;
 	}
@@ -1453,7 +1477,7 @@
 	{/if}
 
 	<div
-		class="mx-auto mb-5 flex w-full max-w-md overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-zinc-700 dark:bg-zinc-900"
+		class="mx-auto mb-5 grid w-full max-w-2xl grid-cols-2 gap-1 rounded-xl border border-zinc-200 bg-zinc-100 p-1 sm:grid-cols-4 dark:border-zinc-700 dark:bg-zinc-900"
 		role="group"
 		aria-label="Filter downloads by category"
 	>
@@ -1461,7 +1485,7 @@
 			type="button"
 			onclick={() => setDownloadCategory('comic')}
 			aria-pressed={selectedDownloadCategory === 'comic'}
-			class="flex min-w-0 flex-1 items-center justify-center gap-0.5 rounded-lg px-1 py-2 text-sm font-semibold transition sm:gap-2 sm:px-3 {selectedDownloadCategory ===
+			class="flex min-w-0 items-center justify-center gap-1 rounded-lg px-2 py-2 text-sm font-semibold whitespace-nowrap transition sm:gap-2 sm:px-3 {selectedDownloadCategory ===
 			'comic'
 				? 'bg-violet-600 text-white shadow'
 				: 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}"
@@ -1480,7 +1504,7 @@
 			type="button"
 			onclick={() => setDownloadCategory('novel')}
 			aria-pressed={selectedDownloadCategory === 'novel'}
-			class="flex min-w-0 flex-1 items-center justify-center gap-0.5 rounded-lg px-1 py-2 text-sm font-semibold transition sm:gap-2 sm:px-3 {selectedDownloadCategory ===
+			class="flex min-w-0 items-center justify-center gap-1 rounded-lg px-2 py-2 text-sm font-semibold whitespace-nowrap transition sm:gap-2 sm:px-3 {selectedDownloadCategory ===
 			'novel'
 				? 'bg-amber-600 text-white shadow'
 				: 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}"
@@ -1499,7 +1523,7 @@
 			type="button"
 			onclick={() => setDownloadCategory('anime')}
 			aria-pressed={selectedDownloadCategory === 'anime'}
-			class="flex min-w-0 flex-1 items-center justify-center gap-0.5 rounded-lg px-1 py-2 text-sm font-semibold transition sm:gap-2 sm:px-3 {selectedDownloadCategory ===
+			class="flex min-w-0 items-center justify-center gap-1 rounded-lg px-2 py-2 text-sm font-semibold whitespace-nowrap transition sm:gap-2 sm:px-3 {selectedDownloadCategory ===
 			'anime'
 				? 'bg-sky-600 text-white shadow'
 				: 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}"
@@ -1514,9 +1538,48 @@
 				>{offlineAnimeGroups.length}</span
 			>
 		</button>
+		<button
+			type="button"
+			onclick={() => setDownloadCategory('movie')}
+			aria-pressed={selectedDownloadCategory === 'movie'}
+			class="flex min-w-0 items-center justify-center gap-1 rounded-lg px-2 py-2 text-sm font-semibold whitespace-nowrap transition sm:gap-2 sm:px-3 {selectedDownloadCategory ===
+			'movie'
+				? 'bg-emerald-600 text-white shadow'
+				: 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}"
+		>
+			<Film class="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+			<span class="min-w-0 truncate">Movie</span>
+			<span
+				class="shrink-0 rounded-full px-1 py-0.5 text-[10px] leading-none sm:px-1.5 {selectedDownloadCategory ===
+				'movie'
+					? 'bg-white/20 text-white'
+					: 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}"
+				>{offlineMovieGroups.length}</span
+			>
+		</button>
 	</div>
 
-	{#if selectedDownloadCategory === 'anime' && offlineAnimeEpisodes.length > 0}
+	{#if selectedDownloadCategory === 'movie'}
+		{#if offlineMovieGroups.length === 0}
+			<div class="py-16 text-center text-sm text-zinc-500">No offline Movie downloads yet.</div>
+		{:else}
+			<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+				{#each offlineMovieGroups as group (group.key)}
+					<div class="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/70">
+						{#if group.latestEpisode.cover}
+							<img src={group.latestEpisode.cover} alt={group.animeTitle} class="aspect-[2/3] w-full object-cover" />
+						{/if}
+						<div class="p-3">
+							<p class="line-clamp-2 text-sm font-semibold">{group.animeTitle}</p>
+							<p class="mt-1 text-xs text-zinc-400">{group.episodes.length} file</p>
+						</div>
+					</div>
+				{/each}
+			</div>
+		{/if}
+	{/if}
+
+	{#if selectedDownloadCategory === 'anime' && offlineAnimeGroups.length > 0}
 		<div class="mb-6">
 			<div class="grid grid-cols-3 gap-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
 				{#each offlineAnimeGroups as group (group.key)}
@@ -1616,7 +1679,7 @@
 	{/if}
 
 	{#if selectedDownloadCategory === 'anime'}
-		{#if offlineAnimeEpisodes.length === 0}
+		{#if offlineAnimeGroups.length === 0}
 			<div
 				class="flex flex-col items-center justify-center py-16 text-center text-zinc-500 dark:text-zinc-500"
 			>
@@ -1635,7 +1698,7 @@
 				Use <strong>Export offline manga</strong> above to copy them to your computer.
 			</p>
 		</div>
-	{:else if categoryItems.length === 0}
+	{:else if categoryItems.length === 0 && selectedDownloadCategory !== 'movie'}
 		<div
 			class="flex flex-col items-center justify-center py-16 text-center text-zinc-500 dark:text-zinc-500"
 		>

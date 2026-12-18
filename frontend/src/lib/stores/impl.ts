@@ -15,7 +15,7 @@ const COOKIE_LAST_COMIC = 'last_source_comic';
 const COOKIE_LAST_NOVEL = 'last_source_novel';
 const COOKIE_LAST_ANIME = 'last_source_anime';
 
-export type ContentKind = 'comic' | 'novel' | 'anime';
+export type ContentKind = 'comic' | 'novel' | 'anime' | 'movie';
 
 function writeCookie(name: string, value: string, maxAge = 31536000) {
 	if (!browser) return;
@@ -35,14 +35,20 @@ export function getImpl(): string | null {
 export function getLastSourceForKind(kind: ContentKind): string | null {
 	if (!browser) return null;
 	const key =
-		kind === 'novel' ? LAST_NOVEL_KEY : kind === 'anime' ? LAST_ANIME_KEY : LAST_COMIC_KEY;
+		kind === 'novel'
+			? LAST_NOVEL_KEY
+			: kind === 'anime'
+				? LAST_ANIME_KEY
+				: kind === 'movie'
+					? 'mikoroku-last-movie'
+					: LAST_COMIC_KEY;
 	return localStorage.getItem(key);
 }
 
 export function getLastKind(): ContentKind | null {
 	if (!browser) return null;
 	const storedKind = localStorage.getItem(LAST_KIND_KEY);
-	if (storedKind === 'comic' || storedKind === 'novel' || storedKind === 'anime') {
+	if (storedKind === 'comic' || storedKind === 'novel' || storedKind === 'anime' || storedKind === 'movie') {
 		return storedKind;
 	}
 
@@ -76,6 +82,8 @@ export function setImpl(implId: string, kind?: ContentKind): void {
 	} else if (resolvedKind === 'novel') {
 		localStorage.setItem(LAST_NOVEL_KEY, id);
 		writeCookie(COOKIE_LAST_NOVEL, id);
+	} else if (resolvedKind === 'movie') {
+		localStorage.setItem('mikoroku-last-movie', id);
 	} else {
 		localStorage.setItem(LAST_COMIC_KEY, id);
 		writeCookie(COOKIE_LAST_COMIC, id);
@@ -128,7 +136,7 @@ function parseCookieValue(cookieHeader: string | null, name: string): string | n
 
 export function parseLastKindFromCookie(cookieHeader: string | null): ContentKind | null {
 	const kind = parseCookieValue(cookieHeader, COOKIE_LAST_KIND);
-	return kind === 'comic' || kind === 'novel' || kind === 'anime' ? kind : null;
+	return kind === 'comic' || kind === 'novel' || kind === 'anime' || kind === 'movie' ? kind : null;
 }
 
 export function parseLastAnimeSourceFromCookie(cookieHeader: string | null): string | null {

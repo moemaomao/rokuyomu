@@ -5,6 +5,7 @@ import type {
 	AnimeDetails,
 	AnimeStreamSource
 } from '$lib/server/sources/types-anime';
+import type { MovieStream, MovieTitle } from '$lib/server/sources/types-movie';
 import {
 	getWorkerAnimeSource,
 	getWorkerSource,
@@ -112,6 +113,48 @@ export async function remoteAnimeSourceList(): Promise<Array<{ id: string; name:
 		throw new Error('No anime sources could be loaded from the scraper or worker.');
 	}
 	return [...sources, ...workerOnlySources];
+}
+
+export async function remoteMovieSourceList(): Promise<Array<{ id: string; name: string }>> {
+	return scraperFetch<Array<{ id: string; name: string }>>('/movie/sources');
+}
+
+export async function remoteLatestMovies(
+	sourceId: string,
+	page = 1
+): Promise<MovieTitle[]> {
+	return scraperFetch(
+		`/movie/${encodeURIComponent(sourceId)}/latest?${new URLSearchParams({ page: String(page) })}`
+	);
+}
+
+export async function remoteSearchMovies(
+	sourceId: string,
+	query: string,
+	page = 1
+): Promise<MovieTitle[]> {
+	const params = new URLSearchParams({ q: query, page: String(page) });
+	return scraperFetch(
+		`/movie/${encodeURIComponent(sourceId)}/search?${params.toString()}`
+	);
+}
+
+export async function remoteMovieDetails(
+	sourceId: string,
+	movieId: string
+): Promise<MovieTitle> {
+	return scraperFetch(
+		`/movie/${encodeURIComponent(sourceId)}/detail/${encodePathId(movieId)}`
+	);
+}
+
+export async function remoteMovieStreams(
+	sourceId: string,
+	movieId: string
+): Promise<MovieStream[]> {
+	return scraperFetch(
+		`/movie/${encodeURIComponent(sourceId)}/streams/${encodePathId(movieId)}`
+	);
 }
 
 export async function remoteLatestAnime(

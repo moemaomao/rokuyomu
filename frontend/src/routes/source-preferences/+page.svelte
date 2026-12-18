@@ -7,6 +7,7 @@
 		BookMarked,
 		BookOpen,
 		Clapperboard,
+		Film,
 		LayoutGrid,
 		Rows3
 	} from 'lucide-svelte';
@@ -28,8 +29,9 @@
 
 	const MAX_PREFERRED = 4;
 
-	type ContentKind = 'comic' | 'novel' | 'anime';
+	type ContentKind = 'comic' | 'novel' | 'anime' | 'movie';
 	const animeSourceIds = $derived(new Set(data.animeSources.map((source) => source.id)));
+	const movieSourceIds = $derived(new Set(data.movieSources.map((source) => source.id)));
 
 	let preferred = $state<string[]>([]);
 	let homeLayout = $state<HomeLayout>('merged');
@@ -46,10 +48,12 @@
 	let filteredSources = $derived(
 		selectedKind === 'anime'
 			? data.animeSources
-			: data.sources.filter((s) => {
-					const isNovel = isNovelSource(s.id);
-					return selectedKind === 'novel' ? isNovel : !isNovel;
-				})
+			: selectedKind === 'movie'
+				? data.movieSources
+				: data.sources.filter((s) => {
+						const isNovel = isNovelSource(s.id);
+						return selectedKind === 'novel' ? isNovel : !isNovel;
+					})
 	);
 
 	let grouped = $derived(groupSourcesByLang(filteredSources));
@@ -57,6 +61,7 @@
 	let preferredInKind = $derived(
 		preferred.filter((id) => {
 			if (selectedKind === 'anime') return animeSourceIds.has(id);
+			if (selectedKind === 'movie') return movieSourceIds.has(id);
 			const isNovel = isNovelSource(id);
 			return selectedKind === 'novel' ? isNovel : !isNovel;
 		})
@@ -140,6 +145,10 @@
 		} catch {}
 		saved = true;
 		setTimeout(() => {
+			if (selectedKind === 'movie') {
+				window.location.href = '/movie';
+				return;
+			}
 			const params = new URLSearchParams();
 			if (selectedKind !== 'comic') params.set('kind', selectedKind);
 			window.location.href = params.toString() ? `/?${params}` : '/';
@@ -161,6 +170,7 @@
 	function selectNone() {
 		preferred = preferred.filter((id) => {
 			if (selectedKind === 'anime') return !animeSourceIds.has(id);
+			if (selectedKind === 'movie') return !movieSourceIds.has(id);
 			const isNovel = isNovelSource(id);
 			return selectedKind === 'novel' ? !isNovel : isNovel;
 		});
@@ -180,7 +190,7 @@
 		<div>
 			<h1 class="text-xl font-bold sm:text-2xl">Source Preferences</h1>
 			<p class="mt-0.5 text-sm {isDarkMode ? 'text-zinc-400' : 'text-zinc-500'}">
-				Choose up to {MAX_PREFERRED} sources across Comic, Novel, and Anime for the homepage.
+				Choose up to {MAX_PREFERRED} sources across Comic, Novel, Anime, and Movie for the homepage.
 				Pick layout: merged (mixed titles) or sectioned (one section per source, 24 titles each).
 			</p>
 		</div>
@@ -237,15 +247,15 @@
 		</p>
 	</div>
 
-	<!-- Switch Comic | Novel | Anime -->
+	<!-- Switch Comic | Novel | Anime | Movie -->
 	<div
-		class="mb-5 flex w-full max-w-md overflow-hidden rounded-xl border p-1
+		class="mb-5 grid w-full max-w-2xl grid-cols-2 gap-1 rounded-xl border p-1 sm:grid-cols-4
 			{isDarkMode ? 'border-zinc-700 bg-zinc-900' : 'border-zinc-200 bg-zinc-100'}"
 	>
 		<button
 			type="button"
 			onclick={() => setKind('comic')}
-			class="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition
+			class="flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-2 py-2 text-sm font-semibold transition sm:px-3
 				{selectedKind === 'comic'
 					? 'bg-violet-600 text-white shadow'
 					: isDarkMode
@@ -258,7 +268,7 @@
 		<button
 			type="button"
 			onclick={() => setKind('novel')}
-			class="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition
+			class="flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-2 py-2 text-sm font-semibold transition sm:px-3
 				{selectedKind === 'novel'
 					? 'bg-amber-600 text-white shadow'
 					: isDarkMode
@@ -271,7 +281,7 @@
 		<button
 			type="button"
 			onclick={() => setKind('anime')}
-			class="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition
+			class="flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-2 py-2 text-sm font-semibold transition sm:px-3
 				{selectedKind === 'anime'
 					? 'bg-sky-600 text-white shadow'
 					: isDarkMode
@@ -280,6 +290,19 @@
 		>
 			<Clapperboard class="h-4 w-4" />
 			Anime
+		</button>
+		<button
+			type="button"
+			onclick={() => setKind('movie')}
+			class="flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-2 py-2 text-sm font-semibold transition sm:px-3
+				{selectedKind === 'movie'
+					? 'bg-emerald-600 text-white shadow'
+					: isDarkMode
+						? 'text-zinc-400 hover:text-zinc-200'
+						: 'text-zinc-500 hover:text-zinc-800'}"
+		>
+			<Film class="h-4 w-4" />
+			Movie
 		</button>
 	</div>
 
@@ -321,7 +344,9 @@
 					? 'Belum ada source novel terdaftar. Tambahkan di novelSources.ts + sources registry.'
 					: selectedKind === 'anime'
 						? data.animeSourcesError || 'Belum ada source anime terdaftar.'
-						: 'Tidak ada source comic.'}
+						: selectedKind === 'movie'
+							? data.movieSourcesError || 'Belum ada source movie terdaftar.'
+							: 'Tidak ada source comic.'}
 			</p>
 		{:else}
 			{#each Object.entries(grouped) as [langKey, items]}

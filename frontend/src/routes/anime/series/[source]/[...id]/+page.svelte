@@ -644,6 +644,7 @@
 				animeId: data.anime.id,
 				episodeId: episode.id,
 				animeTitle: data.anime.title,
+				contentType: 'anime',
 				cover: data.anime.cover || '',
 				episodeTitle: episode.title || `Episode ${episode.number}`,
 				episodeNumber: episode.number,
