@@ -47,6 +47,9 @@ add('zonatmo lectortmo', meta('es', 'ES'));
 // Chinese / CN
 add('mangacopy jmcomic manhuagui', meta('cn', 'CN'));
 
+// Russian / RU
+add('okru', meta('ru', 'RU'));
+
 // Multilingual / Multi
 add('mangadex mangafire', meta('un', 'Multi'));
 
@@ -68,6 +71,7 @@ export const LANG_LABELS: Record<string, string> = {
 	ID: 'Indonesian',
 	ES: 'Spanish',
 	CN: 'Chinese',
+	RU: 'Russian',
 	Multi: 'Multilingual'
 };
 
@@ -103,7 +107,7 @@ export function groupSourcesByLang<T extends { id: string; name?: string }>(sour
 		groups[key].sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id));
 	}
 
-	const order = ['Multi', 'JP', 'EN', 'ID', 'ES', 'CN'];
+	const order = ['Multi', 'JP', 'EN', 'ID', 'ES', 'CN', 'RU'];
 	const sorted: Record<string, T[]> = {};
 	for (const k of order) if (groups[k]) sorted[k] = groups[k];
 	for (const k of Object.keys(groups).sort()) if (!sorted[k]) sorted[k] = groups[k];
