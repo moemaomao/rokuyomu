@@ -183955,19 +183955,14 @@ var BLOCKED_SLUGS2 = /* @__PURE__ */ new Set([
   "beranda"
 ]);
 async function fetchHtml(url) {
-  const res = await fetch(url, {
+  return fetchWithCf(url, {
     headers: {
       "User-Agent": UA,
       Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
       Referer: BASE39 + "/"
-    },
-    redirect: "follow"
+    }
   });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} for ${url}`);
-  }
-  return res.text();
 }
 function absoluteUrl(href) {
   if (!href) return "";
@@ -184156,7 +184151,7 @@ var NontonGoMovieSource = class {
   async search(query, page = 1, filter4 = "all") {
     const q = encodeURIComponent(query.trim());
     const p = Math.max(1, page | 0);
-    const url = p <= 1 ? `${BASE39}/?s=${q}` : `${BASE39}/page/${p}/?s=${q}`;
+    const url = p <= 1 ? `${BASE39}/?s=${q}` : `${BASE39}/?s=${q}&page=${p}`;
     const html3 = await fetchHtml(url);
     const $2 = load(html3);
     return collectCards($2, filter4);

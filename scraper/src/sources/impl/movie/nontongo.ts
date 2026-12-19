@@ -17,6 +17,7 @@
 
 import * as cheerio from 'cheerio';
 import type { Element } from 'domhandler';
+import { fetchWithCf } from '../../../lib/fetchWithCf';
 
 export type NontonGoKind = 'movie' | 'series' | 'anime';
 
@@ -103,21 +104,14 @@ const BLOCKED_SLUGS = new Set([
 ]);
 
 async function fetchHtml(url: string): Promise<string> {
-  const res = await fetch(url, {
+  return fetchWithCf(url, {
     headers: {
       'User-Agent': UA,
       Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
       Referer: BASE + '/',
-    },
-    redirect: 'follow',
+    }
   });
-
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} for ${url}`);
-  }
-
-  return res.text();
 }
 
 function absoluteUrl(href: string): string {
@@ -372,7 +366,7 @@ export class NontonGoMovieSource implements IMovieSource {
     const q = encodeURIComponent(query.trim());
     const p = Math.max(1, page | 0);
     const url =
-      p <= 1 ? `${BASE}/?s=${q}` : `${BASE}/page/${p}/?s=${q}`;
+      p <= 1 ? `${BASE}/?s=${q}` : `${BASE}/?s=${q}&page=${p}`;
 
     const html = await fetchHtml(url);
     const $ = cheerio.load(html);
