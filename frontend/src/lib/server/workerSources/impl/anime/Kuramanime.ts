@@ -1,18 +1,17 @@
 /**
- * Kuramanime (v20.kuramanime.ing)
+ * Kuramanime
  *
- * Latest  : /  (section latest / product__item)  &  /quick/ongoing?order_by=updated&page={n}
+ * Domain chain (Dec 2026):
+ *   v20.kuramanime.ing → kuramalink.app → s3.kuramanime.bet → v21.kuramanime.bet
+ * Active base: https://v21.kuramanime.bet
+ *
+ * Latest  : /  &  /quick/ongoing?order_by=updated&page={n}
  * Search  : /anime?search={q}&order_by=latest&page={n}
  * Detail  : /anime/{id}/{slug}
  * Episode : /anime/{id}/{slug}/episode/{n}
- * Streams : iframe player (same as site) + select#changeServer + download links
- *
- * ID format:
- *   anime   : /anime/{id}/{slug}
- *   episode : /anime/{id}/{slug}/episode/{n}
+ * Streams : select#changeServer + pageToken auth + iframe/video + downloads
  *
  * CF: BaseAnimeSource.fetchHtml → fetchWithCf (Byparr + cookie jar)
- * Target homepage: ~24 judul dari latest update / ongoing
  */
 
 import * as cheerio from 'cheerio';
@@ -30,11 +29,12 @@ import type {
 export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 	id = 'kuramanime';
 	name = 'Kuramanime';
-	baseUrl = 'https://v20.kuramanime.ing';
+	baseUrl = 'https://v21.kuramanime.bet';
 
 	private readonly targetPerPage = 24;
 	private readonly FALLBACK_AUTH = 'kJuHHkaqcBFXiGMHQf6bJw8YAyDcwGD8Ur';
 	private cachedAuth: string | null = null;
+
 	private absUrl(url: string): string {
 		if (!url) return '';
 		if (url.startsWith('http')) return url;
@@ -143,13 +143,10 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			.trim();
 	}
 
-	// ── Latest (homepage / ongoing) ─────────────────────────────────────────
+	// ── Latest ──────────────────────────────────────────────────────────────
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
-		const path =
-			p <= 1
-				? '/'
-				: `/quick/ongoing?order_by=updated&page=${p}`;
+		const path = p <= 1 ? '/' : `/quick/ongoing?order_by=updated&page=${p}`;
 
 		const html = await this.fetchHtml(path);
 		const $ = cheerio.load(html);
@@ -179,8 +176,12 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			);
 
 			const epBadgeText =
-				$el.find('div.ep span, .ep, .episode, .badge').first().text().replace(/\s+/g, ' ').trim() ||
-				'';
+				$el
+					.find('div.ep span, .ep, .episode, .badge')
+					.first()
+					.text()
+					.replace(/\s+/g, ' ')
+					.trim() || '';
 			const latestEpisode = this.parseEpisodeNumber(epBadgeText, href) || undefined;
 
 			let status: string | undefined;
@@ -207,7 +208,7 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			).each((_, el) => pushCard($(el)));
 		}
 
-		return out.slice(0, this.targetPerPage * (p === 1 ? 1 : 1));
+		return out.slice(0, this.targetPerPage);
 	}
 
 	// ── Search ──────────────────────────────────────────────────────────────
@@ -338,7 +339,11 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 
 		const score =
 			$('[itemprop="ratingValue"]').first().text().trim() ||
-			$('.ratingvalue, .score, .rtg, .anime__details__rating').first().text().replace(/[^\d.]/g, '').trim();
+			$('.ratingvalue, .score, .rtg, .anime__details__rating')
+				.first()
+				.text()
+				.replace(/[^\d.]/g, '')
+				.trim();
 		if (score && /^\d+(\.\d+)?$/.test(score)) setMeta('score', score);
 
 		if (meta['status']) {
@@ -350,7 +355,9 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 					s === 'selesai' || s === 'complete' || s === 'finished'
 						? 'Completed'
 						: s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
-			} else if (st.length > 30) delete meta['status'];
+			} else if (st.length > 30) {
+				delete meta['status'];
+			}
 		}
 
 		if (meta['type']) {
@@ -401,7 +408,9 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 
 		if (!genres.length) {
 			const blob = $('.anime__details__widget, .anime__details__text, .info').text();
-			const m = blob.match(/Genre\s*:?\s*([A-Za-z0-9][A-Za-z0-9\s,/&-]{2,120}?)(?:\n|Status|Type|Tipe|Studio|Score|Episode|$)/i);
+			const m = blob.match(
+				/Genre\s*:?\s*([A-Za-z0-9][A-Za-z0-9\s,/&-]{2,120}?)(?:\n|Status|Type|Tipe|Studio|Score|Episode|$)/i
+			);
 			if (m?.[1]) {
 				for (const part of m[1].split(/[,|/]/)) add(part);
 			}
@@ -424,7 +433,9 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				.first()
 				.text()
 				.replace(/\s*Sub Indo\s*$/i, '')
-				.trim() || seriesPath.split('/').pop() || seriesPath;
+				.trim() ||
+			seriesPath.split('/').pop() ||
+			seriesPath;
 
 		const cover = this.absUrl(
 			$('meta[property="og:image"]').attr('content') ||
@@ -432,12 +443,11 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				this.imgSrc($('.anime__details__pic img, .thumb img, .poster img').first())
 		);
 
-		const description =
-			$('.anime__details__text > p, .anime__details__text p, .sinopsis, .desc')
-				.first()
-				.text()
-				.replace(/\s+/g, ' ')
-				.trim();
+		const description = $('.anime__details__text > p, .anime__details__text p, .sinopsis, .desc')
+			.first()
+			.text()
+			.replace(/\s+/g, ' ')
+			.trim();
 
 		const meta = this.extractMeta($);
 		const status = meta['status'] || undefined;
@@ -459,7 +469,7 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 		const seenEp = new Set<string>();
 
 		const collectEpisodes = ($root: cheerio.CheerioAPI | cheerio.Cheerio<any>) => {
-			const $doc = 'load' in $root ? $root : cheerio.load($.html());
+			const $doc = 'load' in $root ? ($root as cheerio.CheerioAPI) : cheerio.load($.html());
 			const selectors = [
 				'#episodeLists a.btn, #episodeLists a.ep-button, a.ep-button',
 				'#animeEpisodes a',
@@ -473,7 +483,8 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				const href = $a.attr('href') || '';
 				if (!href || !/episode/i.test(href)) return;
 				const id = this.cleanId(href);
-				if (seenEp.has(id) || id.includes('/anime/') && !/\/episode\//i.test(id)) return;
+				if (seenEp.has(id)) return;
+				if (id.includes('/anime/') && !/\/episode\//i.test(id)) return;
 				seenEp.add(id);
 
 				const epTitle = $a.text().replace(/\s+/g, ' ').trim() || `Episode ${id}`;
@@ -490,8 +501,7 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 
 		const dataContent = $('#episodeLists').attr('data-content') || '';
 		if (dataContent.trim()) {
-			const $eps = cheerio.load(dataContent);
-			collectEpisodes($eps);
+			collectEpisodes(cheerio.load(dataContent));
 		}
 		collectEpisodes($);
 
@@ -707,6 +717,14 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			pushStream(`${labelPrefix} ${i + 1}`, src);
 		});
 
+		$('[data-src*="http"], [data-url*="http"]').each((i, el) => {
+			const src = ($(el).attr('data-src') || $(el).attr('data-url') || '').trim();
+			if (!src || /chatango|discord|ads/i.test(src)) return;
+			if (/\.(mp4|m3u8|mkv)(\?|$)/i.test(src) || /embed|player|filemoon|stream/i.test(src)) {
+				pushStream(`${labelPrefix} data ${i + 1}`, src);
+			}
+		});
+
 		this.collectDownloadsFromHtml($, pushStream);
 	}
 
@@ -749,7 +767,7 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			.map((_, el) => ($(el).attr('value') || '').trim())
 			.get()
 			.filter(Boolean);
-	
+
 		const preferredOrder = [
 			'filemoon',
 			'filelions',
@@ -766,7 +784,7 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			...servers.filter((s) => !preferredOrder.includes(s))
 		];
 		if (!uniqueServers.length) {
-			uniqueServers = ['kuramadrive', 'archive'];
+			uniqueServers = ['kuramadrive', 'archive', 'archive-v2', 'filemoon'];
 		}
 
 		try {
@@ -783,15 +801,16 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				try {
 					const jsText = await this.cfFetch(`/assets/js/${kk}.js`);
 					const parsed = this.parseAssetsFromJs(jsText);
-					if (parsed.pageTokenKey) assets = { ...assets, ...parsed };
+					if (parsed.pageTokenKey || parsed.authRouteParam) {
+						assets = { ...assets, ...parsed };
+					}
 				} catch {
 					/* ignore missing config */
 				}
 			}
 
 			const tokenAuthPath =
-				$('input#tokenAuthJs').attr('value')?.trim() ||
-				`/storage/leviathan.js?v=${Date.now()}`;
+				$('input#tokenAuthJs').attr('value')?.trim() || `/storage/leviathan.js?v=${Date.now()}`;
 			const authScriptUrl = tokenAuthPath.startsWith('http')
 				? tokenAuthPath
 				: this.absUrl(tokenAuthPath);
@@ -880,11 +899,7 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 						postHtml &&
 						!/just a moment|cf-browser-verification|challenge-platform/i.test(postHtml)
 					) {
-						const before = streams.length;
 						this.extractPlayerFromHtml(postHtml, pushStream, server);
-						if (streams.length === before && /kuramadrive/i.test(server)) {
-							continue;
-						}
 					}
 				} catch {
 					/* skip server */
@@ -907,7 +922,7 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				}
 			}
 		} catch {
-		}
+	}
 
 		if (streams.length === 0) {
 			this.collectDownloadsFromHtml($, pushStream);
