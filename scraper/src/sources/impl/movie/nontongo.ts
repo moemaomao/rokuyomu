@@ -270,6 +270,7 @@ function collectCards(
 ): NontonGoTitle[] {
   const results: NontonGoTitle[] = [];
   const seen = new Set<string>();
+
   const push = (el: Element) => {
     const item = parseCard($, el, filter);
     if (item && !seen.has(item.id)) {
@@ -278,8 +279,15 @@ function collectCards(
     }
   };
 
-  let sectionRoot: cheerio.Cheerio<Element> | null = null;
+  // Prioritas: grid yang ada di page (movie/series/anime/search)
+  const gridCards = $('.ng-grid a.ng-kartu, a.ng-kartu');
+  if (gridCards.length > 0) {
+    gridCards.each((_, el) => push(el));
+    if (results.length > 0) return results;
+  }
 
+  // Fallback lama: cari section "Semua Judul Terbaru" (hanya homepage)
+  let sectionRoot: cheerio.Cheerio<Element> | null = null;
   $('*').each((_, el) => {
     if (sectionRoot) return;
     const t = $(el).children().first().text() || $(el).text();
@@ -310,11 +318,6 @@ function collectCards(
         sib = sib.nextSibling;
       }
     }
-  }
-
-  // 2) Fallback: entire page
-  if (results.length === 0) {
-    $('a.ng-kartu').each((_, el) => push(el));
   }
 
   return results;
@@ -359,19 +362,22 @@ export class NontonGoMovieSource implements IMovieSource {
   }
 
   async search(
-    query: string,
-    page = 1,
-    filter: NontonGoKind | 'all' = 'all'
-  ): Promise<NontonGoTitle[]> {
-    const q = encodeURIComponent(query.trim());
-    const p = Math.max(1, page | 0);
-    const url =
-      p <= 1 ? `${BASE}/?s=${q}` : `${BASE}/?s=${q}&page=${p}`;
+  query: string,
+  page = 1,
+  filter: NontonGoKind | 'all' = 'all'
+): Promise<NontonGoTitle[]> {
+  const q = encodeURIComponent(query.trim());
+  const p = Math.max(1, page | 0);
 
-    const html = await fetchHtml(url);
-    const $ = cheerio.load(html);
-    return collectCards($, filter);
-  }
+  const url =
+    p <= 1
+      ? `${BASE}/?s=${q}`
+      : `${BASE}/page/${p}/?s=${q}`;
+
+  const html = await fetchHtml(url);
+  const $ = cheerio.load(html);
+  return collectCards($, filter);
+}
 
   async detail(id: string): Promise<NontonGoTitle> {
     const slug = id.replace(/^\/+|\/+$/g, '');
