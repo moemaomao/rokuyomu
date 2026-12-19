@@ -279,6 +279,20 @@ app.get('/:sourceId/latest', async (req, res) => {
     const lang = String(req.query.lang || 'all');
     const type = String(req.query.type || 'all');
     const q = String(req.query.q || '').trim();
+    if (hasMovieSource(sourceId)) {
+      const key = cacheKey(sourceId, q ? 'movie/search' : 'movie/latest', {
+        page,
+        ...(q ? { q } : {})
+      });
+      const cached = await getCachedScrape(key);
+      if (cached !== undefined) return res.json(cached);
+      const source = getMovieSource(sourceId);
+      const data = q ? await source.search(q, page) : await source.latest(page);
+      const result = Array.isArray(data) ? data : [];
+      await persistCachedScrape(key, result);
+      return res.json(result);
+    }
+
     const key = cacheKey(sourceId, q ? 'manga/search' : 'manga/latest', {
       page,
       lang,

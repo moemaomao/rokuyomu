@@ -1429,7 +1429,9 @@
 					? 'Latest Preferred Sources'
 					: isAnimeBrowse
 						? 'Latest Anime'
-						: 'Latest Manga'}
+						: isMovieBrowse
+							? 'Latest Movie'
+							: 'Latest Manga'}
 			</span>
 			<div class="h-px flex-1 {isDarkMode ? 'bg-zinc-800' : 'bg-zinc-300'}"></div>
 		</div>
@@ -1443,7 +1445,9 @@
 						? 'Loading preferred source cards'
 						: isAnimeBrowse
 							? 'Loading anime cards'
-							: 'Loading manga cards'
+							: isMovieBrowse
+								? 'Loading movie cards'
+								: 'Loading manga cards'
 				}
 				aria-busy="true"
 			>
