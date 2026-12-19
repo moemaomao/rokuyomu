@@ -851,6 +851,11 @@
 		return `/anime/series/${episode.sourceId}${id}`;
 	}
 
+	function movieHref(episode: OfflineAnimeEpisode) {
+		const id = episode.animeId.startsWith('/') ? episode.animeId : `/${episode.animeId}`;
+		return `/movie/${episode.sourceId}${id}`;
+	}
+
 	function animeCover(episode: OfflineAnimeEpisode): string {
 		if (episode.cover) return episode.cover;
 		const normalizeId = (id: string) => id.replace(/^\/+|\/+$/g, '');
@@ -1583,7 +1588,9 @@
 				{#each offlineMovieGroups as group (group.key)}
 					<div class="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900/70">
 						{#if group.latestEpisode.cover}
-							<img src={group.latestEpisode.cover} alt={group.animeTitle} class="aspect-[2/3] w-full object-cover" />
+							<a href={movieHref(group.latestEpisode)} aria-label="Open {group.animeTitle}">
+								<img src={group.latestEpisode.cover} alt={group.animeTitle} class="aspect-[2/3] w-full object-cover" />
+							</a>
 						{/if}
 						<div class="p-3">
 							<p class="line-clamp-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">{group.animeTitle}</p>
