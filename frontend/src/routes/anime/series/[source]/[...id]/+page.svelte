@@ -2,7 +2,7 @@
 	import type { PageData } from './$types';
 	import Hls from 'hls.js';
 	import { onMount, tick } from 'svelte';
-	import { SvelteMap, SvelteURLSearchParams } from 'svelte/reactivity';
+	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import {
 		ArrowDownWideNarrow,
 		Bookmark,
@@ -48,17 +48,17 @@
 		markChapterRead
 	} from '$lib/utils/readChapters';
 	import {
-		getLibraryDir,
 		getLibraryFolderStatus,
 		getLibraryRoot,
 		pickLibraryRoot,
-		requestStoredLibraryRoot,
-		sanitizePathSegment,
-		saveAnimeMetaToDisk,
-		saveCoverToDisk
+		requestStoredLibraryRoot
 	} from '$lib/utils/localFs';
-	import { fetchCoverBlob } from '$lib/utils/cacheCover';
-	import { downloadEpisodeToDisk, isLikelyVideoFile } from '$lib/utils/offlineEpisode';
+	import { isLikelyVideoFile } from '$lib/utils/offlineEpisode';
+	import {
+		backgroundEpisodeDownloads,
+		startBackgroundEpisodeDownload,
+		type BackgroundEpisodeDownloadRequest
+	} from '$lib/stores/backgroundEpisodeDownloads';
 	import coverNotFound from '$lib/assets/cover not found.jpg';
 	import type { AnimeEpisode, AnimeStreamSource } from '$lib/server/sources/types-anime';
 	import {
@@ -106,8 +106,30 @@
 	let showMobileSynopsis = $state(false);
 	let activeEpisodeTab = $state<'episodes' | 'offline'>('episodes');
 	let offlineEpisodes = $state<OfflineAnimeEpisode[]>([]);
-	let downloadingEpisodes = $state<Set<string>>(new Set());
-	let downloadProgress = new SvelteMap<string, number>();
+	let downloadingEpisodes = $derived(
+		new Set(
+			$backgroundEpisodeDownloads
+				.filter(
+					(download) =>
+						download.status === 'downloading' &&
+						download.sourceId === data.source &&
+						download.animeId === data.anime.id
+				)
+				.map((download) => download.episodeId)
+		)
+	);
+	let downloadProgress = $derived(
+		new Map(
+			$backgroundEpisodeDownloads
+				.filter(
+					(download) =>
+						download.status === 'downloading' &&
+						download.sourceId === data.source &&
+						download.animeId === data.anime.id
+				)
+				.map((download) => [download.episodeId, download.progress] as const)
+		)
+	);
 	let episodeDownloadError = $state('');
 	let downloadSelectionEpisode = $state<AnimeEpisode | null>(null);
 	let downloadSelectionStreams = $state<AnimeStreamSource[]>([]);
@@ -116,6 +138,9 @@
 	let downloadSelectionRequest = 0;
 	let permissionPromptEpisode = $state<AnimeEpisode | null>(null);
 	let permissionPromptStream = $state<AnimeStreamSource | null>(null);
+	let permissionPromptRequest = $state<Omit<BackgroundEpisodeDownloadRequest, 'rootHandle'> | null>(
+		null
+	);
 	let permissionPromptStatus = $state<'unlinked' | 'permission-needed'>('unlinked');
 	let permissionPromptBusy = $state(false);
 	let permissionPromptMessage = $state('');
@@ -274,13 +299,6 @@
 		);
 	}
 
-	function markEpisodeDownloading(episodeId: string, downloading: boolean) {
-		const next = new Set(downloadingEpisodes);
-		if (downloading) next.add(episodeId);
-		else next.delete(episodeId);
-		downloadingEpisodes = next;
-	}
-
 	function toStreamProxy(url: string, referer?: string): string {
 		if (/^(blob:|data:)/i.test(url) || /^\/api\/stream-proxy(?:\?|$)/i.test(url)) return url;
 		const params = new URLSearchParams({ url });
@@ -358,47 +376,6 @@
 		}
 
 		el.src = playUrl;
-	}
-
-	function getOfflineVideoFormat(stream: AnimeStreamSource) {
-		if (stream.type === 'hls' || /\.m3u8(?:[?#]|$)/i.test(stream.url)) {
-			return { extension: 'ts', mimeType: 'video/mp2t' };
-		}
-
-		let candidate = stream.url;
-		for (let depth = 0; depth < 4; depth++) {
-			try {
-				const parsed = new URL(candidate, 'https://rokuyomu.invalid');
-				const nestedUrl =
-					parsed.searchParams.get('url') ||
-					parsed.searchParams.get('file') ||
-					parsed.searchParams.get('src');
-				if (nestedUrl) {
-					candidate = nestedUrl;
-					continue;
-				}
-
-				const fileName = parsed.searchParams.get('filename') || parsed.pathname;
-				const extension = fileName.match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase();
-				if (extension === 'webm') return { extension, mimeType: 'video/webm' };
-				if (extension === 'mkv') return { extension, mimeType: 'video/x-matroska' };
-				if (extension === 'ts') return { extension, mimeType: 'video/mp2t' };
-				break;
-			} catch {
-				break;
-			}
-		}
-
-		const contentType =
-			stream.headers?.['Content-Type'] || stream.headers?.['content-type'] || '';
-		if (contentType.toLowerCase().includes('webm')) {
-			return { extension: 'webm', mimeType: 'video/webm' };
-		}
-		if (contentType.toLowerCase().includes('matroska')) {
-			return { extension: 'mkv', mimeType: 'video/x-matroska' };
-		}
-
-		return { extension: 'mp4', mimeType: 'video/mp4' };
 	}
 
 	async function loadEpisodeStreams(episode: AnimeEpisode): Promise<AnimeStreamSource[]> {
@@ -490,13 +467,42 @@
 		if (permissionPromptBusy) return;
 		permissionPromptEpisode = null;
 		permissionPromptStream = null;
+		permissionPromptRequest = null;
 		permissionPromptMessage = '';
+	}
+
+	function createBackgroundDownloadRequest(
+		episode: AnimeEpisode,
+		stream: AnimeStreamSource
+	): Omit<BackgroundEpisodeDownloadRequest, 'rootHandle'> {
+		return {
+			sourceId: data.source,
+			contentType: 'anime',
+			anime: {
+				id: data.anime.id,
+				title: data.anime.title,
+				cover: data.anime.cover,
+				description: data.anime.description,
+				genres: [...data.anime.genres],
+				status: data.anime.status,
+				type: data.anime.type,
+				year: data.anime.year,
+				latestEpisode: data.anime.latestEpisode,
+				updatedAt: data.anime.updatedAt
+			},
+			episode: { ...episode },
+			stream: {
+				...stream,
+				headers: stream.headers ? { ...stream.headers } : undefined
+			}
+		};
 	}
 
 	async function downloadEpisode(episode: AnimeEpisode, stream: AnimeStreamSource) {
 		if (downloadingEpisodes.has(episode.id) || episodeIsOffline(episode)) return;
 
 		episodeDownloadError = '';
+		const request = createBackgroundDownloadRequest(episode, stream);
 		try {
 			const rootHandle = await getLibraryRoot();
 			if (!rootHandle) {
@@ -509,11 +515,12 @@
 				permissionPromptMessage = '';
 				permissionPromptEpisode = episode;
 				permissionPromptStream = stream;
+				permissionPromptRequest = request;
 				return;
 			}
-			await saveEpisodeToDisk(episode, rootHandle, stream);
+			startBackgroundEpisodeDownload({ ...request, rootHandle });
 		} catch (error) {
-			console.error('[download anime episode]', data.source, episode.id, error);
+			console.error('[download anime episode]', request.sourceId, episode.id, error);
 			episodeDownloadError =
 				error instanceof Error
 					? error.message
@@ -538,133 +545,17 @@
 				return;
 			}
 
-			const episode = permissionPromptEpisode;
-			const stream = permissionPromptStream;
+			const request = permissionPromptRequest;
 			permissionPromptEpisode = null;
 			permissionPromptStream = null;
-			if (!episode || !stream) throw new Error('Choose a video quality before downloading.');
-			await saveEpisodeToDisk(episode, rootHandle, stream);
+			permissionPromptRequest = null;
+			if (!request) throw new Error('Choose a video quality before downloading.');
+			startBackgroundEpisodeDownload({ ...request, rootHandle });
 		} catch (error) {
 			console.error('[anime download folder permission]', error);
 			permissionPromptMessage = 'Could not open folder permission. Try again.';
 		} finally {
 			permissionPromptBusy = false;
-		}
-	}
-
-	async function saveEpisodeToDisk(
-		episode: AnimeEpisode,
-		rootHandle: FileSystemDirectoryHandle,
-		stream: AnimeStreamSource
-	) {
-		markEpisodeDownloading(episode.id, true);
-		try {
-			const sourceReferers: Record<string, string> = {
-				anisail: 'https://anisail.com/',
-				samehadaku: 'https://v2.samehadaku.how/'
-			};
-			const referer =
-				stream.headers?.Referer || stream.headers?.referer || sourceReferers[data.source];
-			const libraryDir = await getLibraryDir(rootHandle);
-			if (!libraryDir) {
-				throw new Error('Unable to access the library download folder.');
-			}
-			const animeRootDir = await libraryDir.getDirectoryHandle('Anime', { create: true });
-			const animeDir = await animeRootDir.getDirectoryHandle(
-				sanitizePathSegment(data.anime.title),
-				{ create: true }
-			);
-			const format = getOfflineVideoFormat(stream);
-			const fileName = `Episode ${episode.number}.${format.extension}`;
-			const mimeType = format.mimeType;
-			const fileHandle = await downloadEpisodeToDisk({
-				streamUrl: toStreamProxy(stream.url, referer),
-				targetDirHandle: animeDir,
-				fileName,
-				concurrency: data.source === 'hentaihaven' ? 2 : 4,
-				onProgress: ({ percent }) => {
-					downloadProgress.set(episode.id, percent);
-				}
-			});
-
-			const savedAt = Date.now();
-			if (data.anime.cover) {
-				const coverBlob = await fetchCoverBlob(data.anime.cover, data.source);
-				if (coverBlob) {
-					await saveCoverToDisk({
-						root: rootHandle,
-						kind: 'Anime',
-						title: data.anime.title,
-						coverBlob
-					});
-				}
-			}
-			await saveAnimeMetaToDisk({
-				directory: animeDir,
-				anime: {
-					sourceId: data.source,
-					animeId: data.anime.id,
-					animeTitle: data.anime.title,
-					coverUrl: data.anime.cover || '',
-					synopsis: data.anime.description || '',
-					genres: data.anime.genres || [],
-					status: data.anime.status,
-					type: data.anime.type,
-					year: data.anime.year,
-					latestEpisode: data.anime.latestEpisode,
-					updatedAt: data.anime.updatedAt
-				},
-				episodes: [
-					...offlineEpisodes
-						.filter((savedEpisode) => savedEpisode.episodeId !== episode.id)
-						.map((savedEpisode) => ({
-							episodeId: savedEpisode.episodeId,
-							episodeTitle: savedEpisode.episodeTitle,
-							episodeNumber: savedEpisode.episodeNumber,
-							date: savedEpisode.date,
-							streamLabel: savedEpisode.streamLabel,
-							mimeType: savedEpisode.mimeType,
-							fileName: savedEpisode.fileName || '',
-							savedAt: savedEpisode.savedAt
-						})),
-					{
-						episodeId: episode.id,
-						episodeTitle: episode.title || `Episode ${episode.number}`,
-						episodeNumber: episode.number,
-						date: episode.date,
-						streamLabel: stream.label,
-						mimeType,
-						fileName,
-						savedAt
-					}
-				]
-			});
-			await saveOfflineAnimeEpisode({
-				sourceId: data.source,
-				animeId: data.anime.id,
-				episodeId: episode.id,
-				animeTitle: data.anime.title,
-				contentType: 'anime',
-				cover: data.anime.cover || '',
-				episodeTitle: episode.title || `Episode ${episode.number}`,
-				episodeNumber: episode.number,
-				date: episode.date,
-				streamLabel: stream.label,
-				mimeType,
-				fileHandle,
-				targetDirHandle: animeDir,
-				fileName
-			});
-			await refreshOfflineEpisodes();
-		} catch (error) {
-			console.error('[download anime episode]', data.source, episode.id, error);
-			episodeDownloadError =
-				error instanceof Error
-					? error.message
-					: 'Unable to save this episode offline. The stream may block downloads.';
-		} finally {
-			markEpisodeDownloading(episode.id, false);
-			downloadProgress.delete(episode.id);
 		}
 	}
 

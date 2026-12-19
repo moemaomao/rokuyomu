@@ -23,6 +23,7 @@
 	// Components
 	import Footer from '$lib/components/Footer.svelte';
 	import AnnouncementBanner from '$lib/components/AnnouncementBanner.svelte';
+	import BackgroundDownloads from '$lib/components/BackgroundDownloads.svelte';
 	import HistoryWidget from '$lib/components/HistoryWidget.svelte';
 	import AuthPanel from '$lib/components/AuthPanel.svelte';
 
@@ -961,6 +962,7 @@
 					{@render children()}
 				</div>
 			</main>
+			<BackgroundDownloads />
 
 			<!-- History Widget Mobile -->
 			{#if !isReaderPage}
