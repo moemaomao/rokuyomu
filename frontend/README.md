@@ -14,6 +14,9 @@ Monorepo: [mikoroku/rokuyomu](https://github.com/mikoroku/rokuyomu) · package: 
 - **Firebase** (optional auth / cloud sync)
 - **idb**, **JSZip**, **lucide-svelte**
 
+The frontend does not connect to MongoDB. MongoDB is an optional cache used by the separate
+Node scraper; it does not store browser accounts, bookmarks, downloads, or other user data.
+
 ---
 
 ## Project layout
@@ -157,12 +160,12 @@ Key files: `stores/history.ts`, `stores/preferences.ts`, `utils/localFs.ts`, `ut
 
 Path sanitization (`sanitizePathSegment`) strips mojibake / invalid filename chars; `getOrCreateDir` falls back to `title_<hash>` if the FS rejects a name.
 
-### Offline anime downloads
+### Offline video downloads
 
-- Anime downloads require a selected local folder and a browser that supports the **File System Access API** (Chrome and Edge desktop are recommended).
+- Anime and movie downloads require a selected local folder and a browser that supports the **File System Access API** (Chrome and Edge desktop are recommended).
 - The selected MP4 stream is piped directly to disk. HLS playlists download segments concurrently (default: four workers) and write them in playlist order as `.ts`; they are not transcoded or remuxed to MP4.
-- Each `Download/Anime/<Title>/` folder contains episode files, a cover image, and a `meta.json` listing downloaded episodes and series details.
-- Anime downloads also have IndexedDB metadata. On `/download`, episodes are grouped by series; Play opens the latest downloaded episode, while Delete removes that series' offline episodes.
+- Anime and movie folders contain video files, a cover image, and a `meta.json` with the downloaded video and title details.
+- Offline videos also have IndexedDB metadata. On `/download`, anime episodes and movies are grouped by series/title; Play opens the latest downloaded video, while Delete removes that group's offline videos. A movie cover opens its source detail page.
 - Existing anime folders created before cover/metadata support are not migrated automatically; downloading another episode for that series updates the folder metadata.
 
 ---

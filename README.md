@@ -25,9 +25,9 @@ Browse latest releases and search across many sources (anime, manga, manhwa, man
 
 - Download comic chapters as image folders to a local folder or as a ZIP in the browser.
 - Download novel chapters as **PDF or EPUB**; choose the format in Settings.
-- Download anime episodes as MP4 or HLS directly to disk using the **File System Access API**. Choose a stream quality before downloading; HLS segments are fetched in parallel and saved in order as `.ts`.
-- Manage downloaded titles from **Download** (`/download`), with IndexedDB metadata and, in supported browsers, files on disk. Offline anime is grouped by series with cover, episode count, playback, and removal controls. Chrome and Edge are recommended.
-- Anime folders include a cover image and `meta.json` alongside downloaded episode files.
+- Download anime episodes and movies as MP4 or HLS directly to disk using the **File System Access API**. Choose a stream quality before downloading; HLS segments are fetched in parallel and saved in order as `.ts`.
+- Manage downloaded titles from **Download** (`/download`), with IndexedDB metadata and, in supported browsers, files on disk. Offline anime and movies are grouped by series/title with playback and removal controls; movie covers link back to their source detail page. Chrome and Edge are recommended.
+- Anime and movie folders include a cover image and `meta.json` alongside downloaded video files.
 - Manage bookmarks, reading history, chapter read markers, and notifications for new chapters on tracked titles.
 - Sync bookmarks into Download and refresh tracked updates; download chapters individually or in batches where available.
 - Optional JSON backup export/import includes bookmarks, history, download metadata, notifications, stats, and local preferences. Chapter files/blobs are not included.
@@ -56,7 +56,7 @@ Rokuyomu/
     └── covers/
 ```
 
-Offline anime episode records and file handles are also indexed in the browser's IndexedDB.
+Offline anime and movie video records and file handles are also indexed in the browser's IndexedDB.
 
 History can use **Browser cache** (IndexedDB, up to 80 titles) or **Local disk** (`history.json` and covers; soft limit around 10,000 titles).
 
@@ -73,11 +73,15 @@ History can use **Browser cache** (IndexedDB, up to 80 titles) or **Local disk**
 ### Backend
 
 - Cloudflare Workers **KV** cache (`MIKOROKU_CACHE`)
+- Optional **MongoDB** response cache for the Node scraper (not user or download storage)
 - Cron warm / sync (~every 20 minutes)
 - **Hybrid scrape:** some sources parse on the Worker (Cheerio); others call the Node scraper
 - Optional **Byparr** on the scraper for Cloudflare challenges
 
-Anime stream URLs come from source APIs; the frontend handles disk downloads. MP4 is streamed
+The scraper uses MongoDB only to cache supported scrape responses. It continues without MongoDB;
+when `MONGODB_URI` is unset, the cache is disabled, and MongoDB failures fall back to live scraping.
+
+Anime and movie stream URLs come from source APIs; the frontend handles disk downloads. MP4 is streamed
 directly to disk, while HLS segments are downloaded in parallel and written in playlist order.
 HLS output remains a `.ts` file (without transcoding or MP4 remuxing), so playback and seeking
 support depend on the browser and source stream.
@@ -104,7 +108,7 @@ Browser
 | Layer | Role | Deploy |
 |-------|------|--------|
 | **frontend/** | UI, KV, hybrid Worker sources, cron, offline client | Cloudflare Workers |
-| **scraper/** | Express + Cheerio, adapters (anime + manga + novel), Byparr client | Vercel / Render / Fly / Node |
+| **scraper/** | Express + Cheerio, adapters, optional MongoDB response cache, Byparr client | Vercel / Render / Fly / Node |
 | **Byparr** (optional) | CF challenge solver | Docker `:8191` |
 
 ---
@@ -142,6 +146,7 @@ rokuyomu/
 - **npm** (scraper)
 - Cloudflare account + Wrangler (frontend deploy)
 - Optional: Docker for Byparr
+- Optional: MongoDB Atlas (or another MongoDB deployment) for the scraper response cache
 
 ---
 
@@ -166,6 +171,8 @@ BYPARR_URL=http://localhost:8191 npx tsx src/index.ts
 ```
 
 The scraper loads local environment variables from `scraper/.env`. On Windows PowerShell, run `Set-Location scraper`, then `npm install` and `npx tsx src/index.ts` on separate lines.
+MongoDB is optional; set `MONGODB_URI` in `scraper/.env` to enable the response cache. See
+[`scraper/README.md`](./scraper/README.md) for the cache behavior and TTL setting.
 
 ### 2. Frontend
 
@@ -200,6 +207,8 @@ Point `SCRAPER_BASE_URL` at the local scraper (see `frontend/README.md` / `wrang
 | `SCRAPER_BASE_URL` | frontend / Wrangler | Node scraper base URL |
 | `MIKOROKU_CACHE` | Cloudflare KV binding | Cache namespace |
 | `BYPARR_URL` | scraper | e.g. `http://localhost:8191` — empty = off |
+| `MONGODB_URI` | scraper | Optional MongoDB connection string for the scrape response cache |
+| `SCRAPE_CACHE_TTL_MINUTES` | scraper | Cache lifetime in minutes; defaults to 30 (accepted range: 15–60) |
 | Firebase config | frontend | Optional auth / cloud sync for bookmarks & history |
 
 ---

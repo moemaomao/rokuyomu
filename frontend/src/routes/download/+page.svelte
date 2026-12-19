@@ -1586,12 +1586,29 @@
 		{:else}
 			<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
 				{#each offlineMovieGroups as group (group.key)}
-					<div class="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900/70">
-						{#if group.latestEpisode.cover}
-							<a href={movieHref(group.latestEpisode)} aria-label="Open {group.animeTitle}">
-								<img src={group.latestEpisode.cover} alt={group.animeTitle} class="aspect-[2/3] w-full object-cover" />
-							</a>
-						{/if}
+					<article
+						class="group relative flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm transition hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/10 dark:shadow-none dark:hover:border-zinc-700"
+					>
+						<a
+							href={movieHref(group.latestEpisode)}
+							aria-label="Open {group.animeTitle}"
+							class="relative aspect-[2/3] w-full overflow-hidden bg-zinc-100 dark:bg-zinc-800"
+						>
+							{#if group.latestEpisode.cover}
+								<img
+									src={group.latestEpisode.cover}
+									alt={group.animeTitle}
+									class="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+								/>
+							{:else}
+								<div class="flex h-full w-full items-center justify-center">
+									<Clapperboard class="h-8 w-8 text-zinc-300 dark:text-zinc-700" />
+								</div>
+							{/if}
+							<span class="badge-stick badge-stick-tl badge-source absolute top-0 left-0 z-20">
+								{group.sourceId}
+							</span>
+						</a>
 						<div class="p-3">
 							<p class="line-clamp-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">{group.animeTitle}</p>
 							<p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{group.episodes.length} file</p>
@@ -1616,7 +1633,7 @@
 								</button>
 							</div>
 						</div>
-					</div>
+					</article>
 				{/each}
 			</div>
 		{/if}

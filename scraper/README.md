@@ -14,12 +14,14 @@ Monorepo: [mikoroku/rokuyomu](https://github.com/mikoroku/rokuyomu) · this pack
 |------|--------|
 | HTML / API parsing | Per-site adapters under `src/sources/impl/` |
 | JSON API | Latest, search, detail, chapter pages, novel chapter body, anime episodes and streams |
+| Response cache | Optional MongoDB cache for supported scrape endpoints |
 | CF bypass | `fetchWithCf` → Byparr + per-domain cookie jar |
 | Deploy | Vercel serverless (or Render / Koyeb / Fly / bare Node) |
 
 Download storage is managed by the frontend (`/download`), which saves files under
-`Rokuyomu/Download` when local-folder downloads are enabled. For anime, the frontend downloads
-MP4/HLS streams and stores episode files, a cover, and metadata under `Download/Anime/<Title>/`.
+`Rokuyomu/Download` when local-folder downloads are enabled. For anime and movies, the frontend
+downloads MP4/HLS streams and stores video files, a cover, and metadata under the corresponding
+`Download/Anime/<Title>/` or `Download/Movie/<Title>/` folder.
 The scraper only provides source data and stream URLs; it does not download or store media files.
 
 The frontend normally calls these APIs through `/api/...` routes and directly parses only sources registered as Worker sources. It calls:
@@ -37,6 +39,22 @@ GET /health
 Source IDs listed in the frontend’s `WORKER_SOURCE_IDS` are parsed **on the Worker** instead and never hit this service for those routes.
 
 Adapter scale changes as sources are added or removed. Each source has a dedicated TypeScript module under `impl/anime`, `impl/manga`, or `impl/novel`.
+
+## Optional MongoDB response cache
+
+Set `MONGODB_URI` to enable the scraper's MongoDB cache. Without it, the scraper runs normally and
+fetches responses from the source adapters without caching. MongoDB stores scrape responses only;
+it is not used for accounts, bookmarks, downloads, or other frontend user data.
+
+The scraper connects to the `rokuyomu` database and creates/uses the `scrape_cache` collection with
+a unique index on each cache key. The default cache freshness window is 30 minutes. Set
+`SCRAPE_CACHE_TTL_MINUTES` to a value from 15 to 60 to change it; values outside that range use the
+30-minute default. A cached response is a hit only while its `updatedAt` is within that window;
+expired documents are not automatically deleted.
+
+Only endpoints wired to the cache use it. Anime episode and movie stream URLs are not cached because
+they may expire. If MongoDB is unavailable or a cache operation fails, requests continue using live
+scraping; MongoDB cache access is paused for five minutes before retrying.
 
 ---
 
@@ -88,6 +106,7 @@ curl http://localhost:3000/health
 scraper/
 ├── src/
 │   ├── index.ts              # Express app + route wiring
+│   ├── db.ts                 # Optional MongoDB connection
 │   ├── lib/
 │   │   ├── byparr.ts         # HTTP client for Byparr /v1
 │   │   ├── cfCookieJar.ts    # Domain cookie + UA cache (TTL)
@@ -156,6 +175,8 @@ uv run main.py
 | `CF_COOKIE_TTL_MS` | `900000` | Cookie TTL (15 minutes) |
 | `PORT` | `3000` | Listen port (local / Render) |
 | `SCRAPER_API_KEY` | _(empty)_ | Optional shared secret if you add auth |
+| `MONGODB_URI` | _(empty)_ | Optional MongoDB connection string; empty disables the response cache |
+| `SCRAPE_CACHE_TTL_MINUTES` | `30` | Cache freshness window in minutes; values from `15` to `60` are accepted |
 | `VERCEL` | _(platform)_ | Skip `app.listen` on Vercel |
 
 Static cookies use host-specific names, for example `CF_COOKIE_anichin.moe=cf_clearance=...; __cf_bm=...` and `CF_UA_anichin.moe=Mozilla/5.0 ...`. The user agent must match the browser session that obtained the cookies. Never commit real cookie values.
@@ -172,6 +193,10 @@ npm install
 ```
 
 `src/index.ts` loads local variables from `scraper/.env` via `dotenv/config`. Create that file for local-only settings; it is ignored by Git. Environment variables already supplied by the shell or deployment platform remain supported.
+
+To enable the optional MongoDB cache locally, copy `.env.example` to `.env` and set `MONGODB_URI`
+to your MongoDB connection string. Set `SCRAPE_CACHE_TTL_MINUTES` only if you want to change the
+default cache window. Do not commit `.env`; a MongoDB connection is not required to run the scraper.
 
 **Linux / macOS / Git Bash:**
 

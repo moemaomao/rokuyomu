@@ -2,12 +2,14 @@
 
 Panduan untuk menjalankan Rokuyomu secara lokal dan men-deploy salinannya sendiri.
 
+Bahasa lain: [English](./SETUP.en.md) · [Español](./SETUP.es.md) · [简体中文](./SETUP.zh-CN.md)
+
 Repo ini adalah monorepo:
 
 | Folder | Fungsi | Runtime |
 |--------|--------|---------|
 | `frontend/` | UI SvelteKit, API Worker, cache KV, dan halaman aplikasi | Node.js 20+, pnpm, Cloudflare Workers |
-| `scraper/` | API Express untuk sumber anime, manga, dan novel yang diproses di Node.js | Node.js 20+, npm |
+| `scraper/` | API Express untuk sumber anime, movie, manga, dan novel; cache MongoDB opsional | Node.js 20+, npm |
 
 Frontend menggunakan scraper jarak jauh untuk sebagian sumber dan memproses sumber lain langsung di Cloudflare Worker. Karena itu, jalankan scraper saat pengembangan lokal atau arahkan frontend ke deployment scraper yang aktif.
 
@@ -21,7 +23,7 @@ Fitur berikut tersedia di aplikasi saat ini. Sumber dan filter yang muncul dapat
 - **Deep Search:** pencarian judul lintas sumber melalui halaman `/deep-search`.
 - **Baca manga/komik dan novel:** halaman detail menampilkan informasi dan daftar chapter; komik dibaca di image reader dan novel di text reader.
 - **Jelajahi dan nonton anime:** gunakan pilihan jenis Anime di header, pilih sumber, cari atau buka daftar episode, lalu putar stream yang tersedia.
-- **Episode anime offline:** episode dengan stream MP4 langsung dapat disimpan ke penyimpanan browser lalu diputar dari tab Offline pada halaman anime.
+- **Video anime dan movie offline:** video yang berhasil diunduh dapat diputar dari halaman Download; movie juga dapat dibuka kembali ke halaman detail sumber lewat cover-nya.
 - **Pilihan reader dan tampilan:** tema, tata letak halaman utama, mode baca komik, serta preferensi reader dapat diatur di Settings.
 - **Bookmark, riwayat, dan notifikasi:** simpan judul, lacak progres baca, tandai chapter yang sudah dibaca, dan lihat notifikasi update untuk judul yang diikuti.
 - **Download dan baca offline:** manga/komik dapat diunduh sebagai folder lokal atau ZIP; chapter novel dapat diunduh sebagai PDF atau EPUB. Halaman Download mengelola daftar unduhan dan chapter offline.
@@ -52,6 +54,7 @@ Fitur berikut tersedia di aplikasi saat ini. Sumber dan filter yang muncul dapat
 - Akun [Cloudflare](https://dash.cloudflare.com/) untuk deploy frontend
 - Akun [Vercel](https://vercel.com/) atau host Node.js lain untuk deploy scraper
 - Docker untuk menjalankan Byparr bagi sumber tertentu yang dilindungi Cloudflare
+- MongoDB Atlas (opsional, hanya untuk cache respons scraper)
 - Project Firebase untuk autentikasi/sinkronisasi opsional
 - Chrome atau Edge untuk fitur penyimpanan ke folder lokal
 
@@ -85,6 +88,13 @@ curl http://localhost:3000/health
 ```
 
 Respons yang berhasil berisi `"ok": true`. Jika menggunakan port lain, atur `PORT` dan sesuaikan URL scraper di konfigurasi frontend.
+
+MongoDB tidak wajib untuk menjalankan scraper. Untuk mengaktifkan cache respons secara opsional,
+buat `scraper/.env` dari `.env.example`, lalu isi `MONGODB_URI` dengan connection string milikmu.
+Cache memakai database `rokuyomu` dan collection `scrape_cache`; masa cache default 30 menit dan
+dapat diatur dengan `SCRAPE_CACHE_TTL_MINUTES` dari 15 sampai 60. Jika MongoDB tidak dikonfigurasi
+atau tidak tersedia, scraper tetap mengambil data langsung dari source. File `.env` diabaikan Git;
+jangan commit connection string.
 
 ### Byparr (opsional)
 
@@ -200,7 +210,9 @@ Struktur folder default:
 Rokuyomu/
 ├── Download/
 │   ├── Manga/<Judul>/...
-│   └── Novel/<Judul>/...
+│   ├── Novel/<Judul>/...
+│   ├── Anime/<Judul>/...
+│   └── Movie/<Judul>/...
 ├── Bookmark/
 │   ├── bookmarks.json
 │   └── covers/
@@ -226,6 +238,10 @@ npx vercel
 ```
 
 Setelah deploy, catat URL HTTPS scraper. Host harus dapat dijangkau dari Cloudflare Worker. Jika memakai Byparr, pastikan URL Byparr juga dapat dijangkau dari lingkungan scraper; `localhost` hanya berlaku jika Byparr berjalan di lingkungan yang sama.
+
+Untuk cache MongoDB opsional, atur `MONGODB_URI` sebagai environment variable/secret pada layanan
+scraper. `SCRAPE_CACHE_TTL_MINUTES` dapat diatur ke `15`–`60` menit (default `30`). Jangan taruh
+connection string di konfigurasi frontend atau commit ke Git.
 
 ### 6.2 Frontend ke Cloudflare Workers
 
@@ -319,6 +335,7 @@ Adapter scraper berada di `scraper/src/sources/impl/`. UI berada di `frontend/sr
 | `frontend/src/lib/stores/preferences.ts` | Preferensi tema, reader, download, privasi, dan riwayat |
 | `frontend/src/lib/utils/backup.ts` | Ekspor dan impor backup JSON |
 | `scraper/src/index.ts` | Entry point API scraper |
+| `scraper/src/db.ts` | Koneksi MongoDB opsional untuk cache respons scraper |
 | `scraper/src/lib/fetchWithCf.ts` | Penanganan fetch dan integrasi Byparr |
 
 ---
