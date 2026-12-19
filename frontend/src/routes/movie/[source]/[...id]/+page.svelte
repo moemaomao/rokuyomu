@@ -1514,13 +1514,22 @@
 							{#if activeStream}
 								{#if activeStream.type === 'embed'}
 								<iframe
-										src={activeStream.url}
-										title={`${selectedEpisode.title} - ${activeStream.label}`}
-										class="aspect-video w-full bg-black md:rounded-lg"
-										allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-										allowfullscreen
-										referrerpolicy="no-referrer-when-downgrade"
+									src={activeStream.url}
+									title={`${selectedEpisode.title} - ${activeStream.label}`}
+									class="aspect-video w-full bg-black md:rounded-lg"
+									allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+									allowfullscreen
+									referrerpolicy="no-referrer-when-downgrade"
+									sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-pointer-lock"
 									></iframe>
+									<a
+										href={activeStream.url}
+										target="_blank"
+										rel="noreferrer"
+										class="mx-3 mt-2 inline-flex items-center gap-2 text-xs text-[var(--accent)] hover:brightness-125 md:mx-0"
+									>
+										<ExternalLink class="h-3.5 w-3.5" /> Open stream in new tab
+									</a>
 								{:else}
 									{@const playUrl =
 										activeStream.type === 'hls' || activeStream.type === 'mp4'
