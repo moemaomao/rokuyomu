@@ -42,6 +42,7 @@
 		animeSources: initialAnimeSources = [],
 		animeSourcesError: initialAnimeSourcesError = '',
 		movieSources: initialMovieSources = [],
+		novelSources: initialNovelSources = [],
 		currentSource = '',
 		contentKind = 'comic',
 		searchQuery = '',
@@ -54,6 +55,7 @@
 		animeSources?: SourceItem[];
 		animeSourcesError?: string;
 		movieSources?: SourceItem[];
+		novelSources?: SourceItem[];
 		currentSource?: string;
 		contentKind?: ContentKind;
 		searchQuery?: string;
@@ -132,6 +134,9 @@
 	let movieSources = $state<SourceItem[]>([]);
 	let movieSourcesLoading = $state(false);
 	let movieSourcesPromise: Promise<SourceItem[]> | null = null;
+	let novelSources = $state<SourceItem[]>([]);
+	let novelSourcesLoading = $state(false);
+	let novelSourcesPromise: Promise<SourceItem[]> | null = null;
 	let prefs = $state<AppPreferences>(getPreferences());
 	let activeDropdown = $state<'kind' | 'source' | 'lang' | 'type' | null>(null);
 	let sourceListEl = $state<HTMLDivElement | null>(null);
@@ -146,7 +151,11 @@
 		if (k === 'novel') return 'novel';
 		if (k === 'comic') return 'comic';
 		if (k === 'movie') return 'movie';
-		if (currentSource && isNovelSource(currentSource)) return 'novel';
+		if (
+			currentSource &&
+			(novelSources.some((source) => source.id.toLowerCase() === currentSource.toLowerCase()) ||
+				isNovelSource(currentSource))
+		) return 'novel';
 		return 'comic';
 	}
 
@@ -164,8 +173,13 @@
 			? animeSources
 			: selectedKind === 'movie'
 				? movieSources
-				: sources).filter((s) => {
-			const isNovel = isNovelSource(s.id);
+				: selectedKind === 'novel'
+					? novelSources
+					: sources).filter((s) => {
+			const isNovel =
+				selectedKind === 'novel'
+					? novelSources.some((source) => source.id.toLowerCase() === s.id.toLowerCase())
+					: isNovelSource(s.id);
 			const kindOk =
 				selectedKind === 'anime' ||
 				selectedKind === 'movie' ||
@@ -225,6 +239,7 @@
 
 	$effect(() => {
 		if (initialMovieSources.length) movieSources = initialMovieSources;
+		if (initialNovelSources.length) novelSources = initialNovelSources;
 	});
 
 	onMount(() => {
@@ -240,6 +255,9 @@
 		}
 		if (selectedKind === 'movie' && movieSources.length === 0) {
 			void loadMovieSources();
+		}
+		if (selectedKind === 'novel' && novelSources.length === 0) {
+			void loadNovelSources();
 		}
 		return () => unsub();
 	});
@@ -280,6 +298,42 @@
 			}
 		})();
 		return animeSourcesPromise;
+	}
+
+	async function loadNovelSources(): Promise<SourceItem[]> {
+		if (novelSources.length) return novelSources;
+		if (novelSourcesPromise) return novelSourcesPromise;
+		novelSourcesLoading = true;
+		novelSourcesPromise = (async () => {
+			try {
+				const response = await fetch('/api/novel/sources');
+				if (!response.ok) throw new Error(`Novel source list failed (${response.status}).`);
+				const result = (await response.json()) as unknown;
+				if (
+					!Array.isArray(result) ||
+					!result.every(
+						(item) =>
+							item &&
+							typeof item === 'object' &&
+							'id' in item &&
+							'name' in item &&
+							typeof item.id === 'string' &&
+							typeof item.name === 'string'
+					)
+				) {
+					throw new Error('Novel source response has an invalid format.');
+				}
+				novelSources = result as SourceItem[];
+				return novelSources;
+			} catch (error) {
+				console.error('[Browse] novel sources failed:', error);
+				return [];
+			} finally {
+				novelSourcesLoading = false;
+				novelSourcesPromise = null;
+			}
+		})();
+		return novelSourcesPromise;
 	}
 
 	async function loadMovieSources(): Promise<SourceItem[]> {
@@ -417,7 +471,9 @@
 		const kindSources =
 			id === 'anime'
 				? await loadAnimeSources()
-				: sources;
+				: id === 'novel'
+					? await loadNovelSources()
+					: sources;
 		const lastForKind = getLastSourceForKind(id);
 		const validLast =
 			lastForKind &&
@@ -425,7 +481,9 @@
 			(id === 'anime'
 				? true
 				: id === 'novel'
-					? isNovelSource(lastForKind)
+					? novelSources.some(
+							(source) => source.id.toLowerCase() === lastForKind.toLowerCase()
+						) || isNovelSource(lastForKind)
 					: !isNovelSource(lastForKind));
 
 		if (validLast && lastForKind) {
@@ -468,7 +526,11 @@
 			selectedKind = 'movie';
 		} else if (selectedKind === 'anime' || animeSources.some((source) => source.id === id)) {
 			selectedKind = 'anime';
-		} else if (selectedKind === 'novel' || isNovelSource(id)) {
+		} else if (
+			selectedKind === 'novel' ||
+			novelSources.some((source) => source.id.toLowerCase() === id.toLowerCase()) ||
+			isNovelSource(id)
+		) {
 			selectedKind = 'novel';
 		}
 		setImpl(id, selectedKind);

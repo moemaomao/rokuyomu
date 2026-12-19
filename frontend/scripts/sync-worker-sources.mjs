@@ -33,6 +33,8 @@ const SCRAPER_FAMILY = path.join(ROOT, 'scraper/src/sources/family');
 const SCRAPER_BASE_ANIME = path.join(ROOT, 'scraper/src/sources/BaseAnimeSource.ts');
 const WORKER_ROOT = path.join(FRONTEND, 'src/lib/server/workerSources');
 const WORKER_IMPL = path.join(WORKER_ROOT, 'impl');
+const WORKER_MANGA_IMPL = path.join(WORKER_IMPL, 'manga');
+const WORKER_NOVEL_IMPL = path.join(WORKER_IMPL, 'novel');
 const WORKER_ANIME_IMPL = path.join(WORKER_IMPL, 'anime');
 const WORKER_MOVIE_IMPL = path.join(WORKER_IMPL, 'movie');
 const WORKER_FAMILY = path.join(WORKER_ROOT, 'family');
@@ -186,6 +188,42 @@ function rewriteImportsForWorker(content) {
 	return out;
 }
 
+function rewriteImportsForMangaWorker(content) {
+	return content
+		.replace(/from\s+['"]\.\.\/\.\.\/\.\.\/family\/([^'"]+)['"]/g, "from '../../family/$1'")
+		.replace(/from\s+['"]\.\.\/\.\.\/family\/([^'"]+)['"]/g, "from '../../family/$1'")
+		.replace(/from\s+['"]\.\.\/family\/([^'"]+)['"]/g, "from '../../family/$1'")
+		.replace(/from\s+['"]\.\.\/\.\.\/\.\.\/BaseSource(?:\.js)?['"]/g, "from '../../BaseSource'")
+		.replace(/from\s+['"]\.\.\/\.\.\/BaseSource(?:\.js)?['"]/g, "from '../../BaseSource'")
+		.replace(/from\s+['"]\.\.\/BaseSource(?:\.js)?['"]/g, "from '../../BaseSource'")
+		.replace(/from\s+['"]\.\.\/\.\.\/\.\.\/types-manga(?:\.js)?['"]/g, "from '../../types-manga'")
+		.replace(/from\s+['"]\.\.\/\.\.\/types-manga(?:\.js)?['"]/g, "from '../../types-manga'")
+		.replace(/from\s+['"]\.\.\/types-manga(?:\.js)?['"]/g, "from '../../types-manga'")
+		.replace(/from\s+['"]\.\.\/\.\.\/\.\.\/types(?:\.js)?['"]/g, "from '../../types-manga'")
+		.replace(/from\s+['"]\.\.\/\.\.\/types(?:\.js)?['"]/g, "from '../../types-manga'")
+		.replace(/from\s+['"]\.\.\/types(?:\.js)?['"]/g, "from '../../types-manga'")
+		.replace(/from\s+['"]\.\.\/\.\.\/\.\.\/lib\/fetchWithCf(?:\.js)?['"]/g, "from '../../../fetchWithCf'")
+		.replace(/from\s+['"]\.\.\/\.\.\/\.\.\/lib\/cfCookieJar(?:\.js)?['"]/g, "from '../../../cfCookieJar'");
+}
+
+function rewriteImportsForNovelWorker(content) {
+	return content
+		.replace(/from\s+['"]\.\.\/\.\.\/\.\.\/family\/([^'"]+)['"]/g, "from '../../family/$1'")
+		.replace(/from\s+['"]\.\.\/\.\.\/family\/([^'"]+)['"]/g, "from '../../family/$1'")
+		.replace(/from\s+['"]\.\.\/family\/([^'"]+)['"]/g, "from '../../family/$1'")
+		.replace(/from\s+['"]\.\.\/\.\.\/\.\.\/BaseSource(?:\.js)?['"]/g, "from '../../BaseSource'")
+		.replace(/from\s+['"]\.\.\/\.\.\/BaseSource(?:\.js)?['"]/g, "from '../../BaseSource'")
+		.replace(/from\s+['"]\.\.\/BaseSource(?:\.js)?['"]/g, "from '../../BaseSource'")
+		.replace(/from\s+['"]\.\.\/\.\.\/\.\.\/types-novel(?:\.js)?['"]/g, "from '../../types-novel'")
+		.replace(/from\s+['"]\.\.\/\.\.\/types-novel(?:\.js)?['"]/g, "from '../../types-novel'")
+		.replace(/from\s+['"]\.\.\/types-novel(?:\.js)?['"]/g, "from '../../types-novel'")
+		.replace(/from\s+['"]\.\.\/\.\.\/\.\.\/types-manga(?:\.js)?['"]/g, "from '../../types-manga'")
+		.replace(/from\s+['"]\.\.\/\.\.\/types-manga(?:\.js)?['"]/g, "from '../../types-manga'")
+		.replace(/from\s+['"]\.\.\/types-manga(?:\.js)?['"]/g, "from '../../types-manga'")
+		.replace(/from\s+['"]\.\.\/\.\.\/\.\.\/lib\/fetchWithCf(?:\.js)?['"]/g, "from '../../../fetchWithCf'")
+		.replace(/from\s+['"]\.\.\/\.\.\/\.\.\/lib\/cfCookieJar(?:\.js)?['"]/g, "from '../../../cfCookieJar'");
+}
+
 function rewriteImportsForAnimeWorker(content) {
 	let out = content;
 
@@ -303,6 +341,9 @@ function generateIndex(ids, sourceMap) {
 		...mangaNovelIds
 	]);
 	const sortedIds = [...mangaIds].sort();
+	const novelIds = [...mangaNovelIds]
+		.filter((id) => sourceMap.get(id)?.kind === 'novel')
+		.sort();
 	const animeSources = new Map(BUILTIN_ANIME_SOURCES.map((source) => [source.id, source]));
 	for (const id of ids) {
 		const info = sourceMap.get(id);
@@ -323,12 +364,14 @@ function generateIndex(ids, sourceMap) {
 			const info = sourceMap.get(id);
 			if (!info) return null;
 			const moduleName = info.filename.replace(/\.ts$/, '');
-			return `\t${id}: async () => new (await import('./impl/${moduleName}')).${info.className}(),`;
+			const folder = info.kind === 'novel' ? 'novel' : 'manga';
+			return `\t${id}: async () => new (await import('./impl/${folder}/${moduleName}')).${info.className}(),`;
 		})
 		.filter(Boolean)
 		.join('\n');
 
 	const idsLiteral = sortedIds.map((id) => `\t'${id}'`).join(',\n');
+	const novelIdsLiteral = novelIds.map((id) => `\t'${id}'`).join(',\n');
 	const animeIdsLiteral = sortedAnimeSources.map((source) => `\t'${source.id}'`).join(',\n');
 	const animeLoadersLines = sortedAnimeSources
 		.map((source) => {
@@ -357,6 +400,10 @@ import type { IAnimeSource } from './types-anime';
 
 export const WORKER_SOURCE_IDS = new Set([
 ${idsLiteral}
+]);
+
+export const WORKER_NOVEL_SOURCE_IDS = new Set([
+${novelIdsLiteral}
 ]);
 
 export const WORKER_ANIME_SOURCE_IDS = new Set([
@@ -435,7 +482,7 @@ function generateMovieIndex(ids, sourceMap) {
 
 	return `import type { IMovieSource } from '../sources/types-movie';
 
-export const WORKER_MOVIE_SOURCE_IDS = new Set([
+export const WORKER_MOVIE_SOURCE_IDS = new Set<string>([
 ${idsLiteral}
 ]);
 
@@ -535,6 +582,8 @@ function main() {
 	syncBaseSources();
 
 	ensureDir(WORKER_IMPL);
+	ensureDir(WORKER_MANGA_IMPL);
+	ensureDir(WORKER_NOVEL_IMPL);
 	ensureDir(WORKER_ANIME_IMPL);
 	ensureDir(WORKER_MOVIE_IMPL);
 
@@ -548,15 +597,37 @@ function main() {
 		.map((id) => sourceMap.get(id))
 		.filter((source) => source.kind === 'anime');
 	const existingFiles = fs.readdirSync(WORKER_IMPL).filter((f) => f.endsWith('.ts'));
-	const neededFilenames = new Set([
-		...mangaNovelSources.map((source) => source.filename),
-		...builtinMangaSources.map((source) => source.filename)
-	]);
+	const neededFilenames = new Set(builtinMangaSources.map((source) => source.filename));
 
 	for (const file of existingFiles) {
 		if (!neededFilenames.has(file)) {
 			fs.unlinkSync(path.join(WORKER_IMPL, file));
 			console.log(`🗑  Dihapus (tidak lagi di list): ${file}`);
+		}
+	}
+
+	const neededMangaFilenames = new Set([
+		...mangaNovelSources
+			.filter((source) => source.kind === 'manga')
+			.map((source) => source.filename),
+		...builtinMangaSources.map((source) => source.filename)
+	]);
+	for (const file of fs.readdirSync(WORKER_MANGA_IMPL).filter((f) => f.endsWith('.ts'))) {
+		if (!neededMangaFilenames.has(file)) {
+			fs.unlinkSync(path.join(WORKER_MANGA_IMPL, file));
+			console.log(`🗑  Manga dihapus (tidak lagi di list): ${file}`);
+		}
+	}
+
+	const neededNovelFilenames = new Set(
+		mangaNovelSources
+			.filter((source) => source.kind === 'novel')
+			.map((source) => source.filename)
+	);
+	for (const file of fs.readdirSync(WORKER_NOVEL_IMPL).filter((f) => f.endsWith('.ts'))) {
+		if (!neededNovelFilenames.has(file)) {
+			fs.unlinkSync(path.join(WORKER_NOVEL_IMPL, file));
+			console.log(`🗑  Novel dihapus (tidak lagi di list): ${file}`);
 		}
 	}
 
@@ -593,8 +664,18 @@ function main() {
 		}
 		const isAnime = info.kind === 'anime';
 		const isMovie = info.kind === 'movie';
+		const isNovel = info.kind === 'novel';
+		const isManga = info.kind === 'manga';
 		const dest = path.join(
-			isAnime ? WORKER_ANIME_IMPL : isMovie ? WORKER_MOVIE_IMPL : WORKER_IMPL,
+			isAnime
+				? WORKER_ANIME_IMPL
+				: isMovie
+					? WORKER_MOVIE_IMPL
+					: isNovel
+						? WORKER_NOVEL_IMPL
+						: isManga
+							? WORKER_MANGA_IMPL
+							: WORKER_IMPL,
 			info.filename
 		);
 		copyAndRewrite(
@@ -604,7 +685,9 @@ function main() {
 				? rewriteImportsForAnimeWorker
 				: isMovie
 					? rewriteImportsForMovieWorker
-					: rewriteImportsForWorker
+					: isNovel
+						? rewriteImportsForNovelWorker
+						: rewriteImportsForMangaWorker
 		);
 		console.log(`   ✓ ${info.filename}  (${id} → ${info.className}) [${info.kind}]`);
 	}
@@ -617,19 +700,19 @@ function main() {
 	);
 	if (needsCanvaHelper) {
 		const helperSource = path.join(SCRAPER_MANGA, 'canva2Descramble.ts');
-		const helperDest = path.join(WORKER_IMPL, 'canva2Descramble.ts');
+		const helperDest = path.join(WORKER_MANGA_IMPL, 'canva2Descramble.ts');
 		if (fs.existsSync(helperSource)) {
-			copyAndRewrite(helperSource, helperDest, rewriteImportsForWorker);
+			copyAndRewrite(helperSource, helperDest, rewriteImportsForMangaWorker);
 			console.log('   ✓ canva2Descramble.ts  (shared Soraraw/Mangarsw helper)');
 		}
 	}
 
 	for (const builtin of builtinMangaSources) {
-		const dest = path.join(WORKER_IMPL, builtin.filename);
+		const dest = path.join(WORKER_MANGA_IMPL, builtin.filename);
 		copyAndRewrite(
 			builtin.absPath,
 			dest,
-			rewriteImportsForWorker
+			rewriteImportsForMangaWorker
 		);
 		console.log(`   ✓ ${builtin.filename}  (${builtin.id} → ${builtin.className}) [builtin manga]`);
 	}

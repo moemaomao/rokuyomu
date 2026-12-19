@@ -50,6 +50,9 @@
 			movieSources?: Array<{ id: string; name: string }>;
 			movieSourcesError?: string | null;
 			movieBrowseError?: string | null;
+			novelSources?: Array<{ id: string; name: string }>;
+			novelSourcesError?: string | null;
+			novelBrowseError?: string | null;
 			mixedFeed?: boolean;
 			browseKind?: ContentKind;
 		}
@@ -58,6 +61,7 @@
 	let sources = $derived(pageData.sources);
 	let animeSources = $derived(pageData.animeSources ?? []);
 	let movieSources = $derived(pageData.movieSources ?? []);
+	let novelSources = $derived(pageData.novelSources ?? []);
 	let searchQueryOverride = $state<string | null>(null);
 	let searchQuery = $derived(searchQueryOverride ?? pageData.searchQuery);
 	let isMultiOverride = $state<boolean | null>(null);
@@ -79,7 +83,11 @@
 			if (movieSources.some((source) => source.id.toLowerCase() === sourceId.toLowerCase())) {
 				return 'movie';
 			}
-			return isNovelSource(sourceId) ? 'novel' : 'comic';
+			return novelSources.some((source) => source.id.toLowerCase() === sourceId.toLowerCase())
+				? 'novel'
+				: isNovelSource(sourceId)
+					? 'novel'
+					: 'comic';
 		}
 		return pageData.browseKind ?? 'comic';
 	});
@@ -263,7 +271,7 @@
 		}
 
 		const prefs = preferredSources;
-		const sourceCatalog = [...sources, ...animeSources];
+		const sourceCatalog = [...sources, ...animeSources, ...movieSources, ...novelSources];
 		const layout = homeLayout;
 		const multi = isMulti;
 		if (multi && layout === "sectioned" && prefs.length) {
@@ -643,7 +651,7 @@
 						scope: sourceCacheScope({ page: p, lang, type, q }, params.get('kind'))
 					});
 					if (hit?.fresh && Array.isArray(hit.data) && hit.data.length > 0) {
-						const sourceCatalog = [...sources, ...animeSources];
+						const sourceCatalog = [...sources, ...animeSources, ...movieSources, ...novelSources];
 						const name = sourceCatalog.find((s) => s.id === sid)?.name || sid;
 						nextSections.push({
 							sourceId: sid,
@@ -797,10 +805,14 @@
 		return movieSources.some((source) => source.id.toLowerCase() === sourceId.toLowerCase());
 	}
 
+	function isNovelCatalogSource(sourceId: string): boolean {
+		return novelSources.some((source) => source.id.toLowerCase() === sourceId.toLowerCase());
+	}
+
 	function sourceKind(sourceId: string): ContentKind {
 		if (isAnimeSource(sourceId)) return 'anime';
 		if (isMovieSource(sourceId)) return 'movie';
-		return isNovelSource(sourceId) ? 'novel' : 'comic';
+		return isNovelCatalogSource(sourceId) || isNovelSource(sourceId) ? 'novel' : 'comic';
 	}
 
 	function sourceHref(sourceId: string): string {
@@ -874,7 +886,7 @@
 	}
 
 	function sourceName(id: string) {
-		const sourceCatalog = [...sources, ...animeSources];
+		const sourceCatalog = [...sources, ...animeSources, ...movieSources, ...novelSources];
 		return sourceCatalog.find((s) => s.id.toLowerCase() === id.toLowerCase())?.name || id;
 	}
 
@@ -1066,6 +1078,7 @@
 		{animeSources}
 		animeSourcesError={pageData.animeSourcesError ?? ''}
 		{movieSources}
+		{novelSources}
 		currentSource={currentSource ?? ''}
 		contentKind={browseKind}
 		{searchQuery}

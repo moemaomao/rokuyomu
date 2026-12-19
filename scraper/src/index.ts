@@ -9,6 +9,9 @@ import {
 	hasAnimeSource
 } from './sources/anime/index.js';
 import {
+	getNovelSourceList
+} from './sources/novel/index.js';
+import {
 	getMovieSource,
 	getMovieSourceList,
 	hasMovieSource
@@ -125,6 +128,14 @@ app.get('/sources', (_req, res) => {
 app.get('/anime/sources', (_req, res) => {
   try {
     res.json(getAnimeSourceList());
+  } catch (e: any) {
+    res.status(500).json({ error: e?.message || 'failed' });
+  }
+});
+
+app.get('/novel/sources', (_req, res) => {
+  try {
+    res.json(getNovelSourceList());
   } catch (e: any) {
     res.status(500).json({ error: e?.message || 'failed' });
   }

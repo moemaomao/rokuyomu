@@ -1,6 +1,6 @@
 import type { IMovieSource } from '../sources/types-movie';
 
-export const WORKER_MOVIE_SOURCE_IDS = new Set([
+export const WORKER_MOVIE_SOURCE_IDS = new Set<string>([
 	'lk21'
 ]);
 
