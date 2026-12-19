@@ -30,3 +30,16 @@ export interface MovieStream {
 	url: string;
 	embedUrl?: string;
 }
+
+export interface IMovieSource {
+	id: string;
+	name: string;
+	kind: 'movie';
+	supportsSearch: boolean;
+	supportsLatest: boolean;
+	supportsDownload?: boolean;
+	latest(page?: number): Promise<MovieTitle[]>;
+	search(query: string, page?: number): Promise<MovieTitle[]>;
+	detail(id: string): Promise<MovieTitle>;
+	streams?(id: string): Promise<MovieStream[]>;
+}

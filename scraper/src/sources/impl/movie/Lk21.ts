@@ -273,12 +273,12 @@ function collectLatestCards($: cheerio.CheerioAPI): MovieTitle[] {
 	const sectionKeywords =
 		/latest\s*update|update\s*film|film\s*terbaru|terbaru|release|update\s*terbaru|latest\s*release/i;
 
-	let sectionRoot: cheerio.Cheerio<Element> | null = null;
+	const sectionRoots: cheerio.Cheerio<Element>[] = [];
 	$('h1, h2, h3, h4, .section-title, .heading, .widget-title, .title-section').each((_, el) => {
-		if (sectionRoot) return;
+		if (sectionRoots.length) return;
 		const t = $(el).text().replace(/\s+/g, ' ').trim();
 		if (sectionKeywords.test(t) && t.length < 80) {
-			sectionRoot = $(el) as cheerio.Cheerio<Element>;
+			sectionRoots.push($(el) as cheerio.Cheerio<Element>);
 		}
 	});
 
@@ -297,6 +297,7 @@ function collectLatestCards($: cheerio.CheerioAPI): MovieTitle[] {
 		'li.video-item'
 	].join(', ');
 
+	const sectionRoot = sectionRoots[0];
 	if (sectionRoot) {
 		const scope = sectionRoot.parent();
 		const cards = scope.find(cardSelectors);

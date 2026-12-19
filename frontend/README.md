@@ -200,18 +200,20 @@ Run the sync command from `frontend/`:
 pnpm sync-worker-sources
 ```
 
-To add a manga, novel, or anime adapter to the Cloudflare Worker:
+To add a manga, novel, anime, or movie adapter to the Cloudflare Worker:
 
 1. Make sure its adapter exists under `scraper/src/sources/impl/manga/`,
-   `scraper/src/sources/impl/novel/`, or `scraper/src/sources/impl/anime/`, with an
-   `id = '...'` and an exported source class.
+   `scraper/src/sources/impl/novel/`, `scraper/src/sources/impl/anime/`, or
+   `scraper/src/sources/impl/movie/`, with an ID and an exported source class.
 2. Add that ID to [`scripts/worker-sources.json`](./scripts/worker-sources.json).
 3. Run `pnpm sync-worker-sources`.
 4. Review the generated changes under `src/lib/server/workerSources/`, then run
    `pnpm check` and `pnpm build`.
 
 The script copies the listed adapters, rewrites manga/novel imports for the Worker, syncs shared
-`family/` files, and regenerates `workerSources/index.ts`. Anime adapters are copied to
+`family/` files, and regenerates `workerSources/index.ts`. Movie adapters are copied to
+`src/lib/server/workerSources/impl/movie/` and registered in `workerSources/movie.ts`.
+Anime adapters are copied to
 `src/lib/server/workerSources/impl/anime/`. The built-in anime adapters
 (`anisail`, `hanime`, `kuramanime`, `nekopoi`, and `samehadaku`) retain their
 Worker-specific implementations and are not overwritten by the sync. The Worker-specific MangaDex adapter is preserved the same

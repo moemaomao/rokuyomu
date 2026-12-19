@@ -13,6 +13,11 @@ import {
 	isWorkerSource,
 	WORKER_ANIME_SOURCE_IDS
 } from '$lib/server/workerSources';
+import {
+	getWorkerMovieSource,
+	getWorkerMovieSourceList,
+	isWorkerMovieSource
+} from '$lib/server/workerSources/movie';
 
 function baseUrl(): string {
 	const u =
@@ -79,6 +84,25 @@ async function withWorkerAnimeFallback<T>(
 	}
 }
 
+async function withWorkerMovieFallback<T>(
+	sourceId: string,
+	workerRequest: () => Promise<T>,
+	scraperRequest: () => Promise<T>
+): Promise<T> {
+	if (!isWorkerMovieSource(sourceId)) return scraperRequest();
+
+	try {
+		return await workerRequest();
+	} catch (error) {
+		if (!isCloudflareChallenge(error)) throw error;
+		console.warn(
+			`[Movie Source] ${sourceId} blocked in Worker; retrying through scraper:`,
+			error
+		);
+		return scraperRequest();
+	}
+}
+
 // ── Public API ──────────────────────────────────────────────────────────────
 
 export async function remoteSourceList(): Promise<Array<{ id: string; name: string }>> {
@@ -116,15 +140,34 @@ export async function remoteAnimeSourceList(): Promise<Array<{ id: string; name:
 }
 
 export async function remoteMovieSourceList(): Promise<Array<{ id: string; name: string }>> {
-	return scraperFetch<Array<{ id: string; name: string }>>('/movie/sources');
+	let sources: Array<{ id: string; name: string }> = [];
+	try {
+		sources = await scraperFetch<Array<{ id: string; name: string }>>('/movie/sources');
+	} catch (error) {
+		console.warn('[Movie Sources] scraper list unavailable; using worker sources:', error);
+	}
+
+	const knownIds = new Set(sources.map((source) => source.id.toLowerCase()));
+	const workerSources = (await getWorkerMovieSourceList()).filter(
+		(source) => !knownIds.has(source.id.toLowerCase())
+	);
+	if (sources.length === 0 && workerSources.length === 0) {
+		throw new Error('No movie sources could be loaded from the scraper or worker.');
+	}
+	return [...sources, ...workerSources];
 }
 
 export async function remoteLatestMovies(
 	sourceId: string,
 	page = 1
 ): Promise<MovieTitle[]> {
-	return scraperFetch(
-		`/movie/${encodeURIComponent(sourceId)}/latest?${new URLSearchParams({ page: String(page) })}`
+	return withWorkerMovieFallback(
+		sourceId,
+		async () => (await getWorkerMovieSource(sourceId)).latest(page),
+		() =>
+			scraperFetch(
+				`/movie/${encodeURIComponent(sourceId)}/latest?${new URLSearchParams({ page: String(page) })}`
+			)
 	);
 }
 
@@ -134,8 +177,13 @@ export async function remoteSearchMovies(
 	page = 1
 ): Promise<MovieTitle[]> {
 	const params = new URLSearchParams({ q: query, page: String(page) });
-	return scraperFetch(
-		`/movie/${encodeURIComponent(sourceId)}/search?${params.toString()}`
+	return withWorkerMovieFallback(
+		sourceId,
+		async () => (await getWorkerMovieSource(sourceId)).search(query, page),
+		() =>
+			scraperFetch(
+				`/movie/${encodeURIComponent(sourceId)}/search?${params.toString()}`
+			)
 	);
 }
 
@@ -143,8 +191,13 @@ export async function remoteMovieDetails(
 	sourceId: string,
 	movieId: string
 ): Promise<MovieTitle> {
-	return scraperFetch(
-		`/movie/${encodeURIComponent(sourceId)}/detail/${encodePathId(movieId)}`
+	return withWorkerMovieFallback(
+		sourceId,
+		async () => (await getWorkerMovieSource(sourceId)).detail(movieId),
+		() =>
+			scraperFetch(
+				`/movie/${encodeURIComponent(sourceId)}/detail/${encodePathId(movieId)}`
+			)
 	);
 }
 
@@ -152,8 +205,13 @@ export async function remoteMovieStreams(
 	sourceId: string,
 	movieId: string
 ): Promise<MovieStream[]> {
-	return scraperFetch(
-		`/movie/${encodeURIComponent(sourceId)}/streams/${encodePathId(movieId)}`
+	return withWorkerMovieFallback(
+		sourceId,
+		async () => (await getWorkerMovieSource(sourceId)).streams?.(movieId) || [],
+		() =>
+			scraperFetch(
+				`/movie/${encodeURIComponent(sourceId)}/streams/${encodePathId(movieId)}`
+			)
 	);
 }
 
