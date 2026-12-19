@@ -730,11 +730,6 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 
 	// ── Streams ─────────────────────────────────────────────────────────────
 	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
-		const path = this.cleanId(episodeId);
-		const pagePath = path.endsWith('/') ? path : `${path}/`;
-		const episodeUrl = this.absUrl(pagePath);
-		const html = await this.fetchHtml(pagePath);
-		const $ = cheerio.load(html);
 		const streams: AnimeStreamSource[] = [];
 		const seen = new Set<string>();
 
@@ -753,41 +748,64 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		};
 
-		this.extractPlayerFromHtml(html, pushStream, 'Embed');
-
-		const csrf =
-			$('meta[name="csrf-token"]').attr('content')?.trim() ||
-			$('meta[name=csrf-token]').attr('content')?.trim() ||
-			'';
-		const kk =
-			$('[data-kk]').first().attr('data-kk')?.trim() ||
-			(html.match(/data-kk=["']([^"']+)["']/) || [])[1] ||
-			'';
-		const servers = $('select#changeServer option, #changeServer option')
-			.map((_, el) => ($(el).attr('value') || '').trim())
-			.get()
-			.filter(Boolean);
-
-		const preferredOrder = [
-			'filemoon',
-			'filelions',
-			'streamwish',
-			'mega',
-			'vidguard',
-			'streamtape',
-			'archive',
-			'archive-v2',
-			'kuramadrive'
-		];
-		let uniqueServers = [
-			...preferredOrder.filter((s) => servers.includes(s)),
-			...servers.filter((s) => !preferredOrder.includes(s))
-		];
-		if (!uniqueServers.length) {
-			uniqueServers = ['kuramadrive', 'archive', 'archive-v2', 'filemoon'];
-		}
-
 		try {
+			const path = this.cleanId(episodeId);
+			const pagePath = path.endsWith('/') ? path : `${path}/`;
+			const episodeUrl = this.absUrl(pagePath);
+
+			let html = '';
+			try {
+				html = await this.fetchHtml(pagePath);
+			} catch (err) {
+				console.warn('[kuramanime] episode page fetch failed', err);
+				return [];
+			}
+
+			if (!html || /just a moment|cf-browser-verification|challenge-platform/i.test(html)) {
+				console.warn('[kuramanime] episode page blocked by CF');
+				return [];
+			}
+
+			const $ = cheerio.load(html);
+
+			this.extractPlayerFromHtml(html, pushStream, 'Embed');
+			this.collectDownloadsFromHtml($, pushStream);
+			if (streams.length > 0) return streams;
+
+			const csrf =
+				$('meta[name="csrf-token"]').attr('content')?.trim() ||
+				$('meta[name=csrf-token]').attr('content')?.trim() ||
+				'';
+			const kk =
+				$('[data-kk]').first().attr('data-kk')?.trim() ||
+				(html.match(/data-kk=["']([^"']+)["']/) || [])[1] ||
+				'';
+			const servers = $('select#changeServer option, #changeServer option')
+				.map((_, el) => ($(el).attr('value') || '').trim())
+				.get()
+				.filter(Boolean);
+
+			const preferredOrder = [
+				'filemoon',
+				'filelions',
+				'streamwish',
+				'mega',
+				'vidguard',
+				'streamtape',
+				'archive',
+				'archive-v2',
+				'kuramadrive'
+			];
+			let uniqueServers = [
+				...preferredOrder.filter((s) => servers.includes(s)),
+				...servers.filter((s) => !preferredOrder.includes(s))
+			];
+			if (!uniqueServers.length) {
+				uniqueServers = ['kuramadrive', 'archive', 'filemoon'];
+			}
+
+			uniqueServers = uniqueServers.slice(0, 5);
+
 			let assets = {
 				prefixAuthRoute: '',
 				authRouteParam: '',
@@ -805,19 +823,28 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 						assets = { ...assets, ...parsed };
 					}
 				} catch {
-					/* ignore missing config */
+					/* ignore */
 				}
 			}
 
 			const tokenAuthPath =
-				$('input#tokenAuthJs').attr('value')?.trim() || `/storage/leviathan.js?v=${Date.now()}`;
+				$('input#tokenAuthJs').attr('value')?.trim() ||
+				`/storage/leviathan.js?v=${Date.now()}`;
 			const authScriptUrl = tokenAuthPath.startsWith('http')
 				? tokenAuthPath
 				: this.absUrl(tokenAuthPath);
-			const authorization = await this.resolveAuthorization(authScriptUrl, episodeUrl);
 
-			let pageToken = '';
-			if (csrf && assets.authRouteParam) {
+			let authorization = this.FALLBACK_AUTH;
+			try {
+				authorization = await this.resolveAuthorization(authScriptUrl, episodeUrl);
+			} catch {
+				/* use fallback */
+			}
+
+			let pageToken =
+				$('input#pageToken, input[name="pageToken"]').attr('value')?.trim() || '';
+
+			if (!pageToken && csrf && assets.authRouteParam) {
 				const fuckId = `${assets.authKey}:${assets.authToken}`;
 				const tokenHeaders: Record<string, string> = {
 					'X-Fuck-ID': fuckId,
@@ -845,15 +872,11 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				}
 			}
 
-			if (!pageToken) {
-				pageToken =
-					$('input#pageToken, input[name="pageToken"]').attr('value')?.trim() || '';
-			}
-
 			const pageTokenKey = assets.pageTokenKey || 'pageToken';
 			const streamServerKey = assets.streamServerKey || 'stream_server';
 
-			for (const server of uniqueServers.slice(0, 10)) {
+			for (const server of uniqueServers) {
+				if (streams.length > 0) break;
 				try {
 					const qs = new URLSearchParams();
 					if (pageToken) qs.set(pageTokenKey, pageToken);
@@ -878,13 +901,6 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 							new URLSearchParams({ authorization }).toString()
 						);
 					} catch {
-						/* try GET fallback */
-					}
-
-					if (
-						!postHtml ||
-						/just a moment|cf-browser-verification|challenge-platform/i.test(postHtml)
-					) {
 						try {
 							postHtml = await this.cfFetch(postUrl, {
 								...postHeaders,
@@ -907,29 +923,30 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			}
 
 			if (streams.length === 0) {
-				for (const server of uniqueServers.slice(0, 4)) {
-					for (const key of ['stream_server', 'server', 's']) {
-						try {
-							const tryUrl = `${episodeUrl.replace(/\/$/, '')}?${key}=${encodeURIComponent(server)}&page=1`;
-							const more = await this.cfFetch(tryUrl);
+				for (const server of uniqueServers.slice(0, 3)) {
+					try {
+						const tryUrl = `${episodeUrl.replace(/\/$/, '')}?stream_server=${encodeURIComponent(server)}&page=1`;
+						const more = await this.cfFetch(tryUrl);
+						if (more && !/just a moment|challenge-platform/i.test(more)) {
 							this.extractPlayerFromHtml(more, pushStream, server);
-							if (streams.length) break;
-						} catch {
-							/* ignore */
 						}
+						if (streams.length) break;
+					} catch {
+						/* ignore */
 					}
-					if (streams.length) break;
 				}
 			}
-		} catch {
-	}
 
-		if (streams.length === 0) {
-			this.collectDownloadsFromHtml($, pushStream);
+			if (streams.length === 0) {
+				this.collectDownloadsFromHtml($, pushStream);
+			}
+		} catch (err) {
+			console.warn('[kuramanime] getEpisodeStreams error', err);
 		}
 
 		return streams;
 	}
+
 }
 
 export default KuramanimeSource;

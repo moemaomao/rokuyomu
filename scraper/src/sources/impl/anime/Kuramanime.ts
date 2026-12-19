@@ -1,22 +1,20 @@
 /**
- * Kuramanime (v20.kuramanime.ing)
+ * Kuramanime
  *
- * Latest  : /  (section latest / product__item)  &  /quick/ongoing?order_by=updated&page={n}
+ * Domain chain (Dec 2026):
+ *   v20.kuramanime.ing → kuramalink.app → s3.kuramanime.bet → v21.kuramanime.bet
+ * Active base: https://v21.kuramanime.bet
+ *
+ * Latest  : /  &  /quick/ongoing?order_by=updated&page={n}
  * Search  : /anime?search={q}&order_by=latest&page={n}
  * Detail  : /anime/{id}/{slug}
  * Episode : /anime/{id}/{slug}/episode/{n}
- * Streams : iframe player (same as site) + select#changeServer + download links
- *
- * ID format:
- *   anime   : /anime/{id}/{slug}
- *   episode : /anime/{id}/{slug}/episode/{n}
+ * Streams : select#changeServer + pageToken auth + iframe/video + downloads
  *
  * CF: BaseAnimeSource.fetchHtml → fetchWithCf (Byparr + cookie jar)
- * Target homepage: ~24 judul dari latest update / ongoing
  */
 
 import * as cheerio from 'cheerio';
-import vm from 'node:vm';
 import { BaseAnimeSource } from '../../BaseAnimeSource';
 import { applyCfSessionHeaders, getCfSession } from '../../../lib/cfCookieJar';
 import type {
@@ -31,11 +29,12 @@ import type {
 export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 	id = 'kuramanime';
 	name = 'Kuramanime';
-	baseUrl = 'https://v20.kuramanime.ing';
+	baseUrl = 'https://v21.kuramanime.bet';
 
 	private readonly targetPerPage = 24;
 	private readonly FALLBACK_AUTH = 'kJuHHkaqcBFXiGMHQf6bJw8YAyDcwGD8Ur';
 	private cachedAuth: string | null = null;
+
 	private absUrl(url: string): string {
 		if (!url) return '';
 		if (url.startsWith('http')) return url;
@@ -54,142 +53,19 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 	}
 
 	private extractAuthFromLeviathan(jsCode: string): string | null {
-		if (!jsCode || jsCode.trim().startsWith('<')) return null;
+		if (!jsCode || jsCode.trimStart().startsWith('<')) return null;
 
-		let extracted = 'FAILED_EMPTY';
-		const host = (() => {
-			try {
-				return new URL(this.baseUrl).hostname;
-			} catch {
-				return 'v20.kuramanime.ing';
-			}
-		})();
-
-		const sandbox: Record<string, any> = {
-			window: {} as Record<string, any>,
-			global: {} as Record<string, any>,
-			document: {
-				createElement: () => ({}),
-				getElementsByTagName: () => [],
-				querySelector: () => null,
-				querySelectorAll: () => []
-			},
-			navigator: { userAgent: this.headers['User-Agent'] || 'Mozilla/5.0' },
-			location: { hostname: host, href: this.baseUrl, protocol: 'https:' },
-			console: { log() {}, warn() {}, error() {}, info() {} },
-			setTimeout: (fn: Function) => {
-				try {
-					fn();
-				} catch {
-					/* ignore */
-				}
-				return 0;
-			},
-			clearTimeout() {},
-			setInterval() {
-				return 0;
-			},
-			clearInterval() {}
-		};
-		sandbox.window = sandbox;
-		sandbox.global = sandbox;
-		sandbox.globalThis = sandbox;
-
-		const capture = (opts: any) => {
-			const h = opts?.headers || opts?.header || {};
-			const auth =
-				h['Authorization'] ||
-				h['authorization'] ||
-				h['AUTHORIZATION'] ||
-				(typeof opts === 'string' ? null : null);
-			if (auth && typeof auth === 'string' && auth.length > 8) {
-				extracted = auth;
-			}
-		};
-
-		sandbox.fetch = (url: string, options?: any) => {
-			capture(options || {});
-			return Promise.resolve({
-				ok: true,
-				status: 200,
-				text: async () => '',
-				json: async () => ({}),
-				headers: { get: () => null }
-			});
-		};
-
-		const jq: any = (opts: any) => {
-			if (opts && typeof opts === 'object') capture(opts);
-			return {
-				done() {
-					return this;
-				},
-				fail() {
-					return this;
-				},
-				always() {
-					return this;
-				},
-				then() {
-					return this;
-				}
-			};
-		};
-		jq.ajax = (opts: any) => {
-			capture(opts || {});
-			return jq(opts);
-		};
-		jq.get = jq.ajax;
-		jq.post = jq.ajax;
-		sandbox.$ = jq;
-		sandbox.jQuery = jq;
-		sandbox.window.$ = jq;
-		sandbox.window.jQuery = jq;
-		sandbox.window.fetch = sandbox.fetch;
-
-		try {
-			vm.runInNewContext(jsCode, sandbox, { timeout: 3000, displayErrors: false });
-		} catch {
+		const patterns = [
+			/Authorization['"\s:]+['"]Bearer\s+([A-Za-z0-9_\-.=+/]{16,})['"]/i,
+			/['"]Bearer\s+([A-Za-z0-9_\-.=+/]{20,})['"]/,
+			/authorization\s*[:=]\s*['"]([A-Za-z0-9_\-.=+/]{20,})['"]/i,
+			/auth(?:Token|Key|Header)?\s*[:=]\s*['"]([A-Za-z0-9_\-.=+/]{20,})['"]/i
+		];
+		for (const pattern of patterns) {
+			const match = jsCode.match(pattern);
+			if (match?.[1]) return match[1].replace(/^Bearer\s+/i, '').trim();
 		}
-
-		if (extracted === 'FAILED_EMPTY') {
-			for (const key of Object.keys(sandbox.window || {})) {
-				const val = sandbox.window[key];
-				if (typeof val === 'function' && key !== 'fetch' && key !== '$' && key !== 'jQuery') {
-					try {
-						val('https://dummy', 'GET', '{}');
-					} catch {
-						/* ignore */
-					}
-					try {
-						val({ url: 'https://dummy', headers: {} });
-					} catch {
-						/* ignore */
-					}
-				}
-			}
-		}
-
-		if (extracted === 'FAILED_EMPTY') {
-			const patterns = [
-				/Authorization['"\s:]+['"]Bearer\s+([A-Za-z0-9_\-.=+/]{16,})['"]/i,
-				/['"]Bearer\s+([A-Za-z0-9_\-.=+/]{20,})['"]/,
-				/authorization\s*[:=]\s*['"]([A-Za-z0-9_\-.=+/]{20,})['"]/i,
-				/auth(?:Token|Key|Header)?\s*[:=]\s*['"]([A-Za-z0-9_\-.=+/]{20,})['"]/i
-			];
-			for (const re of patterns) {
-				const m = jsCode.match(re);
-				if (m?.[1]) {
-					extracted = m[1];
-					break;
-				}
-			}
-		}
-
-		if (!extracted || extracted.startsWith('FAILED') || extracted.startsWith('ERROR')) {
-			return null;
-		}
-		return extracted.replace(/^Bearer\s+/i, '').trim();
+		return null;
 	}
 
 	private async resolveAuthorization(authScriptUrl: string, referer: string): Promise<string> {
@@ -267,13 +143,10 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			.trim();
 	}
 
-	// ── Latest (homepage / ongoing) ─────────────────────────────────────────
+	// ── Latest ──────────────────────────────────────────────────────────────
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
-		const path =
-			p <= 1
-				? '/'
-				: `/quick/ongoing?order_by=updated&page=${p}`;
+		const path = p <= 1 ? '/' : `/quick/ongoing?order_by=updated&page=${p}`;
 
 		const html = await this.fetchHtml(path);
 		const $ = cheerio.load(html);
@@ -303,8 +176,12 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			);
 
 			const epBadgeText =
-				$el.find('div.ep span, .ep, .episode, .badge').first().text().replace(/\s+/g, ' ').trim() ||
-				'';
+				$el
+					.find('div.ep span, .ep, .episode, .badge')
+					.first()
+					.text()
+					.replace(/\s+/g, ' ')
+					.trim() || '';
 			const latestEpisode = this.parseEpisodeNumber(epBadgeText, href) || undefined;
 
 			let status: string | undefined;
@@ -331,7 +208,7 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			).each((_, el) => pushCard($(el)));
 		}
 
-		return out.slice(0, this.targetPerPage * (p === 1 ? 1 : 1));
+		return out.slice(0, this.targetPerPage);
 	}
 
 	// ── Search ──────────────────────────────────────────────────────────────
@@ -462,7 +339,11 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 
 		const score =
 			$('[itemprop="ratingValue"]').first().text().trim() ||
-			$('.ratingvalue, .score, .rtg, .anime__details__rating').first().text().replace(/[^\d.]/g, '').trim();
+			$('.ratingvalue, .score, .rtg, .anime__details__rating')
+				.first()
+				.text()
+				.replace(/[^\d.]/g, '')
+				.trim();
 		if (score && /^\d+(\.\d+)?$/.test(score)) setMeta('score', score);
 
 		if (meta['status']) {
@@ -474,7 +355,9 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 					s === 'selesai' || s === 'complete' || s === 'finished'
 						? 'Completed'
 						: s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
-			} else if (st.length > 30) delete meta['status'];
+			} else if (st.length > 30) {
+				delete meta['status'];
+			}
 		}
 
 		if (meta['type']) {
@@ -525,7 +408,9 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 
 		if (!genres.length) {
 			const blob = $('.anime__details__widget, .anime__details__text, .info').text();
-			const m = blob.match(/Genre\s*:?\s*([A-Za-z0-9][A-Za-z0-9\s,/&-]{2,120}?)(?:\n|Status|Type|Tipe|Studio|Score|Episode|$)/i);
+			const m = blob.match(
+				/Genre\s*:?\s*([A-Za-z0-9][A-Za-z0-9\s,/&-]{2,120}?)(?:\n|Status|Type|Tipe|Studio|Score|Episode|$)/i
+			);
 			if (m?.[1]) {
 				for (const part of m[1].split(/[,|/]/)) add(part);
 			}
@@ -548,7 +433,9 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				.first()
 				.text()
 				.replace(/\s*Sub Indo\s*$/i, '')
-				.trim() || seriesPath.split('/').pop() || seriesPath;
+				.trim() ||
+			seriesPath.split('/').pop() ||
+			seriesPath;
 
 		const cover = this.absUrl(
 			$('meta[property="og:image"]').attr('content') ||
@@ -556,12 +443,11 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				this.imgSrc($('.anime__details__pic img, .thumb img, .poster img').first())
 		);
 
-		const description =
-			$('.anime__details__text > p, .anime__details__text p, .sinopsis, .desc')
-				.first()
-				.text()
-				.replace(/\s+/g, ' ')
-				.trim();
+		const description = $('.anime__details__text > p, .anime__details__text p, .sinopsis, .desc')
+			.first()
+			.text()
+			.replace(/\s+/g, ' ')
+			.trim();
 
 		const meta = this.extractMeta($);
 		const status = meta['status'] || undefined;
@@ -583,7 +469,7 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 		const seenEp = new Set<string>();
 
 		const collectEpisodes = ($root: cheerio.CheerioAPI | cheerio.Cheerio<any>) => {
-			const $doc = 'load' in $root ? $root : cheerio.load($.html());
+			const $doc = 'load' in $root ? ($root as cheerio.CheerioAPI) : cheerio.load($.html());
 			const selectors = [
 				'#episodeLists a.btn, #episodeLists a.ep-button, a.ep-button',
 				'#animeEpisodes a',
@@ -597,7 +483,8 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				const href = $a.attr('href') || '';
 				if (!href || !/episode/i.test(href)) return;
 				const id = this.cleanId(href);
-				if (seenEp.has(id) || id.includes('/anime/') && !/\/episode\//i.test(id)) return;
+				if (seenEp.has(id)) return;
+				if (id.includes('/anime/') && !/\/episode\//i.test(id)) return;
 				seenEp.add(id);
 
 				const epTitle = $a.text().replace(/\s+/g, ' ').trim() || `Episode ${id}`;
@@ -614,8 +501,7 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 
 		const dataContent = $('#episodeLists').attr('data-content') || '';
 		if (dataContent.trim()) {
-			const $eps = cheerio.load(dataContent);
-			collectEpisodes($eps);
+			collectEpisodes(cheerio.load(dataContent));
 		}
 		collectEpisodes($);
 
@@ -831,16 +717,19 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			pushStream(`${labelPrefix} ${i + 1}`, src);
 		});
 
+		$('[data-src*="http"], [data-url*="http"]').each((i, el) => {
+			const src = ($(el).attr('data-src') || $(el).attr('data-url') || '').trim();
+			if (!src || /chatango|discord|ads/i.test(src)) return;
+			if (/\.(mp4|m3u8|mkv)(\?|$)/i.test(src) || /embed|player|filemoon|stream/i.test(src)) {
+				pushStream(`${labelPrefix} data ${i + 1}`, src);
+			}
+		});
+
 		this.collectDownloadsFromHtml($, pushStream);
 	}
 
 	// ── Streams ─────────────────────────────────────────────────────────────
 	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
-		const path = this.cleanId(episodeId);
-		const pagePath = path.endsWith('/') ? path : `${path}/`;
-		const episodeUrl = this.absUrl(pagePath);
-		const html = await this.fetchHtml(pagePath);
-		const $ = cheerio.load(html);
 		const streams: AnimeStreamSource[] = [];
 		const seen = new Set<string>();
 
@@ -859,41 +748,64 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		};
 
-		this.extractPlayerFromHtml(html, pushStream, 'Embed');
-
-		const csrf =
-			$('meta[name="csrf-token"]').attr('content')?.trim() ||
-			$('meta[name=csrf-token]').attr('content')?.trim() ||
-			'';
-		const kk =
-			$('[data-kk]').first().attr('data-kk')?.trim() ||
-			(html.match(/data-kk=["']([^"']+)["']/) || [])[1] ||
-			'';
-		const servers = $('select#changeServer option, #changeServer option')
-			.map((_, el) => ($(el).attr('value') || '').trim())
-			.get()
-			.filter(Boolean);
-	
-		const preferredOrder = [
-			'filemoon',
-			'filelions',
-			'streamwish',
-			'mega',
-			'vidguard',
-			'streamtape',
-			'archive',
-			'archive-v2',
-			'kuramadrive'
-		];
-		let uniqueServers = [
-			...preferredOrder.filter((s) => servers.includes(s)),
-			...servers.filter((s) => !preferredOrder.includes(s))
-		];
-		if (!uniqueServers.length) {
-			uniqueServers = ['kuramadrive', 'archive'];
-		}
-
 		try {
+			const path = this.cleanId(episodeId);
+			const pagePath = path.endsWith('/') ? path : `${path}/`;
+			const episodeUrl = this.absUrl(pagePath);
+
+			let html = '';
+			try {
+				html = await this.fetchHtml(pagePath);
+			} catch (err) {
+				console.warn('[kuramanime] episode page fetch failed', err);
+				return [];
+			}
+
+			if (!html || /just a moment|cf-browser-verification|challenge-platform/i.test(html)) {
+				console.warn('[kuramanime] episode page blocked by CF');
+				return [];
+			}
+
+			const $ = cheerio.load(html);
+
+			this.extractPlayerFromHtml(html, pushStream, 'Embed');
+			this.collectDownloadsFromHtml($, pushStream);
+			if (streams.length > 0) return streams;
+
+			const csrf =
+				$('meta[name="csrf-token"]').attr('content')?.trim() ||
+				$('meta[name=csrf-token]').attr('content')?.trim() ||
+				'';
+			const kk =
+				$('[data-kk]').first().attr('data-kk')?.trim() ||
+				(html.match(/data-kk=["']([^"']+)["']/) || [])[1] ||
+				'';
+			const servers = $('select#changeServer option, #changeServer option')
+				.map((_, el) => ($(el).attr('value') || '').trim())
+				.get()
+				.filter(Boolean);
+
+			const preferredOrder = [
+				'filemoon',
+				'filelions',
+				'streamwish',
+				'mega',
+				'vidguard',
+				'streamtape',
+				'archive',
+				'archive-v2',
+				'kuramadrive'
+			];
+			let uniqueServers = [
+				...preferredOrder.filter((s) => servers.includes(s)),
+				...servers.filter((s) => !preferredOrder.includes(s))
+			];
+			if (!uniqueServers.length) {
+				uniqueServers = ['kuramadrive', 'archive', 'filemoon'];
+			}
+
+			uniqueServers = uniqueServers.slice(0, 5);
+
 			let assets = {
 				prefixAuthRoute: '',
 				authRouteParam: '',
@@ -907,9 +819,11 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				try {
 					const jsText = await this.cfFetch(`/assets/js/${kk}.js`);
 					const parsed = this.parseAssetsFromJs(jsText);
-					if (parsed.pageTokenKey) assets = { ...assets, ...parsed };
+					if (parsed.pageTokenKey || parsed.authRouteParam) {
+						assets = { ...assets, ...parsed };
+					}
 				} catch {
-					/* ignore missing config */
+					/* ignore */
 				}
 			}
 
@@ -919,10 +833,18 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			const authScriptUrl = tokenAuthPath.startsWith('http')
 				? tokenAuthPath
 				: this.absUrl(tokenAuthPath);
-			const authorization = await this.resolveAuthorization(authScriptUrl, episodeUrl);
 
-			let pageToken = '';
-			if (csrf && assets.authRouteParam) {
+			let authorization = this.FALLBACK_AUTH;
+			try {
+				authorization = await this.resolveAuthorization(authScriptUrl, episodeUrl);
+			} catch {
+				/* use fallback */
+			}
+
+			let pageToken =
+				$('input#pageToken, input[name="pageToken"]').attr('value')?.trim() || '';
+
+			if (!pageToken && csrf && assets.authRouteParam) {
 				const fuckId = `${assets.authKey}:${assets.authToken}`;
 				const tokenHeaders: Record<string, string> = {
 					'X-Fuck-ID': fuckId,
@@ -950,15 +872,11 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				}
 			}
 
-			if (!pageToken) {
-				pageToken =
-					$('input#pageToken, input[name="pageToken"]').attr('value')?.trim() || '';
-			}
-
 			const pageTokenKey = assets.pageTokenKey || 'pageToken';
 			const streamServerKey = assets.streamServerKey || 'stream_server';
 
-			for (const server of uniqueServers.slice(0, 10)) {
+			for (const server of uniqueServers) {
+				if (streams.length > 0) break;
 				try {
 					const qs = new URLSearchParams();
 					if (pageToken) qs.set(pageTokenKey, pageToken);
@@ -983,13 +901,6 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 							new URLSearchParams({ authorization }).toString()
 						);
 					} catch {
-						/* try GET fallback */
-					}
-
-					if (
-						!postHtml ||
-						/just a moment|cf-browser-verification|challenge-platform/i.test(postHtml)
-					) {
 						try {
 							postHtml = await this.cfFetch(postUrl, {
 								...postHeaders,
@@ -1004,11 +915,7 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 						postHtml &&
 						!/just a moment|cf-browser-verification|challenge-platform/i.test(postHtml)
 					) {
-						const before = streams.length;
 						this.extractPlayerFromHtml(postHtml, pushStream, server);
-						if (streams.length === before && /kuramadrive/i.test(server)) {
-							continue;
-						}
 					}
 				} catch {
 					/* skip server */
@@ -1016,29 +923,30 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			}
 
 			if (streams.length === 0) {
-				for (const server of uniqueServers.slice(0, 4)) {
-					for (const key of ['stream_server', 'server', 's']) {
-						try {
-							const tryUrl = `${episodeUrl.replace(/\/$/, '')}?${key}=${encodeURIComponent(server)}&page=1`;
-							const more = await this.cfFetch(tryUrl);
+				for (const server of uniqueServers.slice(0, 3)) {
+					try {
+						const tryUrl = `${episodeUrl.replace(/\/$/, '')}?stream_server=${encodeURIComponent(server)}&page=1`;
+						const more = await this.cfFetch(tryUrl);
+						if (more && !/just a moment|challenge-platform/i.test(more)) {
 							this.extractPlayerFromHtml(more, pushStream, server);
-							if (streams.length) break;
-						} catch {
-							/* ignore */
 						}
+						if (streams.length) break;
+					} catch {
+						/* ignore */
 					}
-					if (streams.length) break;
 				}
 			}
-		} catch {
-		}
 
-		if (streams.length === 0) {
-			this.collectDownloadsFromHtml($, pushStream);
+			if (streams.length === 0) {
+				this.collectDownloadsFromHtml($, pushStream);
+			}
+		} catch (err) {
+			console.warn('[kuramanime] getEpisodeStreams error', err);
 		}
 
 		return streams;
 	}
+
 }
 
 export default KuramanimeSource;
