@@ -128842,10 +128842,10 @@ var HiveToonsSource = class extends BaseSource {
       const num = Number(ch.number);
       const number = !Number.isNaN(num) ? num : chapters.length + 1;
       const locked = this.isChapterLocked(ch);
-      const cleanTitle9 = locked ? `Chapter ${number} ` : `Chapter ${number}`;
+      const cleanTitle10 = locked ? `Chapter ${number} ` : `Chapter ${number}`;
       chapters.push({
         id: this.toChapterId(finalSlug, cslug, cid),
-        title: cleanTitle9,
+        title: cleanTitle10,
         number,
         date: this.formatDate(ch.createdAt),
         cover: ch.featuredImage || void 0,
@@ -129591,10 +129591,10 @@ var OrionScansSource = class extends BaseSource {
       const num = Number(ch.number);
       const number = !Number.isNaN(num) ? num : chapters.length + 1;
       const locked = this.isChapterLocked(ch);
-      const cleanTitle9 = locked ? `Chapter ${number} ` : `Chapter ${number}`;
+      const cleanTitle10 = locked ? `Chapter ${number} ` : `Chapter ${number}`;
       chapters.push({
         id: this.toChapterId(finalSlug, cslug, cid),
-        title: cleanTitle9,
+        title: cleanTitle10,
         number,
         date: this.formatDate(ch.createdAt),
         cover: ch.featuredImage || void 0,
@@ -129899,10 +129899,10 @@ var EZMangaSource = class extends BaseSource {
         seen.add(cslug);
         const number = ch.number != null ? Number(ch.number) : 0;
         const locked = ch.requiresPurchase === true;
-        const cleanTitle9 = locked ? `Chapter ${number || cslug} ` : `Chapter ${number || cslug}`;
+        const cleanTitle10 = locked ? `Chapter ${number || cslug} ` : `Chapter ${number || cslug}`;
         chapters.push({
           id: this.toChapterId(finalSlug, cslug),
-          title: cleanTitle9,
+          title: cleanTitle10,
           number: number || chapters.length + 1,
           date: this.formatDate(ch.createdAt),
           isLocked: locked || void 0
@@ -137198,12 +137198,12 @@ var ShanghaiFantasySource = class extends BaseSource {
         return;
       }
       const title = $a.attr("title") || $a.find("img").attr("alt") || $a.find("h2, h3, .title, span").first().text() || $a.text();
-      const cleanTitle9 = decodeEntities((title || "").replace(/\s+/g, " ").trim());
-      if (!isValidTitle(cleanTitle9)) return;
+      const cleanTitle10 = decodeEntities((title || "").replace(/\s+/g, " ").trim());
+      if (!isValidTitle(cleanTitle10)) return;
       seen.add(p);
       list.push({
         id: p,
-        title: cleanTitle9,
+        title: cleanTitle10,
         cover: absUrl4(this.baseUrl, img.split("?")[0]),
         sourceId: this.id,
         type: "novel",
@@ -137232,14 +137232,14 @@ var ShanghaiFantasySource = class extends BaseSource {
             return;
           }
           const title = $a.attr("title") || $a.find("img").attr("alt") || $a.find("h2, h3, .title").first().text() || $a.text();
-          const cleanTitle9 = decodeEntities((title || "").replace(/\s+/g, " ").trim());
-          if (!isValidTitle(cleanTitle9)) return;
+          const cleanTitle10 = decodeEntities((title || "").replace(/\s+/g, " ").trim());
+          if (!isValidTitle(cleanTitle10)) return;
           const parentText = $a.closest("article, .card, li, div").text();
           const status = /completed|complete/i.test(parentText) ? "Completed" : /hiatus/i.test(parentText) ? "Hiatus" : "Ongoing";
           seen.add(p);
           list.push({
             id: p,
-            title: cleanTitle9,
+            title: cleanTitle10,
             cover: absUrl4(this.baseUrl, img.split("?")[0]),
             sourceId: this.id,
             type: "novel",
@@ -137270,13 +137270,13 @@ var ShanghaiFantasySource = class extends BaseSource {
           if (!isNovelPath2(p) || seen.has(p)) return;
           const $a = $2(el);
           const title = $a.attr("title") || $a.find("img").attr("alt") || $a.find("h2, h3, .title").first().text() || $a.text();
-          const cleanTitle9 = decodeEntities((title || "").replace(/\s+/g, " ").trim());
-          if (!isValidTitle(cleanTitle9)) return;
+          const cleanTitle10 = decodeEntities((title || "").replace(/\s+/g, " ").trim());
+          if (!isValidTitle(cleanTitle10)) return;
           const img = $a.find("img").attr("data-src") || $a.find("img").attr("src") || $a.closest("article, li, div").find("img").first().attr("data-src") || $a.closest("article, li, div").find("img").first().attr("src") || "";
           seen.add(p);
           list.push({
             id: p,
-            title: cleanTitle9,
+            title: cleanTitle10,
             cover: img ? absUrl4(this.baseUrl, img.split("?")[0]) : "",
             sourceId: this.id,
             type: "novel",
@@ -148278,10 +148278,10 @@ var ZeusTranslationsSource = class extends BaseSource {
       if (fromHtml.length > chapters.length) chapters = fromHtml;
     }
     chapters.sort((a, b) => (b.number || 0) - (a.number || 0));
-    const cleanTitle9 = title.replace(/\s*\(by\s+[^)]+\)\s*$/i, "").trim() || title;
+    const cleanTitle10 = title.replace(/\s*\(by\s+[^)]+\)\s*$/i, "").trim() || title;
     return {
       id: pathOnly23(path),
-      title: cleanTitle9,
+      title: cleanTitle10,
       cover,
       sourceId: this.id,
       description,
@@ -158998,7 +158998,7 @@ var PuffberrySource = class extends BaseSource {
     if (!$section.length) {
       $section = $2("body");
     }
-    const parseCard4 = (el) => {
+    const parseCard5 = (el) => {
       const $el = $2(el);
       const a = $el.find('a.card__image, a[href*="/story/"]').filter((_, link) => {
         const p = pathOnly42($2(link).attr("href") || "");
@@ -159035,7 +159035,7 @@ var PuffberrySource = class extends BaseSource {
       });
     };
     $section.find('.card, li.card, .post-card, article.card, [class*="card"]').each((_, el) => {
-      parseCard4(el);
+      parseCard5(el);
     });
     if (list.length < 8) {
       $section.find('a[href*="/story/"]').each((_, el) => {
@@ -159058,7 +159058,7 @@ var PuffberrySource = class extends BaseSource {
     }
     if (list.length < PER_PAGE13) {
       $2(".latest-stories .card, .small-card-block .card, .splide__slide .card").each((_, el) => {
-        parseCard4(el);
+        parseCard5(el);
       });
     }
     return this.dedupeById(list).slice(0, PER_PAGE13);
@@ -174966,14 +174966,14 @@ var HentaiHavenSource = class extends BaseAnimeSource {
       epSeen.add(id);
       numberSeen.add(number);
       const epTitle = $a.find(".title, .name, .ep-title").text().replace(/\s+/g, " ").trim() || $a.attr("title") || $a.text().replace(/\s+/g, " ").trim() || `Episode ${number}`;
-      let cleanTitle9 = epTitle.replace(/\s+/g, " ").replace(/Overflow\s*Episode/i, "Episode").replace(/EP\s*0*(\d+)\s*Episode/i, "Episode $1").trim();
-      if (!/episode/i.test(cleanTitle9) || cleanTitle9.length > 80) {
-        cleanTitle9 = `Episode ${number}`;
+      let cleanTitle10 = epTitle.replace(/\s+/g, " ").replace(/Overflow\s*Episode/i, "Episode").replace(/EP\s*0*(\d+)\s*Episode/i, "Episode $1").trim();
+      if (!/episode/i.test(cleanTitle10) || cleanTitle10.length > 80) {
+        cleanTitle10 = `Episode ${number}`;
       }
       const date = $a.closest("li, div, .item, .episode-item, .wp-manga-chapter").find(".date, time, .ep-date, .chapter-release-date").first().text().replace(/\s+/g, " ").trim() || void 0;
       episodes.push({
         id,
-        title: cleanTitle9.includes(String(number)) ? cleanTitle9 : `Episode ${number}`,
+        title: cleanTitle10.includes(String(number)) ? cleanTitle10 : `Episode ${number}`,
         number,
         date
       });
@@ -175654,7 +175654,7 @@ var AnoboySource = class extends BaseAnimeSource {
         }
       });
     };
-    const extractIframeSrc = (raw2) => {
+    const extractIframeSrc2 = (raw2) => {
       const t = (raw2 || "").trim();
       if (!t) return null;
       if (/^https?:\/\//i.test(t)) return t;
@@ -175673,7 +175673,7 @@ var AnoboySource = class extends BaseAnimeSource {
       const val2 = ($opt.attr("value") || "").trim();
       if (!val2) return;
       const label = $opt.text().replace(/\s+/g, " ").trim() || "Server";
-      const src = extractIframeSrc(val2);
+      const src = extractIframeSrc2(val2);
       if (src) push(label, src, "embed");
     });
     $2("#pembed iframe, .player-embed iframe, iframe").each((_, el) => {
@@ -182384,11 +182384,11 @@ var AnimePaheSource = class extends BaseAnimeSource {
       const cover = this.absUrl(this.imgSrc($el.find("img").first()));
       const type = $el.find(".typez, .type").first().text().trim() || void 0;
       const status = $el.find(".status, .data .type").first().text().trim() || void 0;
-      const cleanTitle9 = (title || "").replace(/\s+/g, " ").replace(/\s*Episode\s*\d+.*$/i, "").replace(/\s*English\s*(Subbed|Dubbed).*$/i, "").trim();
-      if (!cleanTitle9) return;
+      const cleanTitle10 = (title || "").replace(/\s+/g, " ").replace(/\s*Episode\s*\d+.*$/i, "").replace(/\s*English\s*(Subbed|Dubbed).*$/i, "").trim();
+      if (!cleanTitle10) return;
       out.push({
         id,
-        title: cleanTitle9,
+        title: cleanTitle10,
         cover,
         sourceId: this.id,
         type,
@@ -183930,362 +183930,13 @@ function getSourceList() {
   return [...getMangaSourceList(), ...getNovelSourceList()];
 }
 
-// src/sources/impl/movie/nontongo.ts
-var BASE39 = "https://nontongo.site";
-var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-var BLOCKED_SLUGS2 = /* @__PURE__ */ new Set([
-  "movie",
-  "series",
-  "anime",
-  "rating",
-  "genre",
-  "page",
-  "cari",
-  "search",
-  "aksi",
-  "animasi",
-  "drama",
-  "fantasi",
-  "horor",
-  "komedi",
-  "kriminal",
-  "misteri",
-  "romantis",
-  "thriller",
-  "beranda"
-]);
-async function fetchHtml(url) {
-  return fetchWithCf(url, {
-    headers: {
-      "User-Agent": UA,
-      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
-      Referer: BASE39 + "/"
-    }
-  });
-}
-function absoluteUrl(href) {
-  if (!href) return "";
-  if (href.startsWith("http")) return href;
-  if (href.startsWith("//")) return "https:" + href;
-  return BASE39 + (href.startsWith("/") ? href : "/" + href);
-}
-function slugFromHref(href) {
-  try {
-    const u = new URL(absoluteUrl(href));
-    const parts = u.pathname.split("/").filter(Boolean);
-    if (parts[0] === "genre") return "";
-    if (["movie", "series", "anime"].includes(parts[0]) && parts.length === 1) return "";
-    if (parts[0] === "page") return "";
-    return parts[parts.length - 1] || "";
-  } catch {
-    return "";
-  }
-}
-function parseDurationToMinutes(text3) {
-  if (!text3) return void 0;
-  const h = text3.match(/(\d+)\s*(?:j|h|jam)/i);
-  const m = text3.match(/(\d+)\s*(?:m|menit|min)/i);
-  const hours = h ? parseInt(h[1], 10) : 0;
-  const mins = m ? parseInt(m[1], 10) : 0;
-  const total = hours * 60 + mins;
-  return total > 0 ? total : void 0;
-}
-function parseRating(text3) {
-  const m = text3.match(/([\d.]+)/);
-  if (!m) return void 0;
-  const n = parseFloat(m[1]);
-  return Number.isFinite(n) ? n : void 0;
-}
-function parseYear(text3) {
-  const m = text3.match(/\b(19|20)\d{2}\b/);
-  return m ? parseInt(m[0], 10) : void 0;
-}
-function parseEpisodeCount(text3) {
-  const m = text3.match(/(\d+)\s*Eps?/i);
-  if (!m) return void 0;
-  const n = parseInt(m[1], 10);
-  return Number.isFinite(n) && n > 0 ? n : void 0;
-}
-function detectMediaType(card) {
-  if (card.find(".ng-b-movie").length > 0) return "movie";
-  if (card.find(".ng-b-series").length > 0) return "series";
-  if (card.find(".ng-b-anime").length > 0) return "anime";
-  const badge = card.find(".ng-badge").text();
-  if (/\bFilm\b/i.test(badge)) return "movie";
-  if (/\bSerial\b/i.test(badge)) return "series";
-  if (/\bAnime\b/i.test(badge)) return "anime";
-  return null;
-}
-function parseJsonLd($2) {
-  let meta;
-  let video;
-  $2('script[type="application/ld+json"]').each((_, el) => {
-    try {
-      const data2 = JSON.parse($2(el).html() || "");
-      if (data2["@type"] === "Movie" || data2["@type"] === "TVSeries") meta = data2;
-      if (data2["@type"] === "VideoObject") video = data2;
-    } catch {
-    }
-  });
-  return { meta, video };
-}
-function parseCard($2, el, filter4) {
-  const root2 = $2(el);
-  const card = root2.hasClass("ng-kartu") ? root2 : root2.find("a.ng-kartu").first();
-  if (!card.length) return null;
-  const href = card.attr("href");
-  if (!href) return null;
-  if (/\/genre\//i.test(href)) return null;
-  if (/\/(movie|series|anime)\/?$/i.test(href)) return null;
-  const slug = slugFromHref(href);
-  if (!slug || BLOCKED_SLUGS2.has(slug.toLowerCase())) return null;
-  const mediaType = detectMediaType(card);
-  if (!mediaType) return null;
-  if (filter4 !== "all" && mediaType !== filter4) return null;
-  const title = card.find(".ng-judul").first().text().trim() || card.attr("title")?.trim() || card.find("img").attr("alt")?.trim() || "";
-  if (!title || BLOCKED_SLUGS2.has(title.toLowerCase())) return null;
-  const img = card.find(".ng-poster img, img").first();
-  const cover = img.attr("src") || img.attr("data-src") || img.attr("data-lazy-src") || void 0;
-  const yearText = card.find(".ng-sub").first().text().trim();
-  const rateText = card.find(".ng-rate").first().text().trim();
-  const epsText = card.find(".ng-b-eps").first().text().trim() || card.find(".ng-badge").text();
-  const year = parseYear(yearText) || parseYear(title);
-  const episodes = mediaType === "movie" ? void 0 : parseEpisodeCount(epsText);
-  const kind = mediaType === "movie" ? "movie" : mediaType === "anime" ? "anime" : "series";
-  const item = {
-    id: slug,
-    sourceId: "nontongo",
-    kind,
-    mediaType,
-    title,
-    cover: cover ? absoluteUrl(cover) : void 0,
-    year,
-    rating: parseRating(rateText),
-    url: absoluteUrl(href),
-    status: "released"
-  };
-  if (episodes != null) {
-    item.episodes = episodes;
-    item.latestEpisode = episodes;
-    item.chapters = episodes;
-  }
-  return item;
-}
-function collectCards($2, filter4) {
-  const results = [];
-  const seen = /* @__PURE__ */ new Set();
-  const push = (el) => {
-    const item = parseCard($2, el, filter4);
-    if (item && !seen.has(item.id)) {
-      seen.add(item.id);
-      results.push(item);
-    }
-  };
-  let sectionRoot = null;
-  $2("*").each((_, el) => {
-    if (sectionRoot) return;
-    const t = $2(el).children().first().text() || $2(el).text();
-    if (/Semua Judul Terbaru/i.test(t) && t.length < 80) {
-      sectionRoot = $2(el);
-    }
-  });
-  if (sectionRoot) {
-    const scope = sectionRoot.parent();
-    const inScope = scope.find("a.ng-kartu");
-    if (inScope.length) {
-      inScope.each((_, el) => push(el));
-    } else {
-      let sib = sectionRoot.get(0)?.nextSibling;
-      let guard = 0;
-      while (sib && guard++ < 30) {
-        if (sib.type === "tag") {
-          const $sib = $2(sib);
-          const head = $sib.text().slice(0, 40);
-          if (/^(Film Terbaru|Serial Terbaru|Anime Terbaru|Rating)/i.test(head)) {
-            break;
-          }
-          $sib.find("a.ng-kartu").addBack("a.ng-kartu").each((_, el) => {
-            if (el.type === "tag") push(el);
-          });
-        }
-        sib = sib.nextSibling;
-      }
-    }
-  }
-  if (results.length === 0) {
-    $2("a.ng-kartu").each((_, el) => push(el));
-  }
-  return results;
-}
-function listUrl(filter4, page) {
-  const p = Math.max(1, page | 0);
-  if (filter4 === "movie") {
-    return p <= 1 ? `${BASE39}/movie/` : `${BASE39}/movie/page/${p}/`;
-  }
-  if (filter4 === "series") {
-    return p <= 1 ? `${BASE39}/series/` : `${BASE39}/series/page/${p}/`;
-  }
-  if (filter4 === "anime") {
-    return p <= 1 ? `${BASE39}/anime/` : `${BASE39}/anime/page/${p}/`;
-  }
-  return p <= 1 ? `${BASE39}/` : `${BASE39}/page/${p}/`;
-}
-var NontonGoMovieSource = class {
-  id = "nontongo";
-  name = "NontonGo";
-  kind = "movie";
-  baseUrl = BASE39;
-  supportsSearch = true;
-  supportsLatest = true;
-  supportsDownload = true;
-  async latest(page = 1, filter4 = "all") {
-    const url = listUrl(filter4, page);
-    const html3 = await fetchHtml(url);
-    const $2 = load(html3);
-    return collectCards($2, filter4);
-  }
-  async latestMovies(page = 1) {
-    return this.latest(page, "movie");
-  }
-  async search(query, page = 1, filter4 = "all") {
-    const q = encodeURIComponent(query.trim());
-    const p = Math.max(1, page | 0);
-    const url = p <= 1 ? `${BASE39}/?s=${q}` : `${BASE39}/?s=${q}&page=${p}`;
-    const html3 = await fetchHtml(url);
-    const $2 = load(html3);
-    return collectCards($2, filter4);
-  }
-  async detail(id) {
-    const slug = id.replace(/^\/+|\/+$/g, "");
-    const url = `${BASE39}/${slug}/`;
-    const html3 = await fetchHtml(url);
-    const $2 = load(html3);
-    const { meta: ld, video: ldVideo } = parseJsonLd($2);
-    let mediaType = "movie";
-    if ($2(".ng-b-series").length || ld?.["@type"] === "TVSeries") mediaType = "series";
-    else if ($2(".ng-b-anime").length) mediaType = "anime";
-    else if ($2(".ng-b-movie").length) mediaType = "movie";
-    else {
-      const head = $2("body").text().slice(0, 1500);
-      if (/\bSerial\b/i.test(head)) mediaType = "series";
-      else if (/\bAnime\b/i.test(head)) mediaType = "anime";
-    }
-    const title = ld?.name || $2("h1.ng-h1, h1").first().text().replace(/^Nonton\s+(Film|Serial|Anime)\s*/i, "").replace(/\s*Sub Indo.*$/i, "").trim() || $2("title").text().split(/[-|]/)[0].replace(/Nonton\s+(Film|Serial|Anime)/i, "").trim();
-    const cover = ld?.image || ldVideo?.thumbnailUrl || $2("#ng-play").attr("style")?.match(/url\(['"]?([^'")]+)/)?.[1] || $2('meta[property="og:image"]').attr("content");
-    const description = ld?.description || ldVideo?.description || $2('meta[name="description"]').attr("content") || void 0;
-    let genres = Array.isArray(ld?.genre) ? ld.genre : typeof ld?.genre === "string" ? [ld.genre] : [];
-    if (genres.length === 0) {
-      $2('a[href*="/genre/"]').each((_, el) => {
-        const g = $2(el).text().trim();
-        if (g && g.length < 30 && !genres.includes(g)) genres.push(g);
-      });
-    }
-    const metaLine = $2("h1").first().parent().text() || $2('[class*="meta"], .ng-meta').first().text() || "";
-    const year = ld?.datePublished ? parseInt(String(ld.datePublished).slice(0, 4), 10) : parseYear(metaLine);
-    const duration = mediaType === "movie" ? parseDurationToMinutes(metaLine) : void 0;
-    const rating = parseRating(
-      metaLine.match(/★\s*([\d.]+)/)?.[0] || metaLine
-    );
-    let episodes;
-    if (mediaType !== "movie") {
-      episodes = parseEpisodeCount($2(".ng-b-eps").first().text()) || parseEpisodeCount(metaLine);
-    }
-    let country;
-    let director;
-    let cast;
-    const bodyText = $2("body").text();
-    const countryM = bodyText.match(/Negara\s+([^\n]+)/i);
-    if (countryM) country = countryM[1].trim().split("\n")[0].trim();
-    const directorM = bodyText.match(/Sutradara\s+([^\n]+)/i);
-    if (directorM) director = directorM[1].trim().split("\n")[0].trim();
-    const castM = bodyText.match(/Pemeran\s+([^\n]+)/i);
-    if (castM) {
-      cast = castM[1].trim().split("\n")[0].split(",").map((s) => s.trim()).filter(Boolean);
-    }
-    const embedUrl = $2("#ng-player").attr("data-src")?.trim() || ldVideo?.embedUrl?.trim() || void 0;
-    const streams = [];
-    const servers = [];
-    if (embedUrl) {
-      const serverId = "1";
-      const serverName = this.guessServerName(embedUrl);
-      servers.push({ id: serverId, name: serverName, supportsDub: false });
-      streams.push({
-        serverId,
-        serverName,
-        type: "sub",
-        url: embedUrl,
-        embedUrl
-      });
-    }
-    $2(".ng-eps-t[data-src]").each((_, el) => {
-      const src = $2(el).attr("data-src")?.trim();
-      if (!src || streams.some((s) => s.embedUrl === src)) return;
-      const serverId = String(servers.length + 1);
-      const serverName = $2(el).text().trim() || this.guessServerName(src);
-      servers.push({ id: serverId, name: serverName });
-      streams.push({
-        serverId,
-        serverName,
-        type: "sub",
-        url: src,
-        embedUrl: src
-      });
-    });
-    const kind = mediaType === "movie" ? "movie" : mediaType === "anime" ? "anime" : "series";
-    const item = {
-      id: slug,
-      sourceId: this.id,
-      kind,
-      mediaType,
-      title: title || slug,
-      cover: cover ? absoluteUrl(cover) : void 0,
-      description: description || void 0,
-      genres: genres.length ? genres : void 0,
-      year,
-      duration,
-      rating,
-      country,
-      director,
-      cast,
-      servers: servers.length ? servers : void 0,
-      streams: streams.length ? streams : void 0,
-      url,
-      status: "released"
-    };
-    if (episodes != null) {
-      item.episodes = episodes;
-      item.latestEpisode = episodes;
-      item.chapters = episodes;
-    }
-    return item;
-  }
-  async streams(id) {
-    return (await this.detail(id)).streams || [];
-  }
-  guessServerName(embedUrl) {
-    try {
-      const host = new URL(embedUrl).hostname.replace(/^www\./, "");
-      if (host.includes("putarin")) return "Putarin";
-      if (host.includes("megaplay")) return "MegaPlay";
-      if (host.includes("filemoon")) return "Filemoon";
-      if (host.includes("streamtape")) return "Streamtape";
-      if (host.includes("dood")) return "Dood";
-      return host.split(".")[0] || "Server";
-    } catch {
-      return "Server";
-    }
-  }
-};
-var nontongoSource = new NontonGoMovieSource();
-
 // src/sources/impl/movie/Lk21.ts
-var BASE40 = "https://tv13.lk21official.cc";
+var BASE39 = "https://tv13.lk21official.cc";
 var SOURCE_ID = "lk21";
 var SOURCE_NAME = "LK21";
 var PAGE_SIZE21 = 24;
-var UA2 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
-var BLOCKED_SLUGS3 = /* @__PURE__ */ new Set([
+var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+var BLOCKED_SLUGS2 = /* @__PURE__ */ new Set([
   "page",
   "search",
   "genre",
@@ -184314,21 +183965,21 @@ function absUrl56(href) {
   if (!href) return "";
   if (href.startsWith("http")) return href;
   if (href.startsWith("//")) return `https:${href}`;
-  return `${BASE40}${href.startsWith("/") ? "" : "/"}${href}`;
+  return `${BASE39}${href.startsWith("/") ? "" : "/"}${href}`;
 }
 function isSeriesHref(href) {
   const h = String(href || "").toLowerCase();
   return /\/series\//i.test(h) || /\/tv-series\//i.test(h) || /\/drama\//i.test(h) || /nontondrama/i.test(h) || /[?&]type=series/i.test(h) || /\/season-\d+/i.test(h);
 }
-function slugFromHref2(href) {
+function slugFromHref(href) {
   if (isSeriesHref(href)) return "";
   try {
     const u = new URL(absUrl56(href));
     const parts = u.pathname.split("/").filter(Boolean);
     if (!parts.length) return "";
-    if (parts.length > 1 && BLOCKED_SLUGS3.has(parts[0].toLowerCase())) return "";
+    if (parts.length > 1 && BLOCKED_SLUGS2.has(parts[0].toLowerCase())) return "";
     const last2 = parts[parts.length - 1].replace(/\.html?$/i, "");
-    if (BLOCKED_SLUGS3.has(last2.toLowerCase())) return "";
+    if (BLOCKED_SLUGS2.has(last2.toLowerCase())) return "";
     return last2;
   } catch {
     return "";
@@ -184346,11 +183997,11 @@ function cleanId(id) {
   s = s.replace(/^\/+|\/+$/g, "").replace(/\.html?$/i, "");
   return s;
 }
-function parseYear2(text3) {
+function parseYear(text3) {
   const m = String(text3).match(/\b(19|20)\d{2}\b/);
   return m ? parseInt(m[0], 10) : void 0;
 }
-function parseRating2(text3) {
+function parseRating(text3) {
   const m = String(text3).match(/([\d.]+)/);
   if (!m) return void 0;
   const n = parseFloat(m[1]);
@@ -184376,26 +184027,50 @@ function imgSrc($el) {
 }
 function isDownloadHost(url, label = "") {
   const u = `${url} ${label}`.toLowerCase();
-  return /mega\.nz|mediafire|gdrive|drive\.google|zippyshare|pixeldrain|gofile|krakenfiles|terabox|acefile|uptobox|uploaded|rapidgator|nitroflare|ddlto|download|\.mp4(\?|$)/i.test(
+  return /mega\.nz|mediafire|gdrive|drive\.google|zippyshare|pixeldrain|gofile|krakenfiles|terabox|acefile|uptobox|uploaded|rapidgator|nitroflare|ddlto|download|\.mp4(\?|$)|filespayouts|byselapuix|buzzheavier/i.test(
     u
   );
 }
-function guessServerName(embedUrl) {
+function isImageUrl(url) {
+  return /\.(jpe?g|png|gif|webp|svg|ico|bmp)(\?|$)/i.test(url);
+}
+function isValidEmbed(url) {
+  if (!url || !/^https?:\/\//i.test(url)) return false;
+  if (/XXXXXX|about:blank|javascript:/i.test(url)) return false;
+  if (isImageUrl(url)) return false;
+  if (/google|doubleclick|facebook|twitter|adservice|analytics|nontondrama|lk21official\.(cc|life|my)|safelinkearn|ouo\./i.test(url)) {
+    return false;
+  }
+  if (/\/d\/[a-z0-9]+/i.test(url) && !/\/e\//i.test(url)) return false;
+  if (/\/(e|v|embed|player|watch|f\/|video)\//i.test(url)) return true;
+  return /player|embed|stream|video|hydrax|videonode|putarin|megaplay|filemoon|streamtape|dood|mixdrop|upstream|vidhide|luluvdo|earnvids|playerwish|ok\.ru|vidsrc|voe\.sx|streamwish|vidmoly|abyss|p2p|cast\./i.test(
+    url
+  );
+}
+function guessServerName(embedUrl, label = "") {
+  const fromLabel = label.replace(/\s+/g, " ").trim();
+  if (fromLabel && fromLabel.length < 40 && !/^https?:/i.test(fromLabel)) {
+    return fromLabel;
+  }
   try {
     const host = new URL(embedUrl).hostname.replace(/^www\./, "");
-    if (host.includes("putarin")) return "Putarin";
-    if (host.includes("megaplay")) return "MegaPlay";
-    if (host.includes("filemoon")) return "Filemoon";
-    if (host.includes("streamtape")) return "Streamtape";
-    if (host.includes("dood")) return "Dood";
-    if (host.includes("mixdrop")) return "Mixdrop";
-    if (host.includes("upstream")) return "Upstream";
-    if (host.includes("vidhide") || host.includes("vid-hide")) return "VidHide";
-    if (host.includes("luluvdo") || host.includes("lulu")) return "LuluVdo";
-    if (host.includes("earnvids") || host.includes("playerwish")) return "Earnvids";
+    if (/hydrax/i.test(host)) return "HYDRAX";
+    if (/videonode/i.test(host)) return "videonode";
+    if (/putarin/i.test(host)) return "Putarin";
+    if (/megaplay/i.test(host)) return "MegaPlay";
+    if (/filemoon/i.test(host)) return "Filemoon";
+    if (/streamtape/i.test(host)) return "Streamtape";
+    if (/dood/i.test(host)) return "Dood";
+    if (/mixdrop/i.test(host)) return "Mixdrop";
+    if (/upstream/i.test(host)) return "Upstream";
+    if (/vidhide|vid-hide/i.test(host)) return "VidHide";
+    if (/luluvdo|lulu/i.test(host)) return "LuluVdo";
+    if (/earnvids|playerwish/i.test(host)) return "Earnvids";
+    if (/\bp2p\b/i.test(host)) return "P2P";
+    if (/\bcast\b/i.test(host)) return "CAST";
     return host.split(".")[0] || "Server";
   } catch {
-    return "Server";
+    return fromLabel || "Server";
   }
 }
 function isJunkDetailPage($2) {
@@ -184403,6 +184078,9 @@ function isJunkDetailPage($2) {
   const h1 = $2("h1").first().text().toLowerCase();
   const bodyText = $2("body").text().slice(0, 2e3).toLowerCase();
   if (title.includes("tidak ditemukan") || title.includes("not found") || title.includes("404")) {
+    return true;
+  }
+  if (/just a moment|checking your browser|cf-browser/i.test(title)) {
     return true;
   }
   if (/dialihkan|redirect|nontondrama|dalam\s*\d+\s*detik/i.test(title + " " + h1)) {
@@ -184416,22 +184094,22 @@ function isJunkDetailPage($2) {
 async function loadHtml(url) {
   const html3 = await fetchWithCf(url, {
     headers: {
-      Referer: `${BASE40}/`,
-      "User-Agent": UA2,
+      Referer: `${BASE39}/`,
+      "User-Agent": UA,
       "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7"
     }
   });
   return load(html3);
 }
-function parseCard2($2, el) {
+function parseCard($2, el) {
   const root2 = $2(el);
   const link = root2.is("a") && root2.attr("href") ? root2 : root2.find("a[href]").first();
   const href = link.attr("href") || "";
   if (!href) return null;
   if (isSeriesHref(href)) return null;
   if (/\/(genre|country|year|quality|page|series|drama)\//i.test(href)) return null;
-  const slug = slugFromHref2(href);
-  if (!slug || BLOCKED_SLUGS3.has(slug.toLowerCase())) return null;
+  const slug = slugFromHref(href);
+  if (!slug || BLOCKED_SLUGS2.has(slug.toLowerCase())) return null;
   const title = root2.find(".title, .entry-title, .film-title, h2, h3, .quality + span").first().text().trim() || link.attr("title")?.trim() || link.find("img").attr("alt")?.trim() || "";
   if (!title || title.length < 2) return null;
   const badgeText = root2.find(".quality, .status, .episode, .eps, .ribbon, .mli-quality, .mli-eps, .type").text() || root2.find("span").text() || "";
@@ -184442,10 +184120,8 @@ function parseCard2($2, el) {
   const img = root2.find("img").first();
   const coverRaw = imgSrc(img);
   const cover = coverRaw ? absUrl56(coverRaw) : void 0;
-  const year = parseYear2(title) || parseYear2(badgeText) || parseYear2(root2.text());
-  const rating = parseRating2(
-    root2.find(".rating, .score, .rate").first().text() || badgeText
-  );
+  const year = parseYear(title) || parseYear(badgeText) || parseYear(root2.text());
+  const rating = parseRating(root2.find(".rating, .score, .rate").first().text() || badgeText);
   const item = {
     id: slug,
     sourceId: SOURCE_ID,
@@ -184462,7 +184138,7 @@ function collectLatestCards($2) {
   const results = [];
   const seen = /* @__PURE__ */ new Set();
   const push = (el) => {
-    const item = parseCard2($2, el);
+    const item = parseCard($2, el);
     if (!item || seen.has(item.id)) return;
     seen.add(item.id);
     results.push(item);
@@ -184585,40 +184261,47 @@ function extractEmbeds($2) {
   const streams = [];
   const seen = /* @__PURE__ */ new Set();
   const pushEmbed = (url, label) => {
-    const src = absUrl56(url.trim());
-    if (!src || !/^https?:\/\//i.test(src)) return;
-    if (seen.has(src)) return;
-    if (/google|doubleclick|facebook|adservice|about:blank|nontondrama/i.test(src)) return;
+    const src = absUrl56(String(url || "").trim());
+    if (!isValidEmbed(src) || seen.has(src)) return;
     seen.add(src);
-    const serverName = label?.trim() || guessServerName(src);
-    const serverId = String(streams.length + 1);
+    const serverName = guessServerName(src, label);
+    if (/^poster$/i.test(serverName)) return;
     streams.push({
-      serverId,
+      serverId: String(streams.length + 1),
       serverName,
       type: "sub",
       url: src,
       embedUrl: src
     });
   };
+  $2('#player-select option[value], select.player-select option[value], select[name*="player"] option[value]').each(
+    (_, el) => {
+      const $opt = $2(el);
+      const val2 = ($opt.attr("value") || "").trim();
+      if (!val2 || val2 === "#" || val2 === "0") return;
+      const label = $opt.attr("data-server") || $opt.attr("data-name") || $opt.text().trim() || "";
+      pushEmbed(val2, label);
+    }
+  );
   $2(
-    "#player iframe, #pembed iframe, .player iframe, .video-content iframe, .watch-iframe iframe, .embed-responsive iframe, iframe[src], iframe[data-src]"
+    "#player iframe, #pembed iframe, .player iframe, .video-content iframe, .watch-iframe iframe, .embed-responsive iframe, #player-embed iframe"
   ).each((_, el) => {
     const $el = $2(el);
     const src = $el.attr("src") || $el.attr("data-src") || $el.attr("data-lazy-src") || "";
     if (src) pushEmbed(src);
   });
-  $2(
-    "[data-url], [data-src], [data-iframe], [data-embed], .server-item, .mirror, .player-opt, .gdrive, .server a, ul.server li a, .list-server a"
-  ).each((_, el) => {
-    const $el = $2(el);
-    const src = $el.attr("data-url") || $el.attr("data-src") || $el.attr("data-iframe") || $el.attr("data-embed") || $el.attr("href") || "";
-    const label = $el.text().trim();
-    if (src && /^https?:\/\//i.test(src)) {
-      pushEmbed(src, label);
-    } else if (src && src.startsWith("//")) {
-      pushEmbed(`https:${src}`, label);
+  $2(".server-item, .mirror, .player-opt, ul.server li a, .list-server a, [data-iframe], [data-embed]").each(
+    (_, el) => {
+      const $el = $2(el);
+      const src = $el.attr("data-url") || $el.attr("data-iframe") || $el.attr("data-embed") || $el.attr("data-src") || "";
+      const label = $el.text().trim() || $el.attr("title") || "";
+      if (src && /^https?:\/\//i.test(src)) {
+        pushEmbed(src, label);
+      } else if (src && src.startsWith("//")) {
+        pushEmbed(`https:${src}`, label);
+      }
     }
-  });
+  );
   return streams;
 }
 function extractDownloads($2) {
@@ -184648,16 +184331,15 @@ function extractDownloads($2) {
       return;
     }
     const url = absUrl56(href);
-    if (seen.has(url)) return;
+    if (seen.has(url) || isImageUrl(url)) return;
     seen.add(url);
-    const serverId = `dl-${downloads.length + 1}`;
+    const quality = label.match(/\b(2160p|1080p|720p|480p|360p)\b/i)?.[1];
     downloads.push({
-      serverId,
+      serverId: `dl-${downloads.length + 1}`,
       serverName: label.slice(0, 60) || "Download",
-      type: "sub",
-      quality: label.match(/\b(2160p|1080p|720p|480p|360p)\b/i)?.[1],
-      url,
-      embedUrl: void 0
+      type: "download",
+      quality: quality || void 0,
+      url
     });
   });
   return downloads;
@@ -184666,19 +184348,19 @@ var Lk21MovieSource = class {
   id = SOURCE_ID;
   name = SOURCE_NAME;
   kind = "movie";
-  baseUrl = BASE40;
+  baseUrl = BASE39;
   supportsSearch = true;
   supportsLatest = true;
   supportsDownload = true;
   listUrl(page) {
     const p = Math.max(1, page | 0);
-    return p <= 1 ? `${BASE40}/` : `${BASE40}/release/page/${p}`;
+    return p <= 1 ? `${BASE39}/` : `${BASE39}/release/page/${p}`;
   }
   searchUrl(query, page) {
     const q = encodeURIComponent(query.trim());
     const p = Math.max(1, page | 0);
-    if (p <= 1) return `${BASE40}/search?s=${q}`;
-    return `${BASE40}/search?s=${q}&page=${p}`;
+    if (p <= 1) return `${BASE39}/search?s=${q}`;
+    return `${BASE39}/search?s=${q}&page=${p}`;
   }
   async latest(page = 1) {
     const $2 = await loadHtml(this.listUrl(page));
@@ -184693,7 +184375,7 @@ var Lk21MovieSource = class {
   async detail(id) {
     const slug = cleanId(id);
     if (!slug) throw new Error("Empty movie id");
-    const url = `${BASE40}/${slug}/`;
+    const url = `${BASE39}/${slug}/`;
     const $2 = await loadHtml(url);
     if (isJunkDetailPage($2)) {
       throw new Error(
@@ -184702,7 +184384,9 @@ var Lk21MovieSource = class {
     }
     const meta = extractMeta($2);
     if (meta.type && /\b(series|tv|drama)\b/i.test(meta.type)) {
-      throw new Error(`LK21 "${slug}" is typed as series/drama \u2014 skipped (movie-only source).`);
+      throw new Error(
+        `LK21 "${slug}" is typed as series/drama \u2014 skipped (movie-only source).`
+      );
     }
     const title = meta.title || $2("h1.entry-title, h1.title, h1").first().text().replace(/\s+/g, " ").trim() || $2('meta[property="og:title"]').attr("content")?.trim() || slug;
     if (/dialihkan|nontondrama/i.test(title)) {
@@ -184713,9 +184397,9 @@ var Lk21MovieSource = class {
     const description = $2('meta[name="description"]').attr("content")?.trim() || $2(".entry-content p, .desc p, .synopsis p, .sinopsis p").first().text().replace(/\s+/g, " ").trim() || void 0;
     const genres = meta.genre ? meta.genre.split(/[,/|]/).map((g) => g.trim()).filter(Boolean) : void 0;
     const altTitles = meta.alt ? meta.alt.split(/[,/|]/).map((t) => t.trim()).filter(Boolean) : void 0;
-    const year = parseYear2(meta.released || "") || parseYear2(title) || parseYear2($2("time").first().text());
+    const year = parseYear(meta.released || "") || parseYear(title) || parseYear($2("time").first().text());
     const duration = parseDurationMinutes(meta.duration || "");
-    const rating = parseRating2(meta.score || "");
+    const rating = parseRating(meta.score || "");
     const embedStreams = extractEmbeds($2);
     const downloadStreams = extractDownloads($2);
     const streams = [...embedStreams, ...downloadStreams];
@@ -184756,12 +184440,887 @@ var Lk21MovieSource = class {
 };
 var lk21Source = new Lk21MovieSource();
 
+// src/sources/impl/movie/nontongo.ts
+var BASE40 = "https://nontongo.site";
+var WP_API = `${BASE40}/wp-json/wp/v2/posts`;
+var CAT = {
+  movie: 2823,
+  series: 2718,
+  anime: 2663
+};
+var UA2 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+var BLOCKED_SLUGS3 = /* @__PURE__ */ new Set([
+  "movie",
+  "series",
+  "anime",
+  "rating",
+  "genre",
+  "page",
+  "cari",
+  "search",
+  "aksi",
+  "animasi",
+  "drama",
+  "fantasi",
+  "horor",
+  "komedi",
+  "kriminal",
+  "misteri",
+  "romantis",
+  "thriller",
+  "beranda"
+]);
+async function fetchHtml(url) {
+  return fetchWithCf(url, {
+    headers: {
+      "User-Agent": UA2,
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+      Referer: BASE40 + "/"
+    }
+  });
+}
+async function fetchJson(url) {
+  const body = await fetchWithCf(url, {
+    headers: {
+      "User-Agent": UA2,
+      Accept: "application/json, text/plain, */*",
+      "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+      Referer: BASE40 + "/"
+    }
+  });
+  return JSON.parse(body);
+}
+function absoluteUrl(href) {
+  if (!href) return "";
+  if (href.startsWith("http")) return href;
+  if (href.startsWith("//")) return "https:" + href;
+  return BASE40 + (href.startsWith("/") ? href : "/" + href);
+}
+function slugFromHref2(href) {
+  try {
+    const u = new URL(absoluteUrl(href));
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (parts[0] === "genre") return "";
+    if (["movie", "series", "anime"].includes(parts[0]) && parts.length === 1) return "";
+    if (parts[0] === "page") return "";
+    return parts[parts.length - 1] || "";
+  } catch {
+    return "";
+  }
+}
+function decodeHtmlEntities(text3) {
+  return text3.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&apos;/g, "'");
+}
+function parseDurationToMinutes(text3) {
+  if (!text3) return void 0;
+  const h = text3.match(/(\d+)\s*(?:j|h|jam)/i);
+  const m = text3.match(/(\d+)\s*(?:m|menit|min)/i);
+  const hours = h ? parseInt(h[1], 10) : 0;
+  const mins = m ? parseInt(m[1], 10) : 0;
+  const total = hours * 60 + mins;
+  return total > 0 ? total : void 0;
+}
+function parseRating2(text3) {
+  const m = text3.match(/([\d.]+)/);
+  if (!m) return void 0;
+  const n = parseFloat(m[1]);
+  return Number.isFinite(n) ? n : void 0;
+}
+function parseYear2(text3) {
+  const m = text3.match(/\b(19|20)\d{2}\b/);
+  return m ? parseInt(m[0], 10) : void 0;
+}
+function parseEpisodeCount(text3) {
+  const m = text3.match(/(\d+)\s*Eps?/i);
+  if (!m) return void 0;
+  const n = parseInt(m[1], 10);
+  return Number.isFinite(n) && n > 0 ? n : void 0;
+}
+function detectMediaType(card) {
+  if (card.find(".ng-b-movie").length > 0) return "movie";
+  if (card.find(".ng-b-series").length > 0) return "series";
+  if (card.find(".ng-b-anime").length > 0) return "anime";
+  const badge = card.find(".ng-badge").text();
+  if (/\bFilm\b/i.test(badge)) return "movie";
+  if (/\bSerial\b/i.test(badge)) return "series";
+  if (/\bAnime\b/i.test(badge)) return "anime";
+  return "movie";
+}
+function parseJsonLd($2) {
+  let meta;
+  let video;
+  $2('script[type="application/ld+json"]').each((_, el) => {
+    try {
+      const data2 = JSON.parse($2(el).html() || "");
+      if (data2["@type"] === "Movie" || data2["@type"] === "TVSeries") meta = data2;
+      if (data2["@type"] === "VideoObject") video = data2;
+    } catch {
+    }
+  });
+  return { meta, video };
+}
+function parseCard2($2, el, filter4) {
+  const root2 = $2(el);
+  const card = root2.hasClass("ng-kartu") ? root2 : root2.find("a.ng-kartu").first();
+  if (!card.length) return null;
+  const href = card.attr("href");
+  if (!href) return null;
+  if (/\/genre\//i.test(href)) return null;
+  if (/\/(movie|series|anime)\/?$/i.test(href)) return null;
+  const slug = slugFromHref2(href);
+  if (!slug || BLOCKED_SLUGS3.has(slug.toLowerCase())) return null;
+  const mediaType = detectMediaType(card);
+  if (!mediaType) return null;
+  if (filter4 !== "all" && mediaType !== filter4) return null;
+  const title = card.find(".ng-judul").first().text().trim() || card.attr("title")?.trim() || card.find("img").attr("alt")?.trim() || "";
+  if (!title || BLOCKED_SLUGS3.has(title.toLowerCase())) return null;
+  const img = card.find(".ng-poster img, img").first();
+  const cover = img.attr("src") || img.attr("data-src") || img.attr("data-lazy-src") || void 0;
+  const yearText = card.find(".ng-sub").first().text().trim();
+  const rateText = card.find(".ng-rate").first().text().trim();
+  const epsText = card.find(".ng-b-eps").first().text().trim() || card.find(".ng-badge").text();
+  const year = parseYear2(yearText) || parseYear2(title);
+  const episodes = mediaType === "movie" ? void 0 : parseEpisodeCount(epsText);
+  const kind = mediaType === "movie" ? "movie" : mediaType === "anime" ? "anime" : "series";
+  const item = {
+    id: slug,
+    sourceId: "nontongo",
+    kind,
+    mediaType,
+    title,
+    cover: cover ? absoluteUrl(cover) : void 0,
+    year,
+    rating: parseRating2(rateText),
+    url: absoluteUrl(href),
+    status: "released"
+  };
+  if (episodes != null) {
+    item.episodes = episodes;
+    item.latestEpisode = episodes;
+    item.chapters = episodes;
+  }
+  return item;
+}
+function collectCards($2, filter4) {
+  const results = [];
+  const seen = /* @__PURE__ */ new Set();
+  const push = (el) => {
+    const item = parseCard2($2, el, filter4);
+    if (item && !seen.has(item.id)) {
+      seen.add(item.id);
+      results.push(item);
+    }
+  };
+  const gridCards = $2(".ng-grid a.ng-kartu, a.ng-kartu");
+  if (gridCards.length > 0) {
+    gridCards.each((_, el) => push(el));
+    if (results.length > 0) return results;
+  }
+  let sectionRoot = null;
+  $2("*").each((_, el) => {
+    if (sectionRoot) return;
+    const t = $2(el).children().first().text() || $2(el).text();
+    if (/Semua Judul Terbaru/i.test(t) && t.length < 80) {
+      sectionRoot = $2(el);
+    }
+  });
+  if (sectionRoot) {
+    const scope = sectionRoot.parent();
+    const inScope = scope.find("a.ng-kartu");
+    if (inScope.length) {
+      inScope.each((_, el) => push(el));
+    } else {
+      let sib = sectionRoot.get(0)?.nextSibling;
+      let guard = 0;
+      while (sib && guard++ < 30) {
+        if (sib.type === "tag") {
+          const $sib = $2(sib);
+          const head = $sib.text().slice(0, 40);
+          if (/^(Film Terbaru|Serial Terbaru|Anime Terbaru|Rating)/i.test(head)) {
+            break;
+          }
+          $sib.find("a.ng-kartu").addBack("a.ng-kartu").each((_, el) => {
+            if (el.type === "tag") push(el);
+          });
+        }
+        sib = sib.nextSibling;
+      }
+    }
+  }
+  return results;
+}
+function listUrl(filter4, page) {
+  const p = Math.max(1, page | 0);
+  if (filter4 === "movie") {
+    return p <= 1 ? `${BASE40}/movie/` : `${BASE40}/movie/page/${p}/`;
+  }
+  if (filter4 === "series") {
+    return p <= 1 ? `${BASE40}/series/` : `${BASE40}/series/page/${p}/`;
+  }
+  if (filter4 === "anime") {
+    return p <= 1 ? `${BASE40}/anime/` : `${BASE40}/anime/page/${p}/`;
+  }
+  return p <= 1 ? `${BASE40}/` : `${BASE40}/page/${p}/`;
+}
+function catToMediaType(cats = []) {
+  if (cats.includes(CAT.anime)) return "anime";
+  if (cats.includes(CAT.series)) return "series";
+  return "movie";
+}
+function wpPostToTitle(post, filter4) {
+  const mediaType = catToMediaType(post.categories);
+  if (filter4 !== "all" && mediaType !== filter4) return null;
+  const title = decodeHtmlEntities(post.title?.rendered || "").trim();
+  if (!title || !post.slug) return null;
+  if (BLOCKED_SLUGS3.has(post.slug.toLowerCase())) return null;
+  const year = post.date ? parseInt(post.date.slice(0, 4), 10) : void 0;
+  const kind = mediaType === "movie" ? "movie" : mediaType === "anime" ? "anime" : "series";
+  return {
+    id: post.slug,
+    sourceId: "nontongo",
+    kind,
+    mediaType,
+    title,
+    year: Number.isFinite(year) ? year : void 0,
+    url: post.link || `${BASE40}/${post.slug}/`,
+    status: "released"
+  };
+}
+function listApiUrl(filter4, page) {
+  const p = Math.max(1, page | 0);
+  const params = new URLSearchParams({
+    page: String(p),
+    per_page: "24",
+    _fields: "id,slug,title,link,date,categories"
+  });
+  if (filter4 === "movie") params.set("categories", String(CAT.movie));
+  else if (filter4 === "series") params.set("categories", String(CAT.series));
+  else if (filter4 === "anime") params.set("categories", String(CAT.anime));
+  return `${WP_API}?${params}`;
+}
+function mapWpPosts(posts, filter4) {
+  if (!Array.isArray(posts)) return [];
+  const results = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const post of posts) {
+    const item = wpPostToTitle(post, filter4);
+    if (item && !seen.has(item.id)) {
+      seen.add(item.id);
+      results.push(item);
+    }
+  }
+  return results;
+}
+var NontonGoMovieSource = class {
+  id = "nontongo";
+  name = "NontonGo";
+  kind = "movie";
+  baseUrl = BASE40;
+  supportsSearch = true;
+  supportsLatest = true;
+  supportsDownload = true;
+  async latest(page = 1, filter4 = "all") {
+    try {
+      const url = listApiUrl(filter4, page);
+      const posts = await fetchJson(url);
+      return mapWpPosts(posts, filter4);
+    } catch (err) {
+      console.warn("[nontongo] WP API latest failed, fallback HTML:", err);
+      const url = listUrl(filter4, page);
+      const html3 = await fetchHtml(url);
+      const $2 = load(html3);
+      return collectCards($2, filter4);
+    }
+  }
+  async latestMovies(page = 1) {
+    return this.latest(page, "movie");
+  }
+  async search(query, page = 1, filter4 = "all") {
+    const q = query.trim();
+    if (!q) return [];
+    const p = Math.max(1, page | 0);
+    const params = new URLSearchParams({
+      search: q,
+      page: String(p),
+      per_page: "24",
+      _fields: "id,slug,title,link,date,categories"
+    });
+    if (filter4 === "movie") params.set("categories", String(CAT.movie));
+    else if (filter4 === "series") params.set("categories", String(CAT.series));
+    else if (filter4 === "anime") params.set("categories", String(CAT.anime));
+    try {
+      const posts = await fetchJson(`${WP_API}?${params}`);
+      return mapWpPosts(posts, filter4 === "all" ? "all" : filter4);
+    } catch (err) {
+      console.warn("[nontongo] WP API search failed, fallback HTML:", err);
+      const enc = encodeURIComponent(q);
+      const url = p <= 1 ? `${BASE40}/?s=${enc}` : `${BASE40}/page/${p}/?s=${enc}`;
+      const html3 = await fetchHtml(url);
+      const $2 = load(html3);
+      return collectCards($2, filter4);
+    }
+  }
+  async detail(id) {
+    const slug = id.replace(/^\/+|\/+$/g, "");
+    const url = `${BASE40}/${slug}/`;
+    const html3 = await fetchHtml(url);
+    const $2 = load(html3);
+    const { meta: ld, video: ldVideo } = parseJsonLd($2);
+    let mediaType = "movie";
+    if ($2(".ng-b-series").length || ld?.["@type"] === "TVSeries") mediaType = "series";
+    else if ($2(".ng-b-anime").length) mediaType = "anime";
+    else if ($2(".ng-b-movie").length) mediaType = "movie";
+    else {
+      const head = $2("body").text().slice(0, 1500);
+      if (/\bSerial\b/i.test(head)) mediaType = "series";
+      else if (/\bAnime\b/i.test(head)) mediaType = "anime";
+    }
+    const title = ld?.name || $2("h1.ng-h1, h1").first().text().replace(/^Nonton\s+(Film|Serial|Anime)\s*/i, "").replace(/\s*Sub Indo.*$/i, "").trim() || $2("title").text().split(/[-|]/)[0].replace(/Nonton\s+(Film|Serial|Anime)/i, "").trim();
+    const cover = ld?.image || ldVideo?.thumbnailUrl || $2("#ng-play").attr("style")?.match(/url\(['"]?([^'")]+)/)?.[1] || $2('meta[property="og:image"]').attr("content");
+    const description = ld?.description || ldVideo?.description || $2('meta[name="description"]').attr("content") || void 0;
+    let genres = Array.isArray(ld?.genre) ? ld.genre : typeof ld?.genre === "string" ? [ld.genre] : [];
+    if (genres.length === 0) {
+      $2('a[href*="/genre/"]').each((_, el) => {
+        const g = $2(el).text().trim();
+        if (g && g.length < 30 && !genres.includes(g)) genres.push(g);
+      });
+    }
+    const metaLine = $2("h1").first().parent().text() || $2('[class*="meta"], .ng-meta').first().text() || "";
+    const year = ld?.datePublished ? parseInt(String(ld.datePublished).slice(0, 4), 10) : parseYear2(metaLine);
+    const duration = mediaType === "movie" ? parseDurationToMinutes(metaLine) : void 0;
+    const rating = parseRating2(
+      metaLine.match(/★\s*([\d.]+)/)?.[0] || metaLine
+    );
+    let episodes;
+    if (mediaType !== "movie") {
+      episodes = parseEpisodeCount($2(".ng-b-eps").first().text()) || parseEpisodeCount(metaLine);
+    }
+    let country;
+    let director;
+    let cast;
+    const bodyText = $2("body").text();
+    const countryM = bodyText.match(/Negara\s+([^\n]+)/i);
+    if (countryM) country = countryM[1].trim().split("\n")[0].trim();
+    const directorM = bodyText.match(/Sutradara\s+([^\n]+)/i);
+    if (directorM) director = directorM[1].trim().split("\n")[0].trim();
+    const castM = bodyText.match(/Pemeran\s+([^\n]+)/i);
+    if (castM) {
+      cast = castM[1].trim().split("\n")[0].split(",").map((s) => s.trim()).filter(Boolean);
+    }
+    const embedUrl = $2("#ng-player").attr("data-src")?.trim() || ldVideo?.embedUrl?.trim() || void 0;
+    const streams = [];
+    const servers = [];
+    if (embedUrl) {
+      const serverId = "1";
+      const serverName = this.guessServerName(embedUrl);
+      servers.push({ id: serverId, name: serverName, supportsDub: false });
+      streams.push({
+        serverId,
+        serverName,
+        type: "sub",
+        url: embedUrl,
+        embedUrl
+      });
+    }
+    $2(".ng-eps-t[data-src]").each((_, el) => {
+      const src = $2(el).attr("data-src")?.trim();
+      if (!src || streams.some((s) => s.embedUrl === src)) return;
+      const serverId = String(servers.length + 1);
+      const serverName = $2(el).text().trim() || this.guessServerName(src);
+      servers.push({ id: serverId, name: serverName });
+      streams.push({
+        serverId,
+        serverName,
+        type: "sub",
+        url: src,
+        embedUrl: src
+      });
+    });
+    const kind = mediaType === "movie" ? "movie" : mediaType === "anime" ? "anime" : "series";
+    const item = {
+      id: slug,
+      sourceId: this.id,
+      kind,
+      mediaType,
+      title: title || slug,
+      cover: cover ? absoluteUrl(cover) : void 0,
+      description: description || void 0,
+      genres: genres.length ? genres : void 0,
+      year,
+      duration,
+      rating,
+      country,
+      director,
+      cast,
+      servers: servers.length ? servers : void 0,
+      streams: streams.length ? streams : void 0,
+      url,
+      status: "released"
+    };
+    if (episodes != null) {
+      item.episodes = episodes;
+      item.latestEpisode = episodes;
+      item.chapters = episodes;
+    }
+    return item;
+  }
+  async streams(id) {
+    return (await this.detail(id)).streams || [];
+  }
+  guessServerName(embedUrl) {
+    try {
+      const host = new URL(embedUrl).hostname.replace(/^www\./, "");
+      if (host.includes("putarin")) return "Putarin";
+      if (host.includes("megaplay")) return "MegaPlay";
+      if (host.includes("filemoon")) return "Filemoon";
+      if (host.includes("streamtape")) return "Streamtape";
+      if (host.includes("dood")) return "Dood";
+      return host.split(".")[0] || "Server";
+    } catch {
+      return "Server";
+    }
+  }
+};
+var nontongoSource = new NontonGoMovieSource();
+function asMovieTitle(item) {
+  const { episodes, ...movie } = item;
+  return {
+    ...movie,
+    kind: "movie",
+    contentType: item.mediaType === "movie" ? "movie" : "series",
+    totalEpisodes: episodes,
+    episodeBadge: episodes == null ? void 0 : String(episodes)
+  };
+}
+var nontongoMovieSource = {
+  id: nontongoSource.id,
+  name: nontongoSource.name,
+  kind: "movie",
+  supportsSearch: nontongoSource.supportsSearch,
+  supportsLatest: nontongoSource.supportsLatest,
+  supportsDownload: nontongoSource.supportsDownload,
+  async latest(page = 1) {
+    return (await nontongoSource.latest(page, "movie")).map(asMovieTitle);
+  },
+  async search(query, page = 1) {
+    return (await nontongoSource.search(query, page, "movie")).map(asMovieTitle);
+  },
+  async detail(id) {
+    return asMovieTitle(await nontongoSource.detail(id));
+  },
+  async streams(id) {
+    return await nontongoSource.streams?.(id) || [];
+  }
+};
+
+// src/sources/impl/movie/oppadrama.ts
+var BASE41 = "https://v3.oppadrama.cc";
+var SOURCE_ID2 = "oppadrama";
+var TARGET_LATEST = 24;
+var UA3 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+async function fetchHtml2(url) {
+  return fetchWithCf(url, {
+    headers: {
+      "User-Agent": UA3,
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+      Referer: BASE41 + "/"
+    }
+  });
+}
+function absoluteUrl2(href) {
+  if (!href) return "";
+  if (href.startsWith("http")) return href;
+  if (href.startsWith("//")) return "https:" + href;
+  return BASE41 + (href.startsWith("/") ? href : "/" + href);
+}
+function decodeHtmlEntities2(text3) {
+  return text3.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&apos;/g, "'").replace(/&#8217;/g, "'").replace(/&#8220;/g, '"').replace(/&#8221;/g, '"');
+}
+function slugFromUrl(href) {
+  try {
+    const u = new URL(absoluteUrl2(href));
+    const parts = u.pathname.split("/").filter(Boolean);
+    return parts[parts.length - 1] || "";
+  } catch {
+    return "";
+  }
+}
+function seriesIdFromSlug(slug) {
+  return slug.replace(/-episode-\d+(?:-.*)?$/i, "").replace(/\/+$/, "").trim();
+}
+function parseEpisodeNumber(text3) {
+  const m = text3.match(/(?:Ep(?:isode)?\.?\s*|E)(\d+)/i) || text3.match(/\b(\d+)\s*(?:END|END\b)?$/i);
+  if (!m) return void 0;
+  const n = parseInt(m[1], 10);
+  return Number.isFinite(n) && n > 0 ? n : void 0;
+}
+function parseYear3(text3) {
+  const m = text3.match(/\b(19|20)\d{2}\b/);
+  return m ? parseInt(m[0], 10) : void 0;
+}
+function cleanTitle9(raw) {
+  return decodeHtmlEntities2(raw).replace(/\s*Episode\s+\d+.*$/i, "").replace(/\s+Sub\s*Indo.*$/i, "").replace(/\s+/g, " ").trim();
+}
+function extractIframeSrc(htmlFragment) {
+  const m = htmlFragment.match(/src=["']([^"']+)["']/i) || htmlFragment.match(/SRC=["']([^"']+)["']/i);
+  return m?.[1]?.trim();
+}
+function decodeMirrorOption(value) {
+  if (!value) return void 0;
+  try {
+    const decoded = Buffer.from(value, "base64").toString("utf8");
+    return extractIframeSrc(decoded) || void 0;
+  } catch {
+    return void 0;
+  }
+}
+function parseCard3($2, el) {
+  const root2 = $2(el);
+  const anchor = root2.is("a.tip") ? root2 : root2.find('a.tip, a[itemprop="url"]').first();
+  if (!anchor.length) return null;
+  const href = anchor.attr("href") || "";
+  if (!href || /\/(genre|country|network|cast|director|series\/?\?)/i.test(href)) {
+    return null;
+  }
+  const rawSlug = slugFromUrl(href);
+  if (!rawSlug || rawSlug === "page" || rawSlug === "series") return null;
+  const isEpisode = /episode-\d+/i.test(rawSlug);
+  const id = isEpisode ? seriesIdFromSlug(rawSlug) : rawSlug;
+  if (!id) return null;
+  const title = cleanTitle9(
+    anchor.find(".tt").clone().children().remove().end().text() || anchor.find(".tt").first().text() || anchor.attr("title") || anchor.find("h2").text() || ""
+  ) || cleanTitle9(id.replace(/-/g, " "));
+  if (!title) return null;
+  const img = anchor.find("img").first();
+  const cover = img.attr("src") || img.attr("data-src") || img.attr("data-lazy-src") || img.attr("data-original") || "";
+  const epx = anchor.find(".epx").first().text().trim();
+  const typez = anchor.find(".typez").first().text().trim();
+  const statusText = anchor.find(".status").first().text().trim() || (/ongoing/i.test(epx) ? "Ongoing" : /completed|end/i.test(epx) ? "Completed" : void 0);
+  const latestEpisode = parseEpisodeNumber(epx) ?? (isEpisode ? parseEpisodeNumber(rawSlug) : void 0);
+  const year = parseYear3(title) || parseYear3(anchor.attr("title") || "");
+  return {
+    id,
+    title,
+    cover: cover ? absoluteUrl2(cover) : "",
+    sourceId: SOURCE_ID2,
+    type: typez || void 0,
+    status: statusText || void 0,
+    latestEpisode,
+    year
+  };
+}
+function collectCards2($2, opts) {
+  const results = [];
+  const seen = /* @__PURE__ */ new Set();
+  const push = (el) => {
+    const item = parseCard3($2, el);
+    if (!item || seen.has(item.id)) return;
+    seen.add(item.id);
+    results.push(item);
+  };
+  if (opts?.preferLatestSection) {
+    let scoped = null;
+    $2(".bixbox, .releases, h3, h1").each((_, el) => {
+      if (scoped) return;
+      const t = $2(el).text();
+      if (/Update Episode Terbaru|Latest Update|Terbaru/i.test(t) && t.length < 80) {
+        const box = $2(el).closest(".bixbox");
+        scoped = box.length ? box : $2(el).parent();
+      }
+    });
+    if (scoped) {
+      scoped.find("article.bs, .bsx").each((_, el) => push(el));
+    }
+  }
+  if (results.length === 0) {
+    $2("article.bs, .listupd .bsx, .bsx").each((_, el) => push(el));
+  }
+  return results;
+}
+function listLatestUrl(page) {
+  const p = Math.max(1, page | 0);
+  return p <= 1 ? `${BASE41}/` : `${BASE41}/page/${p}/`;
+}
+function searchUrl(query, page) {
+  const q = encodeURIComponent(query.trim());
+  const p = Math.max(1, page | 0);
+  return p <= 1 ? `${BASE41}/?s=${q}` : `${BASE41}/page/${p}/?s=${q}`;
+}
+function seriesListUrl(page) {
+  const p = Math.max(1, page | 0);
+  const base = `${BASE41}/series/?status=&type=&order=update`;
+  return p <= 1 ? base : `${BASE41}/series/page/${p}/?status=&type=&order=update`;
+}
+function parseInfoSpans($2) {
+  const info = {};
+  $2(".info-content .spe span, .infox .spe span, .bigcontent .spe span").each((_, el) => {
+    const raw = $2(el).text().replace(/\s+/g, " ").trim();
+    const m = raw.match(/^([^:]+):\s*(.+)$/);
+    if (m) {
+      const key = m[1].trim().toLowerCase();
+      info[key] = m[2].trim();
+    }
+  });
+  return info;
+}
+function getInfo(info, ...keys) {
+  for (const k of keys) {
+    const v = info[k.toLowerCase()];
+    if (v) return v;
+  }
+  return void 0;
+}
+var OppadramaSource = class {
+  id = SOURCE_ID2;
+  name = "Oppadrama";
+  baseUrl = BASE41;
+  /**
+   * Latest from homepage "Update Episode Terbaru".
+   * Tries to return up to 24 unique series (site usually serves 20/page;
+   * pads from next page when needed).
+   */
+  async getLatestAnime(page = 1, _opts) {
+    const p = Math.max(1, page | 0);
+    const html3 = await fetchHtml2(listLatestUrl(p));
+    const $2 = load(html3);
+    let items = collectCards2($2, { preferLatestSection: true });
+    if (items.length < TARGET_LATEST && items.length > 0) {
+      try {
+        const html22 = await fetchHtml2(listLatestUrl(p + 1));
+        const $22 = load(html22);
+        const more = collectCards2($22, { preferLatestSection: true });
+        const seen = new Set(items.map((i) => i.id));
+        for (const m of more) {
+          if (seen.has(m.id)) continue;
+          seen.add(m.id);
+          items.push(m);
+          if (items.length >= TARGET_LATEST) break;
+        }
+      } catch {
+      }
+    }
+    if (items.length === 0) {
+      const listHtml = await fetchHtml2(seriesListUrl(p));
+      const $list = load(listHtml);
+      items = collectCards2($list);
+    }
+    return items.slice(0, TARGET_LATEST);
+  }
+  async searchAnime(query, opts) {
+    const q = query.trim();
+    if (!q) return [];
+    const page = Math.max(1, opts?.page ?? 1);
+    const html3 = await fetchHtml2(searchUrl(q, page));
+    const $2 = load(html3);
+    return collectCards2($2).slice(0, TARGET_LATEST);
+  }
+  async getAnimeDetails(animeId) {
+    const slug = animeId.replace(/^\/+|\/+$/g, "").replace(/-episode-\d+(?:-.*)?$/i, "");
+    const url = `${BASE41}/${slug}/`;
+    const html3 = await fetchHtml2(url);
+    const $2 = load(html3);
+    const title = cleanTitle9(
+      $2('h1.entry-title, h1[itemprop="headline"], h1').first().text() || $2("title").text().split(/[|«‹\-–]/)[0] || slug
+    ) || slug;
+    const cover = $2('.bigcontent .thumb img, .ime img, .thumbook img, img[itemprop="image"]').first().attr("src") || $2('meta[property="og:image"]').attr("content") || "";
+    const info = parseInfoSpans($2);
+    const status = getInfo(info, "status") || $2(".status").first().text().trim() || void 0;
+    const type = getInfo(info, "tipe", "type") || $2(".typez").first().text().trim() || void 0;
+    const released = getInfo(info, "dirilis", "released", "rilis", "release") || void 0;
+    const duration = getInfo(info, "durasi", "duration") || void 0;
+    const country = getInfo(info, "negara", "country");
+    const network = getInfo(info, "network");
+    const director = getInfo(info, "sutradara", "director");
+    const artists = getInfo(info, "artis", "cast", "pemeran");
+    const totalEpisodes = getInfo(info, "episode", "episodes", "total episode") || void 0;
+    const year = parseYear3(released || "") || parseYear3(title) || parseYear3($2('meta[property="article:published_time"]').attr("content") || "");
+    const genres = [];
+    $2('.genxed a, .info-content .genxed a, a[rel="tag"][href*="/genre/"]').each(
+      (_, el) => {
+        const g = $2(el).text().trim();
+        if (g && g.length < 40 && !genres.includes(g)) genres.push(g);
+      }
+    );
+    const altRaw = $2(".alter, .alternative, .seriestualt").first().text().trim() || getInfo(info, "judul lain", "alternative", "alternatif", "other name", "synonyms");
+    const synonyms = altRaw ? altRaw.split(/[,;/|]/).map((s) => decodeHtmlEntities2(s.trim())).filter(Boolean) : void 0;
+    let description = $2('.entry-content[itemprop="description"]').text() || $2(".entry-content .desc").text() || $2('[itemprop="description"]').first().text() || $2('meta[name="description"]').attr("content") || "";
+    description = decodeHtmlEntities2(description.replace(/\s+/g, " ").trim());
+    const score = $2('[itemprop="ratingValue"]').first().text().trim() || $2(".rating strong, .rating-prc .rtp .rtb span").first().text().trim() || void 0;
+    const studios = network ? network.split(/[,/]/).map((s) => s.trim()).filter(Boolean) : void 0;
+    const producers = studios;
+    const episodes = [];
+    const seenEp = /* @__PURE__ */ new Set();
+    $2(".eplister ul li a, .episodelist ul li a, .eplister a").each((_, el) => {
+      const a = $2(el);
+      const href = a.attr("href") || "";
+      if (!href) return;
+      const epSlug = slugFromUrl(href);
+      if (!epSlug || seenEp.has(epSlug)) return;
+      seenEp.add(epSlug);
+      const numText = a.find(".epl-num").text().trim() || a.find(".epl-title").text() || epSlug;
+      const number = parseEpisodeNumber(numText) || parseEpisodeNumber(epSlug) || episodes.length + 1;
+      const epTitle = decodeHtmlEntities2(a.find(".epl-title").text().trim()) || `Episode ${number}`;
+      const date = a.find(".epl-date").text().trim() || void 0;
+      episodes.push({
+        id: epSlug,
+        title: epTitle,
+        number,
+        date
+      });
+    });
+    episodes.sort((a, b) => a.number - b.number);
+    const latestEpisode = episodes.length > 0 ? episodes[episodes.length - 1].number : parseEpisodeNumber(totalEpisodes || "");
+    const metaBits = [
+      country ? `Negara: ${country}` : "",
+      director ? `Sutradara: ${director}` : "",
+      artists ? `Artis: ${artists}` : ""
+    ].filter(Boolean);
+    if (metaBits.length && description) {
+    }
+    return {
+      id: slug,
+      title,
+      cover: cover ? absoluteUrl2(cover) : "",
+      sourceId: SOURCE_ID2,
+      type,
+      status,
+      latestEpisode,
+      year,
+      description,
+      genres,
+      studios,
+      producers,
+      synonyms,
+      duration,
+      totalEpisodes,
+      released,
+      score,
+      episodes,
+      // extra non-standard fields still useful in JSON
+      ...country ? { country } : {},
+      ...director ? { director } : {},
+      ...artists ? { cast: artists } : {},
+      ...network ? { network } : {}
+    };
+  }
+  /**
+   * Episode streams from mirror <select> (base64 iframe HTML) + download links.
+   * Uses the same iframe embeds as the website.
+   */
+  async getEpisodeStreams(episodeId, _options) {
+    const slug = episodeId.replace(/^\/+|\/+$/g, "");
+    const url = `${BASE41}/${slug}/`;
+    const html3 = await fetchHtml2(url);
+    const $2 = load(html3);
+    const streams = [];
+    const seen = /* @__PURE__ */ new Set();
+    const push = (label, streamUrl, type) => {
+      const u = streamUrl.trim();
+      if (!u || seen.has(u)) return;
+      seen.add(u);
+      streams.push({ label, url: u, type });
+    };
+    $2("iframe").each((_, el) => {
+      const src = $2(el).attr("src") || $2(el).attr("data-src") || "";
+      if (!src || /youtube\.com|youtu\.be/i.test(src)) return;
+      push("Default", absoluteUrl2(src), "embed");
+    });
+    $2('select.mirror option[value], select[name="mirror"] option[value]').each(
+      (_, el) => {
+        const val2 = ($2(el).attr("value") || "").trim();
+        const name = $2(el).text().trim() || "Server";
+        if (!val2 || name.toLowerCase().includes("pilih")) return;
+        const src = decodeMirrorOption(val2);
+        if (src) push(name, src, "embed");
+      }
+    );
+    const downloadHosts = /icefile|workers\.dev|googleapis|googleusercontent|mediafire|zippyshare|gofile|pixeldrain|krakenfiles|mega\.nz|drive\.google/i;
+    $2("a[href]").each((_, el) => {
+      const href = ($2(el).attr("href") || "").trim();
+      const text3 = $2(el).text().replace(/\s+/g, " ").trim();
+      if (!href.startsWith("http")) return;
+      if (/oppadrama\.cc|t\.me|telegram|menujupenta|facebook|twitter|instagram/i.test(href)) {
+        return;
+      }
+      const isDownloadLabel = /download|mkv|mp4|480p|720p|1080p|360p|batch/i.test(
+        text3
+      );
+      const isDownloadHost3 = downloadHosts.test(href);
+      if (isDownloadLabel || isDownloadHost3) {
+        const label = text3 && text3.length < 60 && !/^https?:/i.test(text3) ? `Download ${text3}` : "Download";
+        if (/exe\.io|ouo\.io|bit\.ly|cutt\.ly/i.test(href) && !isDownloadHost3) {
+          return;
+        }
+        push(label, href, "download");
+      }
+    });
+    for (const s of [...streams]) {
+      if (s.type === "embed" && /icefile\.biz\.id\/embed\//i.test(s.url)) {
+        const dl = s.url.replace(/\/embed\//, "/download/");
+        push("Download Icefile", dl, "download");
+      }
+    }
+    return streams;
+  }
+};
+var oppadramaSource = new OppadramaSource();
+function asMovieTitle2(item) {
+  const details = "episodes" in item ? item : void 0;
+  const episodeCount = details?.totalEpisodes || details?.episodes.length || item.latestEpisode;
+  const rating = details?.score ? Number.parseFloat(details.score) : void 0;
+  return {
+    id: item.id,
+    sourceId: item.sourceId,
+    kind: "movie",
+    contentType: "series",
+    title: item.title,
+    cover: item.cover,
+    description: details?.description,
+    genres: details?.genres,
+    year: item.year,
+    status: item.status,
+    rating: rating != null && Number.isFinite(rating) ? rating : void 0,
+    totalEpisodes: episodeCount,
+    episodeBadge: item.latestEpisode == null ? void 0 : String(item.latestEpisode),
+    episodes: details?.episodes.map(({ id, title, number }) => ({ id, title, number }))
+  };
+}
+var oppadramaMovieSource = {
+  id: oppadramaSource.id,
+  name: oppadramaSource.name,
+  kind: "movie",
+  supportsSearch: true,
+  supportsLatest: true,
+  supportsDownload: true,
+  async latest(page = 1) {
+    return (await oppadramaSource.getLatestAnime(page)).map(asMovieTitle2);
+  },
+  async search(query, page = 1) {
+    return (await oppadramaSource.searchAnime(query, { page })).map(asMovieTitle2);
+  },
+  async detail(id) {
+    return asMovieTitle2(await oppadramaSource.getAnimeDetails(id));
+  },
+  async streams(id) {
+    const streams = await oppadramaSource.getEpisodeStreams(id);
+    return streams.map((stream, index2) => ({
+      serverId: stream.type === "download" ? `dl-${index2 + 1}` : `oppa-${index2 + 1}`,
+      serverName: stream.label,
+      type: "sub",
+      url: stream.url,
+      ...stream.type === "embed" ? { embedUrl: stream.url } : {}
+    }));
+  }
+};
+
 // src/sources/impl/movie/ZonaFilm.ts
-var BASE41 = "https://zonafilm.shop";
-var SOURCE_ID2 = "zonafilm";
+var BASE42 = "https://zonafilm.shop";
+var SOURCE_ID3 = "zonafilm";
 var SOURCE_NAME2 = "ZonaFilm";
 var PAGE_SIZE22 = 24;
-var UA3 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+var UA4 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
 var BLOCKED_SLUGS4 = /* @__PURE__ */ new Set([
   "page",
   "search",
@@ -184794,7 +185353,7 @@ function absUrl57(href) {
   if (!href) return "";
   if (href.startsWith("http")) return href;
   if (href.startsWith("//")) return `https:${href}`;
-  return `${BASE41}${href.startsWith("/") ? "" : "/"}${href}`;
+  return `${BASE42}${href.startsWith("/") ? "" : "/"}${href}`;
 }
 function cleanId2(id) {
   let s = String(id || "").trim();
@@ -184835,7 +185394,7 @@ function slugFromHref3(href) {
 function imgSrc2($el) {
   return ($el.attr("data-src") || $el.attr("data-lazy-src") || $el.attr("data-original") || $el.attr("src") || "").trim();
 }
-function parseYear3(text3) {
+function parseYear4(text3) {
   const m = String(text3 || "").match(/\b(19|20)\d{2}\b/);
   return m ? parseInt(m[0], 10) : void 0;
 }
@@ -184870,14 +185429,14 @@ function isJunkDetailPage2($2) {
 async function loadHtml2(url) {
   const html3 = await fetchWithCf(url, {
     headers: {
-      Referer: `${BASE41}/`,
-      "User-Agent": UA3,
+      Referer: `${BASE42}/`,
+      "User-Agent": UA4,
       "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7"
     }
   });
   return load(html3);
 }
-function parseCard3($2, el) {
+function parseCard4($2, el) {
   const root2 = $2(el);
   const link = root2.is("a") && root2.attr("href") ? root2 : root2.find('a[href*="zonafilm"], a[href]').first();
   const href = link.attr("href") || "";
@@ -184897,12 +185456,12 @@ function parseCard3($2, el) {
   const duration = parseDurationMinutes2(durationText);
   const qualityBadge = root2.find(".gmr-quality-item, .quality, .mli-quality").first().text().replace(/\s+/g, " ").trim();
   const badgeText = root2.find(".gmr-posttype, .post-type, .item-type, .badge, span").map((_, node) => $2(node).text().replace(/\s+/g, " ").trim()).get().join(" ");
-  const year = parseYear3(title) || parseYear3(root2.text());
+  const year = parseYear4(title) || parseYear4(root2.text());
   const epsBadge = root2.find(".gmr-numb, .episode, .eps").first().text().trim() || root2.text().match(/Eps?\s*[:.]?\s*(\d+)/i)?.[0] || "";
   const isSeries = slug.startsWith("tv/") || /\/tv\//i.test(href) || /\b(tv\s*show|series|season)\b/i.test(`${title} ${badgeText} ${qualityBadge}`) || /\bEps?\s*[:.]?\s*\d+/i.test(epsBadge) || /\bEps?\s*[:.]?\s*\d+/i.test(root2.text());
   const item = {
     id: slug,
-    sourceId: SOURCE_ID2,
+    sourceId: SOURCE_ID3,
     kind: "movie",
     title: title.replace(/\s+/g, " ").trim(),
     cover,
@@ -184924,11 +185483,11 @@ function parseCard3($2, el) {
   }
   return item;
 }
-function collectCards2($2, limit = PAGE_SIZE22) {
+function collectCards3($2, limit = PAGE_SIZE22) {
   const results = [];
   const seen = /* @__PURE__ */ new Set();
   const push = (el) => {
-    const item = parseCard3($2, el);
+    const item = parseCard4($2, el);
     if (!item || seen.has(item.id)) return;
     seen.add(item.id);
     results.push(item);
@@ -185037,7 +185596,7 @@ function extractMeta2($2) {
   if (score) set("score", score);
   return meta;
 }
-function isValidEmbed(url) {
+function isValidEmbed2(url) {
   if (!url || !/^https?:\/\//i.test(url)) return false;
   if (/XXXXXX|about:blank|javascript:/i.test(url)) return false;
   if (/googlesyndication|doubleclick|facebook|twitter|analytics|zonafilm\.(shop|in)/i.test(url)) {
@@ -185058,7 +185617,7 @@ async function extractEmbeds2($2, referer) {
   if (!playerRoot.length || !postId) return streams;
   const push = (url, name, serverId) => {
     const u = absUrl57(url);
-    if (!isValidEmbed(u) || seen.has(u)) return;
+    if (!isValidEmbed2(u) || seen.has(u)) return;
     seen.add(u);
     streams.push({
       serverId,
@@ -185079,7 +185638,7 @@ async function extractEmbeds2($2, referer) {
     const $el = $2(el);
     if ($el.is("iframe") || $el.is("img")) return;
     const src = $el.attr("data-embed") || $el.attr("data-iframe") || $el.attr("data-url") || $el.attr("data-src") || "";
-    if (src && isValidEmbed(src)) {
+    if (src && isValidEmbed2(src)) {
       push(src, "Player", `embed-${streams.length + 1}`);
     }
   });
@@ -185101,14 +185660,14 @@ async function extractEmbeds2($2, referer) {
           tab: id,
           post_id: postId
         });
-        const response = await fetch(`${BASE41}/wp-admin/admin-ajax.php`, {
+        const response = await fetch(`${BASE42}/wp-admin/admin-ajax.php`, {
           method: "POST",
           headers: {
-            "User-Agent": UA3,
+            "User-Agent": UA4,
             Accept: "text/html, */*; q=0.01",
             "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
             "X-Requested-With": "XMLHttpRequest",
-            Origin: BASE41,
+            Origin: BASE42,
             Referer: referer
           },
           body: body.toString(),
@@ -185124,7 +185683,7 @@ async function extractEmbeds2($2, referer) {
           const src = $frame.attr("src") || $frame.attr("data-src") || $frame.attr("data-lazy-src") || "";
           if (!src || src.startsWith("about:")) return;
           const url = absUrl57(src);
-          if (!isValidEmbed(url) || seen.has(url)) return;
+          if (!isValidEmbed2(url) || seen.has(url)) return;
           seen.add(url);
           found.push({
             serverId: id,
@@ -185195,14 +185754,10 @@ function extractDownloads2($2) {
     const label = parts.length && quality && hostText.toLowerCase().includes(quality.toLowerCase()) ? hostLabel : parts.length ? parts.join(" \xB7 ") : hostLabel;
     downloads.push({
       serverId: `dl-${downloads.length + 1}`,
-      // label mirip Samehadaku: "Byse · 720p"
       serverName: label.slice(0, 60),
-      // UI: type === 'download' → dropdown Download (bukan Video server)
-      // MovieStream resmi hanya sub|dub|raw → cast; API harus meneruskan type ini
       type: "download",
       quality: quality || void 0,
       url: abs
-      // JANGAN set embedUrl → agar tidak di-map jadi type:'embed' di API movie
     });
   });
   return downloads;
@@ -185254,32 +185809,32 @@ function extractEpisodeLinks($2) {
   }));
 }
 var ZonaFilmMovieSource = class {
-  id = SOURCE_ID2;
+  id = SOURCE_ID3;
   name = SOURCE_NAME2;
   kind = "movie";
-  baseUrl = BASE41;
+  baseUrl = BASE42;
   supportsSearch = true;
   supportsLatest = true;
   supportsDownload = true;
   listUrl(page, kind = "all") {
     const p = Math.max(1, page | 0);
     if (kind === "series") {
-      return p <= 1 ? `${BASE41}/tv/` : `${BASE41}/tv/page/${p}/`;
+      return p <= 1 ? `${BASE42}/tv/` : `${BASE42}/tv/page/${p}/`;
     }
-    return p <= 1 ? `${BASE41}/` : `${BASE41}/page/${p}/`;
+    return p <= 1 ? `${BASE42}/` : `${BASE42}/page/${p}/`;
   }
   searchUrl(query, page) {
     const q = encodeURIComponent(query.trim());
     const p = Math.max(1, page | 0);
-    const base = `${BASE41}/?s=${q}&post_type[]=post&post_type[]=tv`;
+    const base = `${BASE42}/?s=${q}&post_type[]=post&post_type[]=tv`;
     if (p <= 1) return base;
-    return `${BASE41}/page/${p}/?s=${q}&post_type[]=post&post_type[]=tv`;
+    return `${BASE42}/page/${p}/?s=${q}&post_type[]=post&post_type[]=tv`;
   }
   detailUrl(id) {
     const slug = cleanId2(id);
-    if (slug.startsWith("tv/")) return `${BASE41}/${slug}/`;
-    if (slug.startsWith("eps/")) return `${BASE41}/${slug}/`;
-    return `${BASE41}/${slug}/`;
+    if (slug.startsWith("tv/")) return `${BASE42}/${slug}/`;
+    if (slug.startsWith("eps/")) return `${BASE42}/${slug}/`;
+    return `${BASE42}/${slug}/`;
   }
   async latest(page = 1) {
     const p = Math.max(1, page | 0);
@@ -185287,8 +185842,8 @@ var ZonaFilmMovieSource = class {
       loadHtml2(this.listUrl(p, "all")),
       loadHtml2(this.listUrl(p, "series"))
     ]);
-    const home = collectCards2(home$, PAGE_SIZE22);
-    const series = collectCards2(series$, PAGE_SIZE22);
+    const home = collectCards3(home$, PAGE_SIZE22);
+    const series = collectCards3(series$, PAGE_SIZE22);
     const seen = /* @__PURE__ */ new Set();
     const merged = [];
     for (const item of [...series, ...home]) {
@@ -185303,7 +185858,7 @@ var ZonaFilmMovieSource = class {
     const q = query.trim();
     if (!q) return [];
     const $2 = await loadHtml2(this.searchUrl(q, page));
-    return collectCards2($2, PAGE_SIZE22);
+    return collectCards3($2, PAGE_SIZE22);
   }
   async detail(id) {
     const slug = cleanId2(id);
@@ -185323,7 +185878,7 @@ var ZonaFilmMovieSource = class {
     }).first().text().replace(/\s+/g, " ").trim() || $2('meta[name="description"]').attr("content")?.trim() || void 0;
     const genres = meta.genre ? meta.genre.split(/[,/|]/).map((g) => g.trim()).filter((g) => g && !/^populer$/i.test(g) && g.length < 40) : void 0;
     const altTitles = meta.alt ? meta.alt.split(/[,/|]/).map((t) => t.trim()).filter(Boolean) : void 0;
-    const year = parseYear3(meta.year || "") || parseYear3(meta.released || "") || parseYear3(title);
+    const year = parseYear4(meta.year || "") || parseYear4(meta.released || "") || parseYear4(title);
     const duration = parseDurationMinutes2(meta.duration || "");
     const rating = parseRating3(meta.score || "");
     const episodes = extractEpisodeLinks($2);
@@ -185343,7 +185898,7 @@ var ZonaFilmMovieSource = class {
     }));
     const item = {
       id: slug,
-      sourceId: SOURCE_ID2,
+      sourceId: SOURCE_ID3,
       kind: "movie",
       title,
       altTitles,
@@ -185381,12 +185936,6 @@ var ZonaFilmMovieSource = class {
     if (downloads.length) item.downloads = downloads;
     return item;
   }
-  /**
-   * Stream resolver:
-   * - id `eps/...` → buka halaman episode (tempat iframe player)
-   * - id `tv/...`  → ambil episode pertama lalu resolve stream-nya
-   * - id film biasa → detail page
-   */
   async streams(id) {
     const slug = cleanId2(id);
     if (!slug) return [];
@@ -185418,51 +185967,27 @@ var ZonaFilmMovieSource = class {
 var zonafilmSource = new ZonaFilmMovieSource();
 
 // src/sources/movie/index.ts
-function asMovieTitle(item) {
-  const { episodes, ...movie } = item;
-  return {
-    ...movie,
-    kind: "movie",
-    contentType: item.mediaType === "movie" ? "movie" : "series",
-    totalEpisodes: episodes,
-    episodeBadge: episodes == null ? void 0 : String(episodes)
-  };
-}
-var nontongoMovieSource = {
-  id: nontongoSource.id,
-  name: nontongoSource.name,
-  kind: "movie",
-  supportsSearch: nontongoSource.supportsSearch,
-  supportsLatest: nontongoSource.supportsLatest,
-  supportsDownload: nontongoSource.supportsDownload,
-  async latest(page = 1) {
-    return (await nontongoSource.latest(page, "movie")).map(asMovieTitle);
-  },
-  async search(query, page = 1) {
-    return (await nontongoSource.search(query, page, "movie")).map(asMovieTitle);
-  },
-  async detail(id) {
-    return asMovieTitle(await nontongoSource.detail(id));
-  },
-  async streams(id) {
-    return nontongoSource.streams?.(id) || [];
-  }
+var movieSources = {
+  nontongo: nontongoMovieSource,
+  lk21: lk21Source,
+  zonafilm: zonafilmSource,
+  oppadrama: oppadramaMovieSource
 };
-var movieSources = [nontongoMovieSource, lk21Source, zonafilmSource];
-var movieSourcesById = new Map(
-  movieSources.map((source) => [source.id.toLowerCase(), source])
-);
-var MOVIE_SOURCE_IDS = new Set(movieSourcesById.keys());
+var MOVIE_SOURCE_IDS = new Set(Object.keys(movieSources));
 function getMovieSource(sourceId) {
-  const source = movieSourcesById.get(sourceId.toLowerCase());
-  if (!source) throw new Error(`Movie source "${sourceId}" not found.`);
+  const source = movieSources[sourceId.toLowerCase()];
+  if (!source) {
+    throw new Error(
+      `Movie source "${sourceId}" not found. Available: ${Object.keys(movieSources).join(", ")}`
+    );
+  }
   return source;
 }
 function hasMovieSource(sourceId) {
   return MOVIE_SOURCE_IDS.has(sourceId.toLowerCase());
 }
 function getAllMovieSources() {
-  return movieSources;
+  return Object.values(movieSources);
 }
 function getMovieSourceList() {
   return getAllMovieSources().map(({ id, name }) => ({ id, name }));

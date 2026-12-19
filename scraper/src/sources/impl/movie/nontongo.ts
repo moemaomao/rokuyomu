@@ -25,6 +25,7 @@
 import * as cheerio from 'cheerio';
 import type { Element } from 'domhandler';
 import { fetchWithCf } from '../../../lib/fetchWithCf';
+import type { IMovieSource as MovieRegistrySource, MovieTitle } from '../../types-movie';
 
 export type NontonGoKind = 'movie' | 'series' | 'anime';
 
@@ -701,3 +702,35 @@ export class NontonGoMovieSource implements IMovieSource {
 
 export const nontongoSource = new NontonGoMovieSource();
 export default nontongoSource;
+
+function asMovieTitle(item: NontonGoTitle): MovieTitle {
+  const { episodes, ...movie } = item;
+  return {
+    ...movie,
+    kind: 'movie',
+    contentType: item.mediaType === 'movie' ? 'movie' : 'series',
+    totalEpisodes: episodes,
+    episodeBadge: episodes == null ? undefined : String(episodes)
+  };
+}
+
+export const nontongoMovieSource: MovieRegistrySource = {
+  id: nontongoSource.id,
+  name: nontongoSource.name,
+  kind: 'movie',
+  supportsSearch: nontongoSource.supportsSearch,
+  supportsLatest: nontongoSource.supportsLatest,
+  supportsDownload: nontongoSource.supportsDownload,
+  async latest(page = 1) {
+    return (await nontongoSource.latest(page, 'movie')).map(asMovieTitle);
+  },
+  async search(query, page = 1) {
+    return (await nontongoSource.search(query, page, 'movie')).map(asMovieTitle);
+  },
+  async detail(id) {
+    return asMovieTitle(await nontongoSource.detail(id));
+  },
+  async streams(id) {
+    return (await nontongoSource.streams?.(id)) || [];
+  }
+};
