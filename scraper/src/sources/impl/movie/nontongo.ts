@@ -7,8 +7,15 @@
  * - episodes    → episode count for series/anime (e.g. 12)
  * - latestEpisode → same as episodes (alias for UI that reads this)
  *
- * Section: "Semua Judul Terbaru" on homepage for mixed latest.
- * Pagination:
+ * List/Search: WordPress REST API (lebih stabil vs HTML scrape + CF)
+ *   movie  → categories=2823
+ *   series → categories=2718
+ *   anime  → categories=2663
+ *   search → /wp-json/wp/v2/posts?search=...
+ *
+ * Detail/streams: tetap HTML scrape (butuh player embed + cover)
+ *
+ * Fallback HTML pagination (jika API gagal):
  *   all    → /page/{n}/
  *   movie  → /movie/page/{n}/
  *   series → /series/page/{n}/
@@ -78,6 +85,14 @@ export interface IMovieSource {
 }
 
 const BASE = 'https://nontongo.site';
+const WP_API = `${BASE}/wp-json/wp/v2/posts`;
+
+const CAT = {
+  movie: 2823,
+  series: 2718,
+  anime: 2663,
+} as const;
+
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -103,6 +118,15 @@ const BLOCKED_SLUGS = new Set([
   'beranda',
 ]);
 
+interface WpPost {
+  id: number;
+  slug: string;
+  link: string;
+  date: string;
+  title: { rendered: string };
+  categories?: number[];
+}
+
 async function fetchHtml(url: string): Promise<string> {
   return fetchWithCf(url, {
     headers: {
@@ -110,8 +134,20 @@ async function fetchHtml(url: string): Promise<string> {
       Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
       Referer: BASE + '/',
-    }
+    },
   });
+}
+
+async function fetchJson<T>(url: string): Promise<T> {
+  const body = await fetchWithCf(url, {
+    headers: {
+      'User-Agent': UA,
+      Accept: 'application/json, text/plain, */*',
+      'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+      Referer: BASE + '/',
+    },
+  });
+  return JSON.parse(body) as T;
 }
 
 function absoluteUrl(href: string): string {
@@ -132,6 +168,17 @@ function slugFromHref(href: string): string {
   } catch {
     return '';
   }
+}
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&apos;/g, "'");
 }
 
 function parseDurationToMinutes(text: string): number | undefined {
@@ -172,7 +219,8 @@ function detectMediaType(card: cheerio.Cheerio<Element>): NontonGoKind | null {
   if (/\bFilm\b/i.test(badge)) return 'movie';
   if (/\bSerial\b/i.test(badge)) return 'series';
   if (/\bAnime\b/i.test(badge)) return 'anime';
-  return null;
+
+  return 'movie';
 }
 
 function parseJsonLd($: cheerio.CheerioAPI): { meta?: any; video?: any } {
@@ -228,7 +276,6 @@ function parseCard(
     img.attr('data-lazy-src') ||
     undefined;
 
-  // .ng-sub on this site is YEAR (2026), not chapter
   const yearText = card.find('.ng-sub').first().text().trim();
   const rateText = card.find('.ng-rate').first().text().trim();
   const epsText =
@@ -279,14 +326,12 @@ function collectCards(
     }
   };
 
-  // Prioritas: grid yang ada di page (movie/series/anime/search)
   const gridCards = $('.ng-grid a.ng-kartu, a.ng-kartu');
   if (gridCards.length > 0) {
     gridCards.each((_, el) => push(el));
     if (results.length > 0) return results;
   }
 
-  // Fallback lama: cari section "Semua Judul Terbaru" (hanya homepage)
   let sectionRoot: cheerio.Cheerio<Element> | null = null;
   $('*').each((_, el) => {
     if (sectionRoot) return;
@@ -338,6 +383,71 @@ function listUrl(filter: NontonGoKind | 'all', page: number): string {
   return p <= 1 ? `${BASE}/` : `${BASE}/page/${p}/`;
 }
 
+function catToMediaType(cats: number[] = []): NontonGoKind {
+  if (cats.includes(CAT.anime)) return 'anime';
+  if (cats.includes(CAT.series)) return 'series';
+  return 'movie';
+}
+
+function wpPostToTitle(
+  post: WpPost,
+  filter: NontonGoKind | 'all'
+): NontonGoTitle | null {
+  const mediaType = catToMediaType(post.categories);
+  if (filter !== 'all' && mediaType !== filter) return null;
+
+  const title = decodeHtmlEntities(post.title?.rendered || '').trim();
+  if (!title || !post.slug) return null;
+  if (BLOCKED_SLUGS.has(post.slug.toLowerCase())) return null;
+
+  const year = post.date ? parseInt(post.date.slice(0, 4), 10) : undefined;
+  const kind: NontonGoTitle['kind'] =
+    mediaType === 'movie' ? 'movie' : mediaType === 'anime' ? 'anime' : 'series';
+
+  return {
+    id: post.slug,
+    sourceId: 'nontongo',
+    kind,
+    mediaType,
+    title,
+    year: Number.isFinite(year) ? year : undefined,
+    url: post.link || `${BASE}/${post.slug}/`,
+    status: 'released',
+  };
+}
+
+function listApiUrl(filter: NontonGoKind | 'all', page: number): string {
+  const p = Math.max(1, page | 0);
+  const params = new URLSearchParams({
+    page: String(p),
+    per_page: '24',
+    _fields: 'id,slug,title,link,date,categories',
+  });
+
+  if (filter === 'movie') params.set('categories', String(CAT.movie));
+  else if (filter === 'series') params.set('categories', String(CAT.series));
+  else if (filter === 'anime') params.set('categories', String(CAT.anime));
+
+  return `${WP_API}?${params}`;
+}
+
+function mapWpPosts(
+  posts: WpPost[],
+  filter: NontonGoKind | 'all'
+): NontonGoTitle[] {
+  if (!Array.isArray(posts)) return [];
+  const results: NontonGoTitle[] = [];
+  const seen = new Set<string>();
+  for (const post of posts) {
+    const item = wpPostToTitle(post, filter);
+    if (item && !seen.has(item.id)) {
+      seen.add(item.id);
+      results.push(item);
+    }
+  }
+  return results;
+}
+
 export class NontonGoMovieSource implements IMovieSource {
   id = 'nontongo';
   name = 'NontonGo';
@@ -351,10 +461,17 @@ export class NontonGoMovieSource implements IMovieSource {
     page = 1,
     filter: NontonGoKind | 'all' = 'all'
   ): Promise<NontonGoTitle[]> {
-    const url = listUrl(filter, page);
-    const html = await fetchHtml(url);
-    const $ = cheerio.load(html);
-    return collectCards($, filter);
+    try {
+      const url = listApiUrl(filter, page);
+      const posts = await fetchJson<WpPost[]>(url);
+      return mapWpPosts(posts, filter);
+    } catch (err) {
+      console.warn('[nontongo] WP API latest failed, fallback HTML:', err);
+      const url = listUrl(filter, page);
+      const html = await fetchHtml(url);
+      const $ = cheerio.load(html);
+      return collectCards($, filter);
+    }
   }
 
   async latestMovies(page = 1): Promise<NontonGoTitle[]> {
@@ -362,30 +479,38 @@ export class NontonGoMovieSource implements IMovieSource {
   }
 
   async search(
-  query: string,
-  page = 1,
-  filter: NontonGoKind | 'all' = 'all'
-): Promise<NontonGoTitle[]> {
-  const q = encodeURIComponent(query.trim());
-  if (!q) return [];
+    query: string,
+    page = 1,
+    filter: NontonGoKind | 'all' = 'all'
+  ): Promise<NontonGoTitle[]> {
+    const q = query.trim();
+    if (!q) return [];
 
-  const p = Math.max(1, page | 0);
-  const url =
-    p <= 1
-      ? `${BASE}/?s=${q}`
-      : `${BASE}/page/${p}/?s=${q}`;
+    const p = Math.max(1, page | 0);
+    const params = new URLSearchParams({
+      search: q,
+      page: String(p),
+      per_page: '24',
+      _fields: 'id,slug,title,link,date,categories',
+    });
 
-  const html = await fetchHtml(url);
-  const $ = cheerio.load(html);
+    if (filter === 'movie') params.set('categories', String(CAT.movie));
+    else if (filter === 'series') params.set('categories', String(CAT.series));
+    else if (filter === 'anime') params.set('categories', String(CAT.anime));
 
-  let results = collectCards($, 'all');
-
-  if (filter !== 'all') {
-    results = results.filter((item) => item.mediaType === filter);
+    try {
+      const posts = await fetchJson<WpPost[]>(`${WP_API}?${params}`);
+      return mapWpPosts(posts, filter === 'all' ? 'all' : filter);
+    } catch (err) {
+      console.warn('[nontongo] WP API search failed, fallback HTML:', err);
+      const enc = encodeURIComponent(q);
+      const url =
+        p <= 1 ? `${BASE}/?s=${enc}` : `${BASE}/page/${p}/?s=${enc}`;
+      const html = await fetchHtml(url);
+      const $ = cheerio.load(html);
+      return collectCards($, filter);
+    }
   }
-
-  return results;
-}
 
   async detail(id: string): Promise<NontonGoTitle> {
     const slug = id.replace(/^\/+|\/+$/g, '');
