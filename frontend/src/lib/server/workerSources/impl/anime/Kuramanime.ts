@@ -16,7 +16,6 @@
  */
 
 import * as cheerio from 'cheerio';
-import vm from 'node:vm';
 import { BaseAnimeSource } from '../../BaseAnimeSource';
 import { applyCfSessionHeaders, getCfSession } from '../../../cfCookieJar';
 import type {
@@ -54,142 +53,19 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 	}
 
 	private extractAuthFromLeviathan(jsCode: string): string | null {
-		if (!jsCode || jsCode.trim().startsWith('<')) return null;
+		if (!jsCode || jsCode.trimStart().startsWith('<')) return null;
 
-		let extracted = 'FAILED_EMPTY';
-		const host = (() => {
-			try {
-				return new URL(this.baseUrl).hostname;
-			} catch {
-				return 'v20.kuramanime.ing';
-			}
-		})();
-
-		const sandbox: Record<string, any> = {
-			window: {} as Record<string, any>,
-			global: {} as Record<string, any>,
-			document: {
-				createElement: () => ({}),
-				getElementsByTagName: () => [],
-				querySelector: () => null,
-				querySelectorAll: () => []
-			},
-			navigator: { userAgent: this.headers['User-Agent'] || 'Mozilla/5.0' },
-			location: { hostname: host, href: this.baseUrl, protocol: 'https:' },
-			console: { log() {}, warn() {}, error() {}, info() {} },
-			setTimeout: (fn: Function) => {
-				try {
-					fn();
-				} catch {
-					/* ignore */
-				}
-				return 0;
-			},
-			clearTimeout() {},
-			setInterval() {
-				return 0;
-			},
-			clearInterval() {}
-		};
-		sandbox.window = sandbox;
-		sandbox.global = sandbox;
-		sandbox.globalThis = sandbox;
-
-		const capture = (opts: any) => {
-			const h = opts?.headers || opts?.header || {};
-			const auth =
-				h['Authorization'] ||
-				h['authorization'] ||
-				h['AUTHORIZATION'] ||
-				(typeof opts === 'string' ? null : null);
-			if (auth && typeof auth === 'string' && auth.length > 8) {
-				extracted = auth;
-			}
-		};
-
-		sandbox.fetch = (url: string, options?: any) => {
-			capture(options || {});
-			return Promise.resolve({
-				ok: true,
-				status: 200,
-				text: async () => '',
-				json: async () => ({}),
-				headers: { get: () => null }
-			});
-		};
-
-		const jq: any = (opts: any) => {
-			if (opts && typeof opts === 'object') capture(opts);
-			return {
-				done() {
-					return this;
-				},
-				fail() {
-					return this;
-				},
-				always() {
-					return this;
-				},
-				then() {
-					return this;
-				}
-			};
-		};
-		jq.ajax = (opts: any) => {
-			capture(opts || {});
-			return jq(opts);
-		};
-		jq.get = jq.ajax;
-		jq.post = jq.ajax;
-		sandbox.$ = jq;
-		sandbox.jQuery = jq;
-		sandbox.window.$ = jq;
-		sandbox.window.jQuery = jq;
-		sandbox.window.fetch = sandbox.fetch;
-
-		try {
-			vm.runInNewContext(jsCode, sandbox, { timeout: 3000, displayErrors: false });
-		} catch {
+		const patterns = [
+			/Authorization['"\s:]+['"]Bearer\s+([A-Za-z0-9_\-.=+/]{16,})['"]/i,
+			/['"]Bearer\s+([A-Za-z0-9_\-.=+/]{20,})['"]/,
+			/authorization\s*[:=]\s*['"]([A-Za-z0-9_\-.=+/]{20,})['"]/i,
+			/auth(?:Token|Key|Header)?\s*[:=]\s*['"]([A-Za-z0-9_\-.=+/]{20,})['"]/i
+		];
+		for (const pattern of patterns) {
+			const match = jsCode.match(pattern);
+			if (match?.[1]) return match[1].replace(/^Bearer\s+/i, '').trim();
 		}
-
-		if (extracted === 'FAILED_EMPTY') {
-			for (const key of Object.keys(sandbox.window || {})) {
-				const val = sandbox.window[key];
-				if (typeof val === 'function' && key !== 'fetch' && key !== '$' && key !== 'jQuery') {
-					try {
-						val('https://dummy', 'GET', '{}');
-					} catch {
-						/* ignore */
-					}
-					try {
-						val({ url: 'https://dummy', headers: {} });
-					} catch {
-						/* ignore */
-					}
-				}
-			}
-		}
-
-		if (extracted === 'FAILED_EMPTY') {
-			const patterns = [
-				/Authorization['"\s:]+['"]Bearer\s+([A-Za-z0-9_\-.=+/]{16,})['"]/i,
-				/['"]Bearer\s+([A-Za-z0-9_\-.=+/]{20,})['"]/,
-				/authorization\s*[:=]\s*['"]([A-Za-z0-9_\-.=+/]{20,})['"]/i,
-				/auth(?:Token|Key|Header)?\s*[:=]\s*['"]([A-Za-z0-9_\-.=+/]{20,})['"]/i
-			];
-			for (const re of patterns) {
-				const m = jsCode.match(re);
-				if (m?.[1]) {
-					extracted = m[1];
-					break;
-				}
-			}
-		}
-
-		if (!extracted || extracted.startsWith('FAILED') || extracted.startsWith('ERROR')) {
-			return null;
-		}
-		return extracted.replace(/^Bearer\s+/i, '').trim();
+		return null;
 	}
 
 	private async resolveAuthorization(authScriptUrl: string, referer: string): Promise<string> {
