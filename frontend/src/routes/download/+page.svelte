@@ -140,28 +140,34 @@
 					right.latestEpisode.savedAt - left.latestEpisode.savedAt
 			);
 	});
-	let animePlayerSection = $state<HTMLElement | undefined>(undefined);
-	let activeAnimeEpisode = $state<OfflineAnimeEpisode | null>(null);
-	let activeAnimeVideoUrl = $state('');
-	let activeAnimeGroupEpisodes = $derived.by(() => {
-		if (!activeAnimeEpisode) return [];
-		const group = offlineAnimeGroups.find((item) =>
-			item.episodes.some((episode) => episode.key === activeAnimeEpisode?.key)
+	let offlineVideoPlayerSection = $state<HTMLElement | undefined>(undefined);
+	let activeOfflineEpisode = $state<OfflineAnimeEpisode | null>(null);
+	let activeOfflineVideoUrl = $state('');
+	let activeOfflineGroupEpisodes = $derived.by(() => {
+		if (!activeOfflineEpisode) return [];
+		const groups =
+			activeOfflineEpisode.contentType === 'movie' ? offlineMovieGroups : offlineAnimeGroups;
+		const group = groups.find((item) =>
+			item.episodes.some((episode) => episode.key === activeOfflineEpisode?.key)
 		);
 		return group?.episodes ?? [];
 	});
-	let activeAnimeEpisodeIndex = $derived(
-		activeAnimeEpisode
-			? activeAnimeGroupEpisodes.findIndex((episode) => episode.key === activeAnimeEpisode?.key)
+	let activeOfflineEpisodeIndex = $derived(
+		activeOfflineEpisode
+			? activeOfflineGroupEpisodes.findIndex(
+					(episode) => episode.key === activeOfflineEpisode?.key
+				)
 			: -1
 	);
-	let previousOfflineAnimeEpisode = $derived(
-		activeAnimeEpisodeIndex > 0 ? activeAnimeGroupEpisodes[activeAnimeEpisodeIndex - 1] : null
+	let previousOfflineEpisode = $derived(
+		activeOfflineEpisodeIndex > 0
+			? activeOfflineGroupEpisodes[activeOfflineEpisodeIndex - 1]
+			: null
 	);
-	let nextOfflineAnimeEpisode = $derived(
-		activeAnimeEpisodeIndex >= 0 &&
-			activeAnimeEpisodeIndex < activeAnimeGroupEpisodes.length - 1
-			? activeAnimeGroupEpisodes[activeAnimeEpisodeIndex + 1]
+	let nextOfflineEpisode = $derived(
+		activeOfflineEpisodeIndex >= 0 &&
+			activeOfflineEpisodeIndex < activeOfflineGroupEpisodes.length - 1
+			? activeOfflineGroupEpisodes[activeOfflineEpisodeIndex + 1]
 			: null
 	);
 	let removingKeys = $state<Set<string>>(new Set());
@@ -695,7 +701,7 @@
 		}
 	}
 
-	async function playOfflineAnime(episode: OfflineAnimeEpisode) {
+	async function playOfflineVideo(episode: OfflineAnimeEpisode) {
 		try {
 			let file = episode.video;
 			if (episode.fileHandle) {
@@ -712,47 +718,54 @@
 			}
 			if (!file) throw new Error('The saved video file is unavailable.');
 
-			if (activeAnimeVideoUrl) URL.revokeObjectURL(activeAnimeVideoUrl);
+			if (activeOfflineVideoUrl) URL.revokeObjectURL(activeOfflineVideoUrl);
 			const videoBlob = episode.mimeType
 				? file.slice(0, file.size, episode.mimeType)
 				: file;
-			activeAnimeVideoUrl = URL.createObjectURL(videoBlob);
-			activeAnimeEpisode = episode;
+			activeOfflineVideoUrl = URL.createObjectURL(videoBlob);
+			activeOfflineEpisode = episode;
 			await tick();
-			animePlayerSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+			offlineVideoPlayerSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 		} catch (error) {
-			console.error('[download] failed to play offline anime episode', episode.key, error);
+			console.error('[download] failed to play offline video', episode.key, error);
 			msg =
 				error instanceof Error
-					? `Could not open "${episode.animeTitle} · Episode ${episode.episodeNumber}": ${error.message}`
-					: 'Could not open the offline anime video.';
+					? `Could not open "${offlineVideoTitle(episode)}": ${error.message}`
+					: 'Could not open the offline video.';
 		}
 	}
 
-	function closeOfflineAnimePlayer() {
-		if (activeAnimeVideoUrl) URL.revokeObjectURL(activeAnimeVideoUrl);
-		activeAnimeVideoUrl = '';
-		activeAnimeEpisode = null;
+	function offlineVideoTitle(episode: OfflineAnimeEpisode): string {
+		return episode.contentType === 'movie'
+			? episode.animeTitle
+			: `${episode.animeTitle} · Episode ${episode.episodeNumber}`;
+	}
+
+	function closeOfflineVideoPlayer() {
+		if (activeOfflineVideoUrl) URL.revokeObjectURL(activeOfflineVideoUrl);
+		activeOfflineVideoUrl = '';
+		activeOfflineEpisode = null;
 	}
 
 	function setDownloadCategory(category: 'comic' | 'novel' | 'anime' | 'movie') {
-		if (category !== 'anime' && activeAnimeEpisode) closeOfflineAnimePlayer();
+		const activeCategory = activeOfflineEpisode?.contentType === 'movie' ? 'movie' : 'anime';
+		if (activeOfflineEpisode && category !== activeCategory) closeOfflineVideoPlayer();
 		selectedDownloadCategory = category;
 	}
 
-	async function handleRemoveOfflineAnimeGroup(group: OfflineAnimeGroup) {
+	async function handleRemoveOfflineGroup(group: OfflineAnimeGroup) {
 		try {
 			for (const episode of group.episodes) {
 				await deleteOfflineAnimeEpisode(episode.sourceId, episode.episodeId);
 			}
-			if (group.episodes.some((episode) => activeAnimeEpisode?.key === episode.key)) {
-				closeOfflineAnimePlayer();
+			if (group.episodes.some((episode) => activeOfflineEpisode?.key === episode.key)) {
+				closeOfflineVideoPlayer();
 			}
 			offlineAnimeEpisodes = offlineAnimeEpisodes.filter(
 				(episode) => !group.episodes.some((item) => item.key === episode.key)
 			);
 		} catch (error) {
-			console.error('[download] failed to remove offline anime series', group.key, error);
+			console.error('[download] failed to remove offline video group', group.key, error);
 			msg =
 				error instanceof Error
 					? `Could not remove offline videos for "${group.animeTitle}": ${error.message}`
@@ -1097,7 +1110,7 @@
 			window.removeEventListener('library-changed', onLib);
 			window.removeEventListener('offline-anime-episodes-changed', onOfflineAnime);
 			clearTimeout(t);
-			if (activeAnimeVideoUrl) URL.revokeObjectURL(activeAnimeVideoUrl);
+			if (activeOfflineVideoUrl) URL.revokeObjectURL(activeOfflineVideoUrl);
 		};
 	});
 </script>
@@ -1405,25 +1418,28 @@
 		</div>
 	</div>
 
-	{#if selectedDownloadCategory === 'anime' && activeAnimeEpisode && activeAnimeVideoUrl}
+	{#if (selectedDownloadCategory === 'anime' || selectedDownloadCategory === 'movie') && activeOfflineEpisode && activeOfflineVideoUrl}
 		<section
-			bind:this={animePlayerSection}
+			bind:this={offlineVideoPlayerSection}
 			class="mx-[-1rem] mb-6 scroll-mt-24 border-y border-zinc-200 bg-white p-0 dark:border-zinc-800 dark:bg-zinc-900/40 md:mx-0 md:rounded-xl md:border md:p-3"
 		>
 			<div class="mb-2 flex items-center justify-between gap-3 px-3 pt-3 md:px-0 md:pt-0">
 				<div class="min-w-0">
 					<p class="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-						{activeAnimeEpisode.animeTitle} · Episode {activeAnimeEpisode.episodeNumber}
+						{offlineVideoTitle(activeOfflineEpisode)}
 					</p>
 					<p class="truncate text-xs text-zinc-500 dark:text-zinc-400">
-						{activeAnimeEpisode.episodeTitle} · {activeAnimeEpisode.streamLabel}
+						{activeOfflineEpisode.contentType === 'movie'
+							? activeOfflineEpisode.animeTitle
+							: activeOfflineEpisode.episodeTitle}
+						· {activeOfflineEpisode.streamLabel}
 					</p>
 				</div>
 				<button
 					type="button"
-					onclick={closeOfflineAnimePlayer}
+					onclick={closeOfflineVideoPlayer}
 					class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-300 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-					aria-label="Close offline anime player"
+					aria-label="Close offline video player"
 					title="Close player"
 				>
 					<X class="h-4 w-4" />
@@ -1431,33 +1447,33 @@
 			</div>
 			<!-- svelte-ignore a11y_media_has_caption -->
 			<video
-				src={activeAnimeVideoUrl}
+				src={activeOfflineVideoUrl}
 				controls
 				autoplay
 				playsinline
 				class="aspect-video w-full rounded-none bg-black md:rounded-lg"
-				aria-label="{activeAnimeEpisode.animeTitle} episode {activeAnimeEpisode.episodeNumber}"
+				aria-label={offlineVideoTitle(activeOfflineEpisode)}
 			></video>
-			{#if activeAnimeGroupEpisodes.length > 1}
+			{#if activeOfflineGroupEpisodes.length > 1}
 				<div class="flex flex-wrap items-center gap-2 px-3 py-3 md:px-0">
 					<button
 						type="button"
-						onclick={() => previousOfflineAnimeEpisode && void playOfflineAnime(previousOfflineAnimeEpisode)}
-						disabled={!previousOfflineAnimeEpisode}
+						onclick={() => previousOfflineEpisode && void playOfflineVideo(previousOfflineEpisode)}
+						disabled={!previousOfflineEpisode}
 						class="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-300 px-2 text-xs text-zinc-700 disabled:cursor-not-allowed disabled:opacity-35 dark:border-zinc-700 dark:text-zinc-200"
 					>
 						<ChevronLeft class="h-4 w-4" /> Prev
 					</button>
 					<div class="episode-number-scroll flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-						{#each activeAnimeGroupEpisodes as episode (episode.key)}
+						{#each activeOfflineGroupEpisodes as episode (episode.key)}
 							<button
 								type="button"
-								onclick={() => void playOfflineAnime(episode)}
-								class="h-8 min-w-8 rounded-md border px-1.5 text-xs font-semibold {activeAnimeEpisode?.key ===
+								onclick={() => void playOfflineVideo(episode)}
+								class="h-8 min-w-8 rounded-md border px-1.5 text-xs font-semibold {activeOfflineEpisode?.key ===
 								episode.key
 									? 'border-violet-500 bg-violet-600 text-white'
 									: 'border-zinc-300 dark:border-zinc-700'}"
-								aria-label={`Play episode ${episode.episodeNumber}`}
+								aria-label={`Play ${offlineVideoTitle(episode)}`}
 							>
 								{episode.episodeNumber}
 							</button>
@@ -1465,8 +1481,8 @@
 					</div>
 					<button
 						type="button"
-						onclick={() => nextOfflineAnimeEpisode && void playOfflineAnime(nextOfflineAnimeEpisode)}
-						disabled={!nextOfflineAnimeEpisode}
+						onclick={() => nextOfflineEpisode && void playOfflineVideo(nextOfflineEpisode)}
+						disabled={!nextOfflineEpisode}
 						class="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-300 px-2 text-xs text-zinc-700 disabled:cursor-not-allowed disabled:opacity-35 dark:border-zinc-700 dark:text-zinc-200"
 					>
 						Next <ChevronRight class="h-4 w-4" />
@@ -1565,13 +1581,33 @@
 		{:else}
 			<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
 				{#each offlineMovieGroups as group (group.key)}
-					<div class="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/70">
+					<div class="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900/70">
 						{#if group.latestEpisode.cover}
 							<img src={group.latestEpisode.cover} alt={group.animeTitle} class="aspect-[2/3] w-full object-cover" />
 						{/if}
 						<div class="p-3">
-							<p class="line-clamp-2 text-sm font-semibold">{group.animeTitle}</p>
-							<p class="mt-1 text-xs text-zinc-400">{group.episodes.length} file</p>
+							<p class="line-clamp-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">{group.animeTitle}</p>
+							<p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{group.episodes.length} file</p>
+							<div class="mt-3 flex items-center justify-center gap-2">
+								<button
+									type="button"
+									onclick={() => void playOfflineVideo(group.latestEpisode)}
+									class="flex h-8 w-8 items-center justify-center rounded-lg border-0 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
+									title="Play downloaded movie"
+									aria-label="Play {group.animeTitle}"
+								>
+									<Play class="h-4 w-4" />
+								</button>
+								<button
+									type="button"
+									onclick={() => void handleRemoveOfflineGroup(group)}
+									class="flex h-8 w-8 items-center justify-center rounded-lg border-0 bg-red-50 text-red-600 transition hover:bg-red-500 hover:text-white dark:bg-red-500/10 dark:text-red-400"
+									title="Delete downloaded movie files"
+									aria-label="Delete all offline files for {group.animeTitle}"
+								>
+									<Trash2 class="h-4 w-4" />
+								</button>
+							</div>
 						</div>
 					</div>
 				{/each}
@@ -1654,7 +1690,7 @@
 							<div class="mt-3 flex items-center justify-center gap-2">
 								<button
 									type="button"
-									onclick={() => void playOfflineAnime(episode)}
+									onclick={() => void playOfflineVideo(episode)}
 									class="flex h-8 w-8 items-center justify-center rounded-lg border-0 bg-emerald-500/10 text-emerald-700 transition hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
 									title="Play latest downloaded episode"
 									aria-label="Play {episode.animeTitle} episode {episode.episodeNumber}"
@@ -1663,7 +1699,7 @@
 								</button>
 								<button
 									type="button"
-									onclick={() => void handleRemoveOfflineAnimeGroup(group)}
+									onclick={() => void handleRemoveOfflineGroup(group)}
 									class="flex h-8 w-8 items-center justify-center rounded-lg border-0 bg-red-50 text-red-600 transition hover:bg-red-500 hover:text-white dark:bg-red-500/10 dark:text-red-400"
 									title="Delete all offline episodes"
 									aria-label="Delete all offline {group.animeTitle} episodes"
