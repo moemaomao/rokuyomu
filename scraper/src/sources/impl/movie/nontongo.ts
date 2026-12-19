@@ -367,8 +367,9 @@ export class NontonGoMovieSource implements IMovieSource {
   filter: NontonGoKind | 'all' = 'all'
 ): Promise<NontonGoTitle[]> {
   const q = encodeURIComponent(query.trim());
-  const p = Math.max(1, page | 0);
+  if (!q) return [];
 
+  const p = Math.max(1, page | 0);
   const url =
     p <= 1
       ? `${BASE}/?s=${q}`
@@ -376,7 +377,14 @@ export class NontonGoMovieSource implements IMovieSource {
 
   const html = await fetchHtml(url);
   const $ = cheerio.load(html);
-  return collectCards($, filter);
+
+  let results = collectCards($, 'all');
+
+  if (filter !== 'all') {
+    results = results.filter((item) => item.mediaType === filter);
+  }
+
+  return results;
 }
 
   async detail(id: string): Promise<NontonGoTitle> {
