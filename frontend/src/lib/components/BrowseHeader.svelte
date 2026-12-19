@@ -462,18 +462,14 @@
 		selectedType = 'all';
 		closeDropdown();
 
-		if (id === 'movie') {
-			setMultiMode(id);
-			await goto('/?kind=movie', { invalidateAll: true, keepFocus: true, noScroll: false });
-			return;
-		}
-
 		const kindSources =
 			id === 'anime'
 				? await loadAnimeSources()
 				: id === 'novel'
 					? await loadNovelSources()
-					: sources;
+					: id === 'movie'
+						? await loadMovieSources()
+						: sources;
 		const lastForKind = getLastSourceForKind(id);
 		const validLast =
 			lastForKind &&

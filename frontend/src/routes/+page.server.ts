@@ -3,6 +3,7 @@ import { getDisabledSourceIds } from '$lib/server/sourceConfig';
 import {
 	parseLastAnimeSourceFromCookie,
 	parseLastKindFromCookie,
+	parseLastMovieSourceFromCookie,
 	parseLastSourceFromCookie
 } from '$lib/stores/impl';
 import { isNovelSource } from '$lib/utils/novelSources';
@@ -170,8 +171,12 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	const requestedKind = (url.searchParams.get('kind') || '').toLowerCase();
 	const lastKind = parseLastKindFromCookie(cookieHeader);
 	const lastAnimeSource = parseLastAnimeSourceFromCookie(cookieHeader);
+	const lastMovieSource = parseLastMovieSourceFromCookie(cookieHeader);
 	const explicitSource = url.searchParams.get('source');
 	let sourceParam = explicitSource;
+	if (!sourceParam && requestedKind === 'movie' && lastMovieSource) {
+		sourceParam = lastMovieSource;
+	}
 	if (
 		!sourceParam &&
 		!url.searchParams.get('q')?.trim() &&
