@@ -6,10 +6,8 @@
  * Latest  : /  and /release/page/{n}
  * Search  : /search?s={q}  and /search?s={q}&page={n}
  * Detail  : /{slug}/   (movie only — no /series/)
- * Streams : iframe embeds on detail page (same as site)
- * Download: direct links in #download / .download-movie section
- *
- * Homepage target: ~24 titles per page.
+ * Streams : #player-select option[value] + iframe embeds
+ * Download: #download / .download-movie section
  *
  * Cloudflare-protected → always use fetchWithCf.
  * Domain rotates (tv13 / tv12 / .cc / .life / .my) — update BASE if needed.
@@ -68,7 +66,6 @@ function absUrl(href: string): string {
 	return `${BASE}${href.startsWith('/') ? '' : '/'}${href}`;
 }
 
-/** True if href points to series / drama (skip entirely). */
 function isSeriesHref(href: string): boolean {
 	const h = String(href || '').toLowerCase();
 	return (
@@ -87,7 +84,6 @@ function slugFromHref(href: string): string {
 		const u = new URL(absUrl(href));
 		const parts = u.pathname.split('/').filter(Boolean);
 		if (!parts.length) return '';
-		// reject multi-segment paths that look like taxonomy
 		if (parts.length > 1 && BLOCKED_SLUGS.has(parts[0].toLowerCase())) return '';
 		const last = parts[parts.length - 1].replace(/\.html?$/i, '');
 		if (BLOCKED_SLUGS.has(last.toLowerCase())) return '';
@@ -106,7 +102,6 @@ function cleanId(id: string): string {
 			/* ignore */
 		}
 	}
-	// strip accidental series prefix
 	s = s.replace(/^\/?(series|tv-series|drama)\//i, '');
 	s = s.replace(/^\/+|\/+$/g, '').replace(/\.html?$/i, '');
 	return s;
@@ -152,37 +147,67 @@ function imgSrc($el: cheerio.Cheerio<any>): string {
 
 function isDownloadHost(url: string, label = ''): boolean {
 	const u = `${url} ${label}`.toLowerCase();
-	return /mega\.nz|mediafire|gdrive|drive\.google|zippyshare|pixeldrain|gofile|krakenfiles|terabox|acefile|uptobox|uploaded|rapidgator|nitroflare|ddlto|download|\.mp4(\?|$)/i.test(
+	return /mega\.nz|mediafire|gdrive|drive\.google|zippyshare|pixeldrain|gofile|krakenfiles|terabox|acefile|uptobox|uploaded|rapidgator|nitroflare|ddlto|download|\.mp4(\?|$)|filespayouts|byselapuix|buzzheavier/i.test(
 		u
 	);
 }
 
-function guessServerName(embedUrl: string): string {
+function isImageUrl(url: string): boolean {
+	return /\.(jpe?g|png|gif|webp|svg|ico|bmp)(\?|$)/i.test(url);
+}
+
+/** Strict: only real player/embed URLs, never posters or ad links. */
+function isValidEmbed(url: string): boolean {
+	if (!url || !/^https?:\/\//i.test(url)) return false;
+	if (/XXXXXX|about:blank|javascript:/i.test(url)) return false;
+	if (isImageUrl(url)) return false;
+	if (/google|doubleclick|facebook|twitter|adservice|analytics|nontondrama|lk21official\.(cc|life|my)|safelinkearn|ouo\./i.test(url)) {
+		return false;
+	}
+	if (/\/d\/[a-z0-9]+/i.test(url) && !/\/e\//i.test(url)) return false;
+
+	if (/\/(e|v|embed|player|watch|f\/|video)\//i.test(url)) return true;
+	return /player|embed|stream|video|hydrax|videonode|putarin|megaplay|filemoon|streamtape|dood|mixdrop|upstream|vidhide|luluvdo|earnvids|playerwish|ok\.ru|vidsrc|voe\.sx|streamwish|vidmoly|abyss|p2p|cast\./i.test(
+		url
+	);
+}
+
+function guessServerName(embedUrl: string, label = ''): string {
+	const fromLabel = label.replace(/\s+/g, ' ').trim();
+	if (fromLabel && fromLabel.length < 40 && !/^https?:/i.test(fromLabel)) {
+		return fromLabel;
+	}
 	try {
 		const host = new URL(embedUrl).hostname.replace(/^www\./, '');
-		if (host.includes('putarin')) return 'Putarin';
-		if (host.includes('megaplay')) return 'MegaPlay';
-		if (host.includes('filemoon')) return 'Filemoon';
-		if (host.includes('streamtape')) return 'Streamtape';
-		if (host.includes('dood')) return 'Dood';
-		if (host.includes('mixdrop')) return 'Mixdrop';
-		if (host.includes('upstream')) return 'Upstream';
-		if (host.includes('vidhide') || host.includes('vid-hide')) return 'VidHide';
-		if (host.includes('luluvdo') || host.includes('lulu')) return 'LuluVdo';
-		if (host.includes('earnvids') || host.includes('playerwish')) return 'Earnvids';
+		if (/hydrax/i.test(host)) return 'HYDRAX';
+		if (/videonode/i.test(host)) return 'videonode';
+		if (/putarin/i.test(host)) return 'Putarin';
+		if (/megaplay/i.test(host)) return 'MegaPlay';
+		if (/filemoon/i.test(host)) return 'Filemoon';
+		if (/streamtape/i.test(host)) return 'Streamtape';
+		if (/dood/i.test(host)) return 'Dood';
+		if (/mixdrop/i.test(host)) return 'Mixdrop';
+		if (/upstream/i.test(host)) return 'Upstream';
+		if (/vidhide|vid-hide/i.test(host)) return 'VidHide';
+		if (/luluvdo|lulu/i.test(host)) return 'LuluVdo';
+		if (/earnvids|playerwish/i.test(host)) return 'Earnvids';
+		if (/\bp2p\b/i.test(host)) return 'P2P';
+		if (/\bcast\b/i.test(host)) return 'CAST';
 		return host.split('.')[0] || 'Server';
 	} catch {
-		return 'Server';
+		return fromLabel || 'Server';
 	}
 }
 
-/** Detect interstitial / soft-404 / redirect-to-drama pages. */
 function isJunkDetailPage($: cheerio.CheerioAPI): boolean {
 	const title = $('title').text().toLowerCase();
 	const h1 = $('h1').first().text().toLowerCase();
 	const bodyText = $('body').text().slice(0, 2000).toLowerCase();
 
 	if (title.includes('tidak ditemukan') || title.includes('not found') || title.includes('404')) {
+		return true;
+	}
+	if (/just a moment|checking your browser|cf-browser/i.test(title)) {
 		return true;
 	}
 	if (/dialihkan|redirect|nontondrama|dalam\s*\d+\s*detik/i.test(title + ' ' + h1)) {
@@ -205,12 +230,9 @@ async function loadHtml(url: string): Promise<cheerio.CheerioAPI> {
 	return cheerio.load(html);
 }
 
-// ── card parsing (movie only) ──────────────────────────────────────────────
-
 function parseCard($: cheerio.CheerioAPI, el: Element): MovieTitle | null {
 	const root = $(el);
-	const link =
-		root.is('a') && root.attr('href') ? root : root.find('a[href]').first();
+	const link = root.is('a') && root.attr('href') ? root : root.find('a[href]').first();
 	const href = link.attr('href') || '';
 	if (!href) return null;
 	if (isSeriesHref(href)) return null;
@@ -226,7 +248,6 @@ function parseCard($: cheerio.CheerioAPI, el: Element): MovieTitle | null {
 		'';
 	if (!title || title.length < 2) return null;
 
-	// Skip cards that look like series from badge/label text
 	const badgeText =
 		root.find('.quality, .status, .episode, .eps, .ribbon, .mli-quality, .mli-eps, .type').text() ||
 		root.find('span').text() ||
@@ -241,9 +262,7 @@ function parseCard($: cheerio.CheerioAPI, el: Element): MovieTitle | null {
 	const cover = coverRaw ? absUrl(coverRaw) : undefined;
 
 	const year = parseYear(title) || parseYear(badgeText) || parseYear(root.text());
-	const rating = parseRating(
-		root.find('.rating, .score, .rate').first().text() || badgeText
-	);
+	const rating = parseRating(root.find('.rating, .score, .rate').first().text() || badgeText);
 
 	const item: MovieTitle = {
 		id: slug,
@@ -338,8 +357,6 @@ function collectLatestCards($: cheerio.CheerioAPI): MovieTitle[] {
 	return results.slice(0, PAGE_SIZE);
 }
 
-// ── meta / streams / download ──────────────────────────────────────────────
-
 function extractMeta($: cheerio.CheerioAPI): Record<string, string> {
 	const meta: Record<string, string> = {};
 
@@ -418,15 +435,13 @@ function extractEmbeds($: cheerio.CheerioAPI): MovieStream[] {
 	const seen = new Set<string>();
 
 	const pushEmbed = (url: string, label?: string) => {
-		const src = absUrl(url.trim());
-		if (!src || !/^https?:\/\//i.test(src)) return;
-		if (seen.has(src)) return;
-		if (/google|doubleclick|facebook|adservice|about:blank|nontondrama/i.test(src)) return;
+		const src = absUrl(String(url || '').trim());
+		if (!isValidEmbed(src) || seen.has(src)) return;
 		seen.add(src);
-		const serverName = label?.trim() || guessServerName(src);
-		const serverId = String(streams.length + 1);
+		const serverName = guessServerName(src, label);
+		if (/^poster$/i.test(serverName)) return;
 		streams.push({
-			serverId,
+			serverId: String(streams.length + 1),
 			serverName,
 			type: 'sub',
 			url: src,
@@ -434,32 +449,45 @@ function extractEmbeds($: cheerio.CheerioAPI): MovieStream[] {
 		});
 	};
 
+	$('#player-select option[value], select.player-select option[value], select[name*="player"] option[value]').each(
+		(_, el) => {
+			const $opt = $(el);
+			const val = ($opt.attr('value') || '').trim();
+			if (!val || val === '#' || val === '0') return;
+			const label =
+				$opt.attr('data-server') ||
+				$opt.attr('data-name') ||
+				$opt.text().trim() ||
+				'';
+			pushEmbed(val, label);
+		}
+	);
+
 	$(
-		'#player iframe, #pembed iframe, .player iframe, .video-content iframe, .watch-iframe iframe, .embed-responsive iframe, iframe[src], iframe[data-src]'
+		'#player iframe, #pembed iframe, .player iframe, .video-content iframe, .watch-iframe iframe, .embed-responsive iframe, #player-embed iframe'
 	).each((_, el) => {
 		const $el = $(el);
 		const src = $el.attr('src') || $el.attr('data-src') || $el.attr('data-lazy-src') || '';
 		if (src) pushEmbed(src);
 	});
 
-	$(
-		'[data-url], [data-src], [data-iframe], [data-embed], .server-item, .mirror, .player-opt, .gdrive, .server a, ul.server li a, .list-server a'
-	).each((_, el) => {
-		const $el = $(el);
-		const src =
-			$el.attr('data-url') ||
-			$el.attr('data-src') ||
-			$el.attr('data-iframe') ||
-			$el.attr('data-embed') ||
-			$el.attr('href') ||
-			'';
-		const label = $el.text().trim();
-		if (src && /^https?:\/\//i.test(src)) {
-			pushEmbed(src, label);
-		} else if (src && src.startsWith('//')) {
-			pushEmbed(`https:${src}`, label);
+	$('.server-item, .mirror, .player-opt, ul.server li a, .list-server a, [data-iframe], [data-embed]').each(
+		(_, el) => {
+			const $el = $(el);
+			const src =
+				$el.attr('data-url') ||
+				$el.attr('data-iframe') ||
+				$el.attr('data-embed') ||
+				$el.attr('data-src') ||
+				'';
+			const label = $el.text().trim() || $el.attr('title') || '';
+			if (src && /^https?:\/\//i.test(src)) {
+				pushEmbed(src, label);
+			} else if (src && src.startsWith('//')) {
+				pushEmbed(`https:${src}`, label);
+			}
 		}
-	});
+	);
 
 	return streams;
 }
@@ -494,17 +522,16 @@ function extractDownloads($: cheerio.CheerioAPI): MovieStream[] {
 			return;
 		}
 		const url = absUrl(href);
-		if (seen.has(url)) return;
+		if (seen.has(url) || isImageUrl(url)) return;
 		seen.add(url);
 
-		const serverId = `dl-${downloads.length + 1}`;
+		const quality = label.match(/\b(2160p|1080p|720p|480p|360p)\b/i)?.[1];
 		downloads.push({
-			serverId,
+			serverId: `dl-${downloads.length + 1}`,
 			serverName: label.slice(0, 60) || 'Download',
-			type: 'sub',
-			quality: label.match(/\b(2160p|1080p|720p|480p|360p)\b/i)?.[1],
-			url,
-			embedUrl: undefined
+			type: 'download' as MovieStream['type'],
+			quality: quality || undefined,
+			url
 		});
 	});
 
@@ -550,7 +577,6 @@ export class Lk21MovieSource implements IMovieSource {
 		const slug = cleanId(id);
 		if (!slug) throw new Error('Empty movie id');
 
-		// Movie only — jangan fallback ke /series/
 		const url = `${BASE}/${slug}/`;
 		const $ = await loadHtml(url);
 
@@ -562,9 +588,10 @@ export class Lk21MovieSource implements IMovieSource {
 
 		const meta = extractMeta($);
 
-		// Kalau meta type bilang series, tolak
 		if (meta.type && /\b(series|tv|drama)\b/i.test(meta.type)) {
-			throw new Error(`LK21 "${slug}" is typed as series/drama — skipped (movie-only source).`);
+			throw new Error(
+				`LK21 "${slug}" is typed as series/drama — skipped (movie-only source).`
+			);
 		}
 
 		const title =
@@ -573,7 +600,6 @@ export class Lk21MovieSource implements IMovieSource {
 			$('meta[property="og:title"]').attr('content')?.trim() ||
 			slug;
 
-		// Hindari title dari halaman redirect
 		if (/dialihkan|nontondrama/i.test(title)) {
 			throw new Error(`LK21 detail for "${slug}" resolved to redirect page.`);
 		}
