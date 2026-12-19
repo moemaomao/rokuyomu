@@ -9,11 +9,15 @@ export const GET: RequestHandler = async ({ url }) => {
 	try {
 		const streams = await remoteMovieStreams(source, id);
 		return json({
-			streams: streams.map((stream) => ({
-				label: `${stream.serverName}${stream.quality ? ` · ${stream.quality}` : ''}`,
-				url: stream.embedUrl || stream.url,
-				type: stream.embedUrl ? 'embed' : 'mp4'
-			}))
+			streams: streams.map((stream) => {
+				const isDownload = /^dl-/i.test(stream.serverId || '');
+
+				return {
+					label: `${stream.serverName}${stream.quality ? ` · ${stream.quality}` : ''}`,
+					url: stream.embedUrl || stream.url,
+					type: isDownload ? 'download' : stream.embedUrl ? 'embed' : 'mp4'
+				};
+			})
 		});
 	} catch (error) {
 		console.error('[Movie Streams API] failed:', error);

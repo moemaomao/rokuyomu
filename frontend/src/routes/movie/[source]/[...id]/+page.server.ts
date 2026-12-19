@@ -30,23 +30,36 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
 		'Cache-Control': 'public, s-maxage=120, stale-while-revalidate=300'
 	});
 
-	const episode = {
-		id: movie.id,
-		title: movie.title,
-		number: 1,
-		lang: 'id',
-		thumbnail: movie.cover,
-		date: undefined
-	};
+	const rawEpisodes = movie.episodes ?? [];
+	const episodes =
+		rawEpisodes.length > 0
+			? rawEpisodes.map((episode, index) => ({
+					id: episode.id,
+					title: episode.title || `Episode ${episode.number ?? index + 1}`,
+					number: episode.number ?? index + 1,
+					lang: 'id',
+					thumbnail: movie.cover,
+					date: undefined
+				}))
+			: [
+					{
+						id: movie.id,
+						title: movie.title,
+						number: 1,
+						lang: 'id',
+						thumbnail: movie.cover,
+						date: undefined
+					}
+				];
 	const anime = {
 		...movie,
-		type: 'Movie',
+		type: movie.contentType === 'series' ? 'Series' : 'Movie',
 		description: movie.description || '',
 		genres: movie.genres || [],
 		duration: movie.duration ? `${movie.duration} min` : undefined,
-		totalEpisodes: '1',
+		totalEpisodes: String(movie.totalEpisodes || episodes.length || 1),
 		score: movie.rating ? String(movie.rating) : undefined,
-		latestEpisode: 1,
+		latestEpisode: episodes[episodes.length - 1]?.number ?? 1,
 		updatedAt: undefined,
 		japaneseTitle: undefined,
 		englishTitle: undefined,
@@ -56,7 +69,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
 		studios: [],
 		producers: [],
 		sourceMaterial: undefined,
-		episodes: [episode]
+		episodes
 	};
 
 	return {

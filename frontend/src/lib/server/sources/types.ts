@@ -6,6 +6,7 @@ export interface Manga {
 	type?: string;
 	status?: string;
 	latestChapter?: string | number;
+	year?: number;
 	lang?: string;
 	updatedAt?: number;
 }

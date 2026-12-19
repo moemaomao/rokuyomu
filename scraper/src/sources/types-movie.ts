@@ -3,6 +3,7 @@ export interface MovieTitle {
 	sourceId: string;
 	kind: 'movie';
 	title: string;
+	contentType?: 'series' | 'movie';
 	altTitles?: string[];
 	cover?: string;
 	banner?: string;
@@ -12,8 +13,18 @@ export interface MovieTitle {
 	status?: string;
 	duration?: number;
 	rating?: number;
+	totalEpisodes?: number | string;
+	episodes?: MovieEpisode[];
+	episodeBadge?: string;
 	servers?: MovieServer[];
 	streams?: MovieStream[];
+	downloads?: MovieStream[];
+}
+
+export interface MovieEpisode {
+	id: string;
+	title?: string;
+	number?: number;
 }
 
 export interface MovieServer {

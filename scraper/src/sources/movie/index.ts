@@ -1,10 +1,18 @@
-import type { IMovieSource } from '../types-movie';
-import type { MovieTitle } from '../types-movie';
+import type { IMovieSource, MovieTitle } from '../types-movie';
+import type { NontonGoTitle } from '../impl/movie/nontongo';
 import { nontongoSource } from '../impl/movie/nontongo';
 import { lk21Source } from '../impl/movie/Lk21';
+import { zonafilmSource } from '../impl/movie/ZonaFilm';
 
-function asMovieTitle(item: any): MovieTitle {
-	return { ...item, kind: 'movie' } as MovieTitle;
+function asMovieTitle(item: NontonGoTitle): MovieTitle {
+	const { episodes, ...movie } = item;
+	return {
+		...movie,
+		kind: 'movie',
+		contentType: item.mediaType === 'movie' ? 'movie' : 'series',
+		totalEpisodes: episodes,
+		episodeBadge: episodes == null ? undefined : String(episodes)
+	};
 }
 
 const nontongoMovieSource: IMovieSource = {
@@ -28,36 +36,15 @@ const nontongoMovieSource: IMovieSource = {
 	}
 };
 
-const lk21MovieSource: IMovieSource = {
-	id: lk21Source.id,
-	name: lk21Source.name,
-	kind: 'movie',
-	supportsSearch: lk21Source.supportsSearch,
-	supportsLatest: lk21Source.supportsLatest,
-	supportsDownload: lk21Source.supportsDownload,
-	async latest(page = 1) {
-		return (await lk21Source.latest(page)).map(asMovieTitle);
-	},
-	async search(query, page = 1) {
-		return (await lk21Source.search(query, page)).map(asMovieTitle);
-	},
-	async detail(id) {
-		return asMovieTitle(await lk21Source.detail(id));
-	},
-	async streams(id) {
-		return lk21Source.streams?.(id) || [];
-	}
-};
+const movieSources: IMovieSource[] = [nontongoMovieSource, lk21Source, zonafilmSource];
+const movieSourcesById = new Map(
+	movieSources.map((source) => [source.id.toLowerCase(), source] as const)
+);
 
-const movieSources: Record<string, IMovieSource> = {
-	nontongo: nontongoMovieSource,
-	lk21: lk21MovieSource
-};
-
-export const MOVIE_SOURCE_IDS = new Set(Object.keys(movieSources));
+export const MOVIE_SOURCE_IDS = new Set(movieSourcesById.keys());
 
 export function getMovieSource(sourceId: string): IMovieSource {
-	const source = movieSources[sourceId.toLowerCase()];
+	const source = movieSourcesById.get(sourceId.toLowerCase());
 	if (!source) throw new Error(`Movie source "${sourceId}" not found.`);
 	return source;
 }
@@ -67,7 +54,7 @@ export function hasMovieSource(sourceId: string): boolean {
 }
 
 export function getAllMovieSources(): IMovieSource[] {
-	return Object.values(movieSources);
+	return movieSources;
 }
 
 export function getMovieSourceList(): Array<{ id: string; name: string }> {

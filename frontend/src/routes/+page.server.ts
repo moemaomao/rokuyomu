@@ -8,6 +8,7 @@ import {
 } from '$lib/stores/impl';
 import { isNovelSource } from '$lib/utils/novelSources';
 import { fetchSourceList } from '$lib/server/browseList';
+import { toMovieBrowseManga } from '$lib/server/movieBrowse';
 import { parseUpdatedAt, syntheticUpdatedAt } from '$lib/server/parseUpdatedAt';
 import {
 	remoteAnimeSourceList,
@@ -147,15 +148,7 @@ async function fetchMovieSourceList(
 				const movies = q
 					? await remoteSearchMovies(id, q, page)
 					: await remoteLatestMovies(id, page);
-				return movies.slice(0, limit).map((item) => ({
-					id: item.id,
-					title: item.title,
-					cover: item.cover || '',
-					sourceId: item.sourceId || id,
-					type: 'movie',
-					status: item.status,
-					year: item.year
-				}));
+				return movies.slice(0, limit).map((item) => toMovieBrowseManga(item, id));
 			},
 			LIST_CACHE_TTL,
 			kv
@@ -406,15 +399,9 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 					const movies = query
 						? await remoteSearchMovies(sourceParam, query, pageNum)
 						: await remoteLatestMovies(sourceParam, pageNum);
-					mangas = movies.slice(0, MAX_MANGAS).map((item) => ({
-						id: item.id,
-						title: item.title,
-						cover: item.cover || '',
-						sourceId: item.sourceId || sourceParam,
-						status: item.status,
-						type: 'movie',
-						year: item.year
-					})) as Manga[];
+					mangas = movies
+						.slice(0, MAX_MANGAS)
+						.map((item) => toMovieBrowseManga(item, sourceParam));
 				} catch (error) {
 					console.error(`[Browse] movie ${sourceParam} failed:`, error);
 					movieBrowseError = 'Unable to load movies from this source.';
