@@ -144,10 +144,18 @@ export class MangarwSource extends BaseSource {
 		const out: Manga[] = [];
 		const seen = new Set<string>();
 
-		$('a[href*="/manga/"]').each((_, el) => {
+		// Card structure on mangarw.com:
+		// <li>
+		//   <a href="/manga/...">  ← cover + status badge
+		//   <div class="mt-2.5">
+		//     <a> title (h3)
+		//     <a href="/read?id=..."> 第XX話 + date   ← latest chapter
+		//
+		$('li').each((_, li) => {
 			if (out.length >= limit) return;
 
-			const $a = $(el);
+			const $li = $(li);
+			const $a = $li.find('a[href*="/manga/"]').first();
 			const href = $a.attr('href') || '';
 			if (!href || !/\/manga\/[^/]+\/\d+/.test(href)) return;
 
@@ -158,46 +166,44 @@ export class MangarwSource extends BaseSource {
 			if (seen.has(id)) return;
 			seen.add(id);
 
+			// Title: prefer title attr on cover link, then h3
 			let title = ($a.attr('title') || '').trim();
 			if (!title || title.length < 2) {
 				title =
+					$li.find('h3').first().text().trim() ||
 					$a.find('h3, h4, .title, [class*="title"]').first().text().trim() ||
 					'';
 			}
-			if (!title || /^\d/.test(title) || title.length < 2) {
-				const texts = $a
-					.find('*')
-					.addBack()
-					.contents()
-					.filter(function () {
-						return this.type === 'text';
-					})
-					.map((_, n) => $(n).text().trim())
-					.get()
-					.filter(
-						(t) =>
-							t.length > 1 &&
-							!/^\d+[KkMm]?$/.test(t) &&
-							!/進行中|完結|ongoing|completed/i.test(t)
-					);
-				title = texts.sort((a, b) => b.length - a.length)[0] || title;
-			}
-
 			title = title
 				.replace(/\s*Raw\s*(Free)?$/i, '')
 				.replace(/\s+/g, ' ')
 				.trim();
-			if (!title) return;
+			if (!title || title.length < 2) return;
 
+			// Cover (lazy-loaded via data-src)
 			const $img = $a.find('img').first();
 			const cover = this.absUrl(this.imgSrc($img));
 
+			// Latest chapter: sibling <a href="/read?id=..."> containing 第XX話
 			let latestChapter: string | number | undefined;
+			const $chLink = $li.find('a[href*="read?id="]').first();
 			const badgeText =
-				$a.find('[class*="chapter"], [class*="ep"], .badge').first().text().trim() ||
+				$chLink.find('span.truncate, span.font-medium').first().text().trim() ||
+				$chLink.text().trim() ||
 				'';
 			const n = this.parseChapterNumber(badgeText);
 			if (n > 0) latestChapter = n;
+
+			// Status from emerald badge on cover
+			const statusText =
+				$li
+					.find(
+						'span.bg-emerald-500\\/90, span[class*="emerald"], .absolute.top-2 span'
+					)
+					.first()
+					.text()
+					.trim() || '';
+			const status = this.statusFromText(statusText || '進行中');
 
 			out.push({
 				id,
@@ -205,7 +211,7 @@ export class MangarwSource extends BaseSource {
 				cover,
 				sourceId: this.id,
 				type: 'manga',
-				status: 'Ongoing',
+				status,
 				latestChapter,
 				lang: this.DEFAULT_LANG
 			});
@@ -297,37 +303,43 @@ export class MangarwSource extends BaseSource {
 			'';
 		description = description.replace(/\s+/g, ' ').trim();
 
+		// Genres: only the manga's own badges (flex-wrap near title), NOT the sidebar filter
 		const genres: string[] = [];
 		const seenGenre = new Set<string>();
-		try {
-			const ld = $('script[type="application/ld+json"]').first().html();
-			if (ld) {
-				const data = JSON.parse(ld) as {
-					'@graph'?: Array<{ genre?: string[] }>;
-					genre?: string[];
-				};
-				const list =
-					data['@graph']?.find((g) => Array.isArray(g.genre))?.genre ||
-					data.genre ||
-					[];
-				for (const g of list) {
-					const name = String(g).trim();
-					if (name && !seenGenre.has(name)) {
-						seenGenre.add(name);
-						genres.push(name);
-					}
+		$('div.flex.flex-wrap.gap-2 a[href*="genres="], div.flex.flex-wrap a[href*="genres="]').each(
+			(_, el) => {
+				const name = $(el).text().trim();
+				if (name && name.length < 30 && !seenGenre.has(name)) {
+					seenGenre.add(name);
+					genres.push(name);
 				}
 			}
-		} catch {
-			/* ignore */
-		}
-		$('a[href*="genres="], a[href*="/genre/"]').each((_, el) => {
-			const name = $(el).text().trim();
-			if (name && name.length < 30 && !seenGenre.has(name)) {
-				seenGenre.add(name);
-				genres.push(name);
+		);
+		// Fallback: ld+json genre if present
+		if (genres.length === 0) {
+			try {
+				const ld = $('script[type="application/ld+json"]').first().html();
+				if (ld) {
+					const data = JSON.parse(ld) as {
+						'@graph'?: Array<{ genre?: string[] }>;
+						genre?: string[];
+					};
+					const list =
+						data['@graph']?.find((g) => Array.isArray(g.genre))?.genre ||
+						data.genre ||
+						[];
+					for (const g of list) {
+						const name = String(g).trim();
+						if (name && !seenGenre.has(name)) {
+							seenGenre.add(name);
+							genres.push(name);
+						}
+					}
+				}
+			} catch {
+				/* ignore */
 			}
-		});
+		}
 
 		const statusText =
 			$('[class*="status"], .status').first().text().trim() ||
@@ -358,6 +370,7 @@ export class MangarwSource extends BaseSource {
 				.replace(/\s+/g, ' ')
 				.trim();
 
+			// Skip "read now" CTA without chapter number
 			if (/今すぐ|read now|続きを読む/i.test(titleText) && !/第\s*\d+/.test(titleText)) {
 				return;
 			}
@@ -407,6 +420,35 @@ export class MangarwSource extends BaseSource {
 			genres,
 			chapters
 		};
+	}
+
+	/**
+	 * Resolve manga series id from a chapter id (e.g. "457980" or "/457980").
+	 * Required so the reader can load the full chapter list → next/prev + read markers.
+	 */
+	async resolveMangaIdFromChapter(chapterId: string): Promise<string | null> {
+		try {
+			const path = this.chapterFetchPath(chapterId);
+			const html = await this.fetchHtml(path);
+			const $ = cheerio.load(html);
+
+			// Breadcrumb / title link: <a href="/manga/{slug}/{id}">
+			const href =
+				$('a[href*="/manga/"]').filter((_, el) => {
+					const h = $(el).attr('href') || '';
+					return /\/manga\/[^/]+\/\d+/.test(h);
+				}).first().attr('href') || '';
+
+			if (!href) return null;
+
+			let id = this.cleanId(href);
+			if (!id.startsWith('/manga/')) {
+				id = id.startsWith('manga/') ? `/${id}` : `/manga/${id.replace(/^\//, '')}`;
+			}
+			return id;
+		} catch {
+			return null;
+		}
 	}
 
 	async getChapterPages(chapterId: string): Promise<string[]> {

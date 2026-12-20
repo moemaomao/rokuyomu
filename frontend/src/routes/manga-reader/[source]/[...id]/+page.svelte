@@ -220,7 +220,6 @@
 			pendingChapterId = null;
 			currentPageIndex = 0;
 			imgEpoch += 1;
-			// Scroll only after new chapter content is painted — not before navigation
 			requestAnimationFrame(() => {
 				try {
 					window.scrollTo({
@@ -895,7 +894,6 @@
 
 	function jumpToTopInstant() {
 		try {
-			// Instant jump only AFTER the new chapter is on screen — never before navigate.
 			window.scrollTo({
 				top: 0,
 				left: 0,
@@ -970,7 +968,6 @@
 					console.warn('[reader] offline goto', e);
 				}
 				pendingChapterId = null;
-				// Ensure top after route id updates
 				requestAnimationFrame(() => jumpToTopInstant());
 				return;
 			}
@@ -978,7 +975,6 @@
 			console.warn('[reader] offline prefetch', e);
 		}
 
-		// Online: navigate without scrolling the old chapter; $effect will swap pages
 		try {
 			await goto(`/manga-reader/${source}/${cleanId}`, {
 				replaceState: true,

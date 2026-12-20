@@ -38,7 +38,8 @@ const NEEDS_REMOTE_MANGA_RESOLVE = new Set([
   'zonatmo',
   'artlapsa',
   'luacomic',
-  'rokaricomics'
+  'rokaricomics',
+  'mangarw'
 ]);
 
 function parseChapterNum(input: string): number | null {
