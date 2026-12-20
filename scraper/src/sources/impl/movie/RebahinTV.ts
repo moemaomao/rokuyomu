@@ -1,7 +1,9 @@
 /**
  * RebahinTV (rebahintv.com) — Movie / TV (MuviPro WordPress)
  *
- * - Latest (movie) : /category/movie/  + /category/movie/page/{n}/
+ * - Latest (mixed) : /  + /page/{n}/   (homepage = movie + series + update terbaru)
+ * - Latest movie   : /category/movie/  + /category/movie/page/{n}/
+ * - Latest series  : /category/serial-tv/ or /tv/ (fallback ke homepage filter)
  * - Search         : /?s={q}  + /page/{n}/?s={q}
  * - Detail movie   : /{slug}/
  * - Detail TV      : /tv/{slug}/
@@ -54,7 +56,9 @@ const BLOCKED_SLUGS = new Set([
 	'about',
 	'dmca',
 	'request',
-	'jadwal'
+	'jadwal',
+	'serial-tv',
+	'movie'
 ]);
 
 // ── helpers ────────────────────────────────────────────────────────────────
@@ -172,14 +176,14 @@ function parseListCards($: cheerio.CheerioAPI, limit = PAGE_SIZE): MovieTitle[] 
 	const out: MovieTitle[] = [];
 	const seen = new Set<string>();
 
-	$('article').each((_, el) => {
+	const pushFromArticle = (el: any) => {
 		if (out.length >= limit) return;
 		const $art = $(el);
 
 		const $a =
 			$art.find('h2.entry-title a, h2 a, .entry-title a').first().length
 				? $art.find('h2.entry-title a, h2 a, .entry-title a').first()
-				: $art.find('.content-thumbnail a[href]').first();
+				: $art.find('.content-thumbnail a[href], a[href]').first();
 
 		const href = $a.attr('href') || '';
 		if (!href || isBlockedPath(href)) return;
@@ -187,31 +191,43 @@ function parseListCards($: cheerio.CheerioAPI, limit = PAGE_SIZE): MovieTitle[] 
 		const id = cleanPath(href);
 		if (seen.has(id)) return;
 		if (isBlockedPath(id)) return;
+		if (/^\/(category|page|genre|tag)\//i.test(id)) return;
 		seen.add(id);
 
 		let title = ($a.attr('title') || $a.text() || '').replace(/\s+/g, ' ').trim();
 		title = title.replace(/^Permalink ke:\s*/i, '').trim();
-		if (!title) return;
+		if (!title || title.length < 2) return;
 
 		const cover = absUrl(imgSrc($art.find('img').first()));
 
 		const typeLabel = $art.find('.gmr-posttype-item').first().text().trim().toLowerCase();
 		const isSeries =
 			id.startsWith('/tv/') ||
-			/tv\s*show|serial|series|drama/i.test(typeLabel);
+			id.startsWith('/eps/') ||
+			/tv\s*show|serial|series|drama|tv\s*series/i.test(typeLabel);
 
-		const epsText = $art.find('.gmr-numbeps span').first().text().trim();
-		const totalEpisodes = epsText && /^\d+$/.test(epsText) ? parseInt(epsText, 10) : undefined;
+		const epsText = $art.find('.gmr-numbeps span, .gmr-numbeps').first().text().trim();
+		const totalEpisodes =
+			epsText && /^\d+$/.test(epsText.replace(/[^\d]/g, ''))
+				? parseInt(epsText.replace(/[^\d]/g, ''), 10)
+				: undefined;
 
 		const ratingText = $art.find('.gmr-rating-item').text().replace(/[^\d.]/g, '');
 		const rating = ratingText ? parseFloat(ratingText) : undefined;
 
-		const year = parseYear(title) || parseYear($art.find('time').attr('datetime') || '');
+		const year =
+			parseYear(title) ||
+			parseYear($art.find('time').attr('datetime') || '') ||
+			parseYear($art.find('.gmr-movie-on').text() || '');
 
 		const genres: string[] = [];
-		$art.find('.gmr-movie-on a[rel="category tag"]').each((__, g) => {
+		$art.find('.gmr-movie-on a[rel="category tag"], a[rel="category tag"]').each((__, g) => {
 			const name = $(g).text().trim();
-			if (name && !/movie|serial\s*tv|box\s*office/i.test(name) && genres.length < 8) {
+			if (
+				name &&
+				!/movie|serial\s*tv|box\s*office|tv\s*show/i.test(name) &&
+				genres.length < 8
+			) {
 				genres.push(name);
 			}
 		});
@@ -230,9 +246,49 @@ function parseListCards($: cheerio.CheerioAPI, limit = PAGE_SIZE): MovieTitle[] 
 			episodeBadge: totalEpisodes ? `Eps ${totalEpisodes}` : undefined
 		};
 		out.push(item);
-	});
+	};
 
-	return out;
+	$('article').each((_, el) => pushFromArticle(el));
+
+	if (out.length < Math.min(8, limit)) {
+		$(
+			'.gmr-grid .item, .item-article, .grid-item, .movie-item, .content-list article, #gmr-main-load article'
+		).each((_, el) => {
+			if (out.length >= limit) return;
+			pushFromArticle(el);
+		});
+	}
+
+	if (out.length < Math.min(6, limit)) {
+		$('a[href]').each((_, el) => {
+			if (out.length >= limit) return;
+			const $a = $(el);
+			const href = $a.attr('href') || '';
+			if (!href || isBlockedPath(href)) return;
+			const id = cleanPath(href);
+			if (seen.has(id) || isBlockedPath(id)) return;
+			if (!$a.find('img').length && !$a.closest('article').length) return;
+
+			const title =
+				($a.attr('title') || $a.find('img').attr('alt') || $a.text() || '')
+					.replace(/\s+/g, ' ')
+					.trim();
+			if (!title || title.length < 3) return;
+
+			seen.add(id);
+			const isSeries = id.startsWith('/tv/') || id.startsWith('/eps/');
+			out.push({
+				id,
+				sourceId: SOURCE_ID,
+				kind: 'movie',
+				contentType: isSeries ? 'series' : 'movie',
+				title,
+				cover: absUrl(imgSrc($a.find('img').first())) || undefined
+			});
+		});
+	}
+
+	return out.slice(0, limit);
 }
 
 function parseStreamsFromDetail(
@@ -278,7 +334,6 @@ async function loadStreams(
 	const streams: MovieStream[] = [];
 	const tabs = streamTabs.length ? streamTabs : [{ tab: 'p1', name: 'Server 1' }];
 
-	// Parallel fetch all server tabs
 	const results = await Promise.all(
 		tabs.map(async ({ tab, name }) => {
 			try {
@@ -305,6 +360,18 @@ async function loadStreams(
 	return streams;
 }
 
+function mergeTitles(primary: MovieTitle[], secondary: MovieTitle[], limit = PAGE_SIZE): MovieTitle[] {
+	const seen = new Set<string>();
+	const out: MovieTitle[] = [];
+	for (const item of [...primary, ...secondary]) {
+		if (out.length >= limit) break;
+		if (seen.has(item.id)) continue;
+		seen.add(item.id);
+		out.push(item);
+	}
+	return out;
+}
+
 // ── source ─────────────────────────────────────────────────────────────────
 
 export class RebahinTVSource implements IMovieSource {
@@ -317,11 +384,37 @@ export class RebahinTVSource implements IMovieSource {
 
 	async latest(page = 1): Promise<MovieTitle[]> {
 		const p = Math.max(1, Number(page) || 1);
-		const path =
-			p <= 1 ? '/category/movie/' : `/category/movie/page/${p}/`;
+		const path = p <= 1 ? '/' : `/page/${p}/`;
+
 		const html = await fetchHtml(path);
 		const $ = cheerio.load(html);
-		return parseListCards($, PAGE_SIZE);
+		let items = parseListCards($, PAGE_SIZE);
+
+		if (items.length < PAGE_SIZE && p === 1) {
+			try {
+				const [movieHtml, seriesHtml] = await Promise.all([
+					fetchHtml('/category/movie/').catch(() => ''),
+					fetchHtml('/category/serial-tv/')
+						.catch(() => fetchHtml('/tv/').catch(() => ''))
+						.catch(() => '')
+				]);
+
+				if (movieHtml) {
+					const $m = cheerio.load(movieHtml);
+					const movies = parseListCards($m, PAGE_SIZE);
+					items = mergeTitles(items, movies, PAGE_SIZE);
+				}
+				if (seriesHtml && items.length < PAGE_SIZE) {
+					const $s = cheerio.load(seriesHtml);
+					const series = parseListCards($s, PAGE_SIZE);
+					items = mergeTitles(items, series, PAGE_SIZE);
+				}
+			} catch {
+				/* keep whatever we have */
+			}
+		}
+
+		return items.slice(0, PAGE_SIZE);
 	}
 
 	async search(query: string, page = 1): Promise<MovieTitle[]> {
@@ -412,7 +505,6 @@ export class RebahinTVSource implements IMovieSource {
 				number: parseEpisodeNumber(epTitle, href)
 			});
 		});
-		// broader fallback
 		if (episodes.length === 0) {
 			$('a[href*="/eps/"]').each((_, el) => {
 				const $a = $(el);
