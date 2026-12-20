@@ -19,13 +19,14 @@
 		type LibraryChapterRef
 	} from '$lib/stores/download.svelte';
 	import { Bell, BellOff, Bookmark, Check, Share2, WifiOff } from 'lucide-svelte';
-	import { chapterHref, isNovelSource } from '$lib/utils/novelSources';
+	import { chapterHref } from '$lib/utils/sourceKinds';
 	import coverNotFound from '$lib/assets/cover not found.jpg';
 
 	const { data }: { data: PageData } = $props();
 
 	let manga = $derived((data as any).manga);
 	let source = $derived((data as any).source as string);
+	let isNovel = $derived(data.sourceKind === 'novel');
 	let canonicalUrl = $derived((data as any).canonicalUrl as string | undefined);
 	let fromBackup = $derived(Boolean((data as any).fromBackup));
 
@@ -102,7 +103,7 @@
 		if (isOffline(chapter?.id)) {
 			e.preventDefault();
 			e.stopPropagation();
-			const href = chapterHref(String(source), String(chapter.id));
+			const href = chapterHref(String(source), String(chapter.id), isNovel);
 			if (href) window.location.href = href;
 			return;
 		}
@@ -136,7 +137,7 @@
 		e.stopPropagation();
 		if (!chapter?.id || isDownloading(chapter.id)) return;
 		const id = String(chapter.id);
-		const novel = isNovelSource(source);
+		const novel = isNovel;
 		try {
 			if (novel) {
 				await downloadNovelChapterPdf({
@@ -277,7 +278,7 @@
 		String((data as any).firstChapterId || readingChapters[0]?.id || '')
 	);
 	let startReadingHref = $derived(
-		firstChapterId ? chapterHref(String(source), firstChapterId) : ''
+		firstChapterId ? chapterHref(String(source), firstChapterId, isNovel) : ''
 	);
 	let latestReadingHref = $derived.by(() => {
 		const latestNumberedChapter = [...readingChapters]
@@ -291,7 +292,7 @@
 		const latestChapter =
 			latestNumberedChapter || readingChapters[readingChapters.length - 1];
 		return latestChapter
-			? chapterHref(String(source), String(latestChapter.id))
+			? chapterHref(String(source), String(latestChapter.id), isNovel)
 			: '';
 	});
 	let remainingChapters = $derived(Math.max(0, chapterTotal - displayedChapters.length));
@@ -593,7 +594,6 @@
 			.trim()
 	);
 
-	let isNovel = $derived(isNovelSource(source));
 	let trackerSearchTitle = $derived(
 		String(manga?.title || '')
 			.replace(/\s*\(.*?\)\s*$/g, '')
@@ -610,7 +610,7 @@
 	let mangaUpdatesTitle = $state<string | null>(null);
 
 	async function resolveMangaUpdates(title: string) {
-		if (!title || isNovelSource(source)) {
+		if (!title || isNovel) {
 			mangaUpdatesUrl = null;
 			mangaUpdatesResolved = true;
 			return;
@@ -1679,7 +1679,7 @@
 						>
 							{#each chaptersForView as chapter}
 								<a
-									href={chapterHref(source, chapter.id)}
+									href={chapterHref(source, chapter.id, isNovel)}
 									class="detail-chapter-thumb relative aspect-square w-full overflow-hidden rounded-[10px] transition hover:z-[2] hover:scale-105 {isChapterRead(chapter) ? 'chapter-read' : ''}"
 								>
 									{#if isDownloading(chapter.id)}
@@ -1769,7 +1769,7 @@
 										</div>
 									{/if}
 									<a
-										href={chapterHref(source, chapter.id)}
+										href={chapterHref(source, chapter.id, isNovel)}
 										class="detail-chapter-text chapter-episode-card flex min-h-[60px] w-full min-w-0 flex-col justify-center rounded-[10px] border px-3 py-3 pr-10 text-left hover:border-blue-500/40 {chapter.isLocked ? 'opacity-70' : ''} {isChapterRead(chapter) ? 'chapter-read' : ''}"
 									>
 										<p class="detail-title flex items-center gap-1.5 text-[12px] leading-tight font-bold">
@@ -1834,7 +1834,7 @@
 										</div>
 									{/if}
 									<a
-										href={chapterHref(source, chapter.id)}
+										href={chapterHref(source, chapter.id, isNovel)}
 										class="detail-chapter-list flex h-20 items-center overflow-hidden rounded-xl border hover:border-green-500/40 {isChapterRead(chapter) ? 'chapter-read' : ''}"
 									>
 									<div class="h-full w-[90px] shrink-0 overflow-hidden bg-zinc-300 dark:bg-zinc-900">

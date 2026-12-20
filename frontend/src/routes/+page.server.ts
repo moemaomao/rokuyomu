@@ -1,4 +1,4 @@
-import { getSourceList, filterEnabledSources } from '$lib/server/sources';
+import { filterEnabledSources, getAvailableSourceList } from '$lib/server/sourceCatalog';
 import { getDisabledSourceIds } from '$lib/server/sourceConfig';
 import {
 	parseLastAnimeSourceFromCookie,
@@ -6,7 +6,6 @@ import {
 	parseLastMovieSourceFromCookie,
 	parseLastSourceFromCookie
 } from '$lib/stores/impl';
-import { isNovelSource } from '$lib/utils/novelSources';
 import { fetchSourceList } from '$lib/server/browseList';
 import { toMovieBrowseManga } from '$lib/server/movieBrowse';
 import { parseUpdatedAt, syntheticUpdatedAt } from '$lib/server/parseUpdatedAt';
@@ -16,8 +15,7 @@ import {
 	remoteSearchAnime,
 	remoteMovieSourceList,
 	remoteLatestMovies,
-	remoteSearchMovies,
-	remoteNovelSourceList
+	remoteSearchMovies
 } from '$lib/server/scraperClient';
 import {
 	parsePreferredFromCookie,
@@ -179,10 +177,17 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 		if (last) sourceParam = last;
 	}
 	const restoredFromCookie = !explicitSource && !!sourceParam;
+	const availableSources = await getAvailableSourceList();
+	const novelSourceIds = new Set(
+		availableSources
+			.filter((source) => source.kind === 'novel')
+			.map((source) => source.id.toLowerCase())
+	);
+	const isNovelSourceId = (sourceId: string) => novelSourceIds.has(sourceId.toLowerCase());
 	const activeKind =
 		requestedKind === 'anime' || requestedKind === 'novel' || requestedKind === 'comic' || requestedKind === 'movie'
 			? requestedKind
-			: sourceParam && isNovelSource(sourceParam)
+			: sourceParam && isNovelSourceId(sourceParam)
 				? 'novel'
 				: sourceParam &&
 					  lastAnimeSource &&
@@ -207,7 +212,9 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	let movieSources: Array<{ id: string; name: string }> = [];
 	let movieSourcesError: string | null = null;
 	let movieBrowseError: string | null = null;
-	let novelSources: Array<{ id: string; name: string }> = [];
+	let novelSources = availableSources
+		.filter((source) => source.kind === 'novel')
+		.map(({ id, name }) => ({ id, name }));
 	let novelSourcesError: string | null = null;
 	let novelBrowseError: string | null = null;
 	if (isAnime || !sourceParam) {
@@ -226,18 +233,6 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 			movieSourcesError = 'Movie sources could not be loaded. Please try again later.';
 		}
 	}
-	if (
-		requestedKind === 'novel' ||
-		(!!sourceParam && isNovelSource(sourceParam)) ||
-		(!sourceParam && !isAnime && !isMovie)
-	) {
-		try {
-			novelSources = await remoteNovelSourceList();
-		} catch (error) {
-			console.error('[Browse] novel sources failed:', error);
-			novelSourcesError = 'Novel sources could not be loaded. Please try again later.';
-		}
-	}
 	const sectionPages = parseSectionPages(url.searchParams.get('sp'));
 
 	const disabledIds = await getDisabledSourceIds(locals.kv);
@@ -245,7 +240,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	animeSources = animeSources.filter((source) => !disabledSet.has(source.id.toLowerCase()));
 	movieSources = movieSources.filter((source) => !disabledSet.has(source.id.toLowerCase()));
 	novelSources = novelSources.filter((source) => !disabledSet.has(source.id.toLowerCase()));
-	const sources = filterEnabledSources(getSourceList(), disabledIds);
+	const sources = filterEnabledSources(availableSources, disabledIds);
 	let mangas: Manga[] = [];
 	let currentSource: string | null = sourceParam;
 	let isMulti = false;

@@ -1,5 +1,5 @@
 import { browser } from '$app/environment';
-import { isNovelSource } from '$lib/utils/novelSources';
+import { isNovelSource } from '$lib/utils/sourceKinds';
 
 const STORAGE_KEY = 'mikoroku_impl';
 const MODE_KEY = 'mikoroku_browse_mode';

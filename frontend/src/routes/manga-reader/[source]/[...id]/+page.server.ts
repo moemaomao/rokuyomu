@@ -3,11 +3,10 @@ import {
 	remoteMangaDetails,
 	remoteMangaFromChapter
 } from '$lib/server/scraperClient';
-import { isValidSource } from '$lib/server/sources';
+import { getAvailableSourceList } from '$lib/server/sourceCatalog';
 import { error, redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import debug from '$lib/utils/debug';
-import { isNovelSource } from '$lib/utils/novelSources';
 import { getSeriesMetadata } from '$lib/server/scraperClient';
 
 const ROOT_CHAPTER_PREFIX: Record<string, string> = {
@@ -39,7 +38,8 @@ const NEEDS_REMOTE_MANGA_RESOLVE = new Set([
   'artlapsa',
   'luacomic',
   'rokaricomics',
-  'mangarw'
+  'mangarw',
+  'mangarawuk',
 ]);
 
 function parseChapterNum(input: string): number | null {
@@ -172,11 +172,13 @@ export const load: PageServerLoad = async ({ params, url, setHeaders }) => {
 	const { source, id } = params;
 	const chapterId = `/${Array.isArray(id) ? id.join('/') : id}`;
 
-	if (!source || !isValidSource(source)) {
+	const knownSources = await getAvailableSourceList();
+	const sourceMeta = knownSources.find((item) => item.id === source.toLowerCase());
+	if (!source || !sourceMeta) {
 		throw error(404, { message: 'Source not found' });
 	}
 
-	if (isNovelSource(source)) {
+	if (sourceMeta.kind === 'novel') {
 		const path = chapterId.startsWith('/') ? chapterId : `/${chapterId}`;
 		throw redirect(302, `/novel-reader/${source}${path}`);
 	}

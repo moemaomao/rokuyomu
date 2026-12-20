@@ -9,7 +9,6 @@
 	import { getSourceMeta } from '$lib/utils/sourceMeta';
 	import { isNsfwConfirmed, setNsfwConfirmed } from '$lib/utils/nsfw';
 	import { getLastSourceForKind, setImpl, type ContentKind } from '$lib/stores/impl';
-	import { isNovelSource } from '$lib/utils/novelSources';
 	import { browser } from '$app/environment';
 	import {
 		putSourceCache,
@@ -85,9 +84,7 @@
 			}
 			return novelSources.some((source) => source.id.toLowerCase() === sourceId.toLowerCase())
 				? 'novel'
-				: isNovelSource(sourceId)
-					? 'novel'
-					: 'comic';
+				: 'comic';
 		}
 		return pageData.browseKind ?? 'comic';
 	});
@@ -812,7 +809,7 @@
 	function sourceKind(sourceId: string): ContentKind {
 		if (isAnimeSource(sourceId)) return 'anime';
 		if (isMovieSource(sourceId)) return 'movie';
-		return isNovelCatalogSource(sourceId) || isNovelSource(sourceId) ? 'novel' : 'comic';
+		return isNovelCatalogSource(sourceId) ? 'novel' : 'comic';
 	}
 
 	function sourceHref(sourceId: string): string {
@@ -839,7 +836,7 @@
 
 	function cardTypeLabel(type?: string, sourceId = ''): string {
 		const isAnimeItem = isAnimeSource(sourceId);
-		if (!type) return isAnimeItem ? 'anime' : isNovelSource(sourceId) ? 'novel' : 'manga';
+		if (!type) return isAnimeItem ? 'anime' : isNovelCatalogSource(sourceId) ? 'novel' : 'manga';
 		return isAnimeItem && type.toLowerCase() === 'tv' ? 'anime' : type;
 	}
 

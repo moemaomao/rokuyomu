@@ -1,11 +1,13 @@
 import type { LayoutServerLoad } from './$types';
 import { getPublicAnnouncements } from '$lib/server/adminConfig';
+import { getAvailableNovelSourceList } from '$lib/server/sourceCatalog';
 
 export const load: LayoutServerLoad = async ({ cookies, locals, platform }) => {
 	const sidebarOpen = cookies.get('sidebar_open') !== 'false';
 
 	const kv = locals.kv ?? platform?.env?.MIKOROKU_CACHE ?? null;
 	const { items, activeId } = await getPublicAnnouncements(kv, 30);
+	const novelSources = await getAvailableNovelSourceList();
 
 	const announcements = items.map((i) => ({
 		id: i.id,
@@ -29,6 +31,7 @@ export const load: LayoutServerLoad = async ({ cookies, locals, platform }) => {
 	return {
 		sidebarOpen,
 		announcement,
-		announcements
+		announcements,
+		novelSourceIds: novelSources.map((source) => source.id)
 	};
 };

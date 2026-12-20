@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { historyEntryHref, historyTitleHref, isNovelSource } from '$lib/utils/novelSources';
+	import { historyEntryHref, historyTitleHref, isNovelSource } from '$lib/utils/sourceKinds';
 	import {
 		History,
 		Trash2,

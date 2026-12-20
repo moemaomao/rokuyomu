@@ -26,7 +26,6 @@
 		LANG_LABELS,
 		LANG_FILTER_SOURCES
 	} from '$lib/utils/sourceMeta';
-	import { isNovelSource } from '$lib/utils/novelSources';
 	import { isBrokenSource } from '$lib/stores/brokenSources.svelte';
 	import { isNsfwConfirmed, setNsfwConfirmed } from '$lib/utils/nsfw';
 	import {
@@ -153,8 +152,7 @@
 		if (k === 'movie') return 'movie';
 		if (
 			currentSource &&
-			(novelSources.some((source) => source.id.toLowerCase() === currentSource.toLowerCase()) ||
-				isNovelSource(currentSource))
+			novelSources.some((source) => source.id.toLowerCase() === currentSource.toLowerCase())
 		) return 'novel';
 		return 'comic';
 	}
@@ -176,10 +174,9 @@
 				: selectedKind === 'novel'
 					? novelSources
 					: sources).filter((s) => {
-			const isNovel =
-				selectedKind === 'novel'
-					? novelSources.some((source) => source.id.toLowerCase() === s.id.toLowerCase())
-					: isNovelSource(s.id);
+			const isNovel = novelSources.some(
+				(source) => source.id.toLowerCase() === s.id.toLowerCase()
+			);
 			const kindOk =
 				selectedKind === 'anime' ||
 				selectedKind === 'movie' ||
@@ -479,8 +476,10 @@
 				: id === 'novel'
 					? novelSources.some(
 							(source) => source.id.toLowerCase() === lastForKind.toLowerCase()
-						) || isNovelSource(lastForKind)
-					: !isNovelSource(lastForKind));
+						)
+					: !novelSources.some(
+							(source) => source.id.toLowerCase() === lastForKind.toLowerCase()
+						));
 
 		if (validLast && lastForKind) {
 			await doSelectSource(lastForKind);
@@ -524,8 +523,7 @@
 			selectedKind = 'anime';
 		} else if (
 			selectedKind === 'novel' ||
-			novelSources.some((source) => source.id.toLowerCase() === id.toLowerCase()) ||
-			isNovelSource(id)
+			novelSources.some((source) => source.id.toLowerCase() === id.toLowerCase())
 		) {
 			selectedKind = 'novel';
 		}

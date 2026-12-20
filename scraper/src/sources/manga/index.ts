@@ -119,9 +119,15 @@ import { SorarawSource } from '../impl/manga/Soraraw';
 import { MangarswSource } from '../impl/manga/Mangarsw';
 import { JmangaSource } from '../impl/manga/Jmanga';
 import { MangarwSource } from '../impl/manga/Mangarw';
+import { MangarawUkSource } from '../impl/manga/MangarawUk';
+import { MomongaSource } from '../impl/manga/Momonga';
+import { DokirawSource } from '../impl/manga/Dokiraw';
 
 const mangaSources: Record<string, IMangaSource> = {
+	dokiraw: new DokirawSource(),
+	momonga: new MomongaSource(),
 	jmanga: new JmangaSource(),
+    mangarawuk: new MangarawUkSource(),
 	mangarw: new MangarwSource(),
 	mangarsw: new MangarswSource(),
 	soraraw: new SorarawSource(),

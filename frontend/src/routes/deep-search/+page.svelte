@@ -12,7 +12,7 @@
 		readDeepSearchFromSession,
 		clearDeepSearchMemory
 	} from '$lib/utils/deepSearchCache';
-	import { isNovelSource } from '$lib/utils/novelSources';
+	import { isNovelSource } from '$lib/utils/sourceKinds';
 
 	const TAG_OPTIONS = [
 		'Action',

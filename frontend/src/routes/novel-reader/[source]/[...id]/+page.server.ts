@@ -1,8 +1,7 @@
 import type { PageServerLoad } from './$types';
 import { error } from '@sveltejs/kit';
 import { remoteNovelChapter, remoteMangaDetails } from '$lib/server/scraperClient';
-import { isValidSource } from '$lib/server/sources';
-import { isNovelSource } from '$lib/utils/novelSources';
+import { getAvailableSourceList } from '$lib/server/sourceCatalog';
 import { getSeriesMetadata } from '$lib/server/scraperClient';
 
 function novelIdFromChapter(chapterId: string): string {
@@ -90,13 +89,15 @@ export const load: PageServerLoad = async ({ params }) => {
 			? '/' + String(rawId).replace(/^\/+/, '')
 			: '';
 
-	if (!source || !isValidSource(source)) {
+	const knownSources = await getAvailableSourceList();
+	const sourceMeta = knownSources.find((item) => item.id === source.toLowerCase());
+	if (!source || !sourceMeta) {
 		throw error(404, 'Source not found');
 	}
 	if (!chapterId || chapterId === '/') {
 		throw error(400, 'Chapter id required');
 	}
-	if (!isNovelSource(source)) {
+	if (sourceMeta.kind !== 'novel') {
 		throw error(400, 'Not a novel source — use /manga-reader/');
 	}
 

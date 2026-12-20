@@ -21,10 +21,10 @@ const add = (ids: string, value: SourceMeta) => {
 };
 
 // Japanese / JP
-add('mangarw weloma mangamura rawuwu klmanga klz9 love4u rawkuma jmanga', meta('jp', 'JP'));
+add('dokiraw mangarawuk mangarw weloma mangamura rawuwu klmanga klz9 love4u rawkuma jmanga', meta('jp', 'JP'));
 
 // Japanese R18 / JP
-add('hentaipaw soraraw mangarsw', meta('jp', 'JP', true));
+add('momonga hentaipaw soraraw mangarsw', meta('jp', 'JP', true));
 
 // English / EN
 add('kissanime athreascans mangaread madarascans mangataro mangasushi mangakakalot gdscans ksgroupscans vortexscans silentquill weebcentral kaynscans asura manhuarmtl onemanga mangakatana mangabatscom mangabats asurascans flamecomics renascans sakuraze kappabeast krakenbites lazygirltranslations nobadnovel', meta('gb', 'EN'));

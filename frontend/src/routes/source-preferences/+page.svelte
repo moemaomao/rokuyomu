@@ -20,7 +20,6 @@
 	} from '$lib/stores/preferredSources';
 	import { setMultiMode } from '$lib/stores/impl';
 	import { getSourceMeta, groupSourcesByLang, LANG_LABELS } from '$lib/utils/sourceMeta';
-	import { isNovelSource } from '$lib/utils/novelSources';
 	import { isBrokenSource } from '$lib/stores/brokenSources.svelte';
 	import { isNsfwConfirmed, setNsfwConfirmed } from '$lib/utils/nsfw';
 	import type { PageData } from './$types';
@@ -28,6 +27,8 @@
 	const { data }: { data: PageData } = $props();
 
 	const MAX_PREFERRED = 4;
+	const isNovelSource = (id: string) =>
+		data.sources.some((source) => source.id.toLowerCase() === id.toLowerCase() && source.kind === 'novel');
 
 	type ContentKind = 'comic' | 'novel' | 'anime' | 'movie';
 	const animeSourceIds = $derived(new Set(data.animeSources.map((source) => source.id)));
@@ -51,7 +52,7 @@
 			: selectedKind === 'movie'
 				? data.movieSources
 				: data.sources.filter((s) => {
-						const isNovel = isNovelSource(s.id);
+						const isNovel = s.kind === 'novel';
 						return selectedKind === 'novel' ? isNovel : !isNovel;
 					})
 	);
@@ -341,7 +342,7 @@
 		{#if filteredSources.length === 0}
 			<p class="py-10 text-center text-sm {isDarkMode ? 'text-zinc-500' : 'text-zinc-400'}">
 				{selectedKind === 'novel'
-					? 'Belum ada source novel terdaftar. Tambahkan di novelSources.ts + sources registry.'
+					? 'Belum ada source novel terdaftar.'
 					: selectedKind === 'anime'
 						? data.animeSourcesError || 'Belum ada source anime terdaftar.'
 						: selectedKind === 'movie'

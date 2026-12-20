@@ -1,7 +1,7 @@
-import { getSourceList } from '$lib/server/sources';
+import { getAvailableSourceList } from '$lib/server/sourceCatalog';
 
 export const load = async () => {
 	return {
-		sources: getSourceList()
+		sources: await getAvailableSourceList()
 	};
 };

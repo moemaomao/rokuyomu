@@ -2,7 +2,7 @@ import { browser } from '$app/environment';
 import { doc, getDoc, runTransaction, type Firestore } from 'firebase/firestore';
 import { db } from '$lib/firebase';
 import { getUser } from '$lib/stores/auth.svelte';
-import { isNovelSource } from '$lib/utils/novelSources';
+import { isNovelSource } from '$lib/utils/sourceKinds';
 import {
 	idbGetPermanentStats,
 	idbSetPermanentStats,

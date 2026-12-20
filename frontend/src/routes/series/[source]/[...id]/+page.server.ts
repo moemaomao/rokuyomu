@@ -10,6 +10,7 @@ import type { PageServerLoad } from "./$types";
 import type { MangaDetails } from "$lib/server/sources/types";
 import { error, redirect } from "@sveltejs/kit";
 import { isWorkerAnimeSource } from "$lib/server/workerSources";
+import { getAvailableSourceList } from "$lib/server/sourceCatalog";
 
 const LOAD_TIMEOUT_MS = 12000;
 const DETAIL_CACHE_TTL = 600;
@@ -77,6 +78,10 @@ export const load: PageServerLoad = async ({
   if (!sourceId || !mangaId || mangaId === "/") {
     throw error(400, "Invalid manga path");
   }
+  const sourceMeta = (await getAvailableSourceList()).find(
+    (source) => source.id === sourceId.toLowerCase(),
+  );
+  const sourceKind = sourceMeta?.kind ?? "comic";
   if (isWorkerAnimeSource(sourceId)) {
     const animeId = idParts.map(encodeURIComponent).join("/");
     throw redirect(
@@ -134,6 +139,7 @@ export const load: PageServerLoad = async ({
         ...full,
         chapters: initial,
       },
+      sourceKind,
       firstChapterId: firstChapter?.id || '',
       chapterTotal,
       chapterOffset: initial.length,
@@ -161,6 +167,7 @@ export const load: PageServerLoad = async ({
           ...fb,
           chapters: [],
         },
+        sourceKind,
         chapterTotal: 0,
         chapterOffset: 0,
         hasMoreChapters: false,

@@ -1,4 +1,4 @@
-import { getAllSourceIds } from '$lib/server/sources';
+import { getAvailableSourceList } from '$lib/server/sourceCatalog';
 import { remoteLatest } from '$lib/server/scraperClient';
 import { parseUpdatedAt, syntheticUpdatedAt } from '$lib/server/parseUpdatedAt';
 import type { Manga } from '$lib/server/sources/types';
@@ -163,7 +163,7 @@ export async function refreshPopularSources(
 	options: RefreshOptions = {}
 ) {
 	const force = options.force === true;
-	const available = new Set(getAllSourceIds());
+	const available = new Set((await getAvailableSourceList()).map((source) => source.id));
 	const targets = POPULAR_SOURCES.filter((id) => available.has(id));
 
 	console.log(

@@ -2,6 +2,8 @@
 /**
  * Sync worker sources from scraper → frontend
  *
+ * - worker-sources.json adalah allowlist khusus source yang perlu dijalankan di Worker.
+ * - Source scraper biasa tetap ditemukan melalui katalog scraper dan tidak perlu masuk allowlist ini.
  * - Baca daftar ID dari scripts/worker-sources.json
  * - Scan scraper/src/sources/impl/{manga,novel,anime,movie}/*.ts
  * - Match berdasarkan `id = '...'` di dalam file
@@ -67,7 +69,7 @@ function extractIdAndClass(content, filename) {
 		content.match(/^\s*const\s+SOURCE_ID\s*=\s*['"]([^'"]+)['"]/m);
 	if (!idMatch) return null;
 
-	const id = idMatch[1];
+	const id = idMatch[1].trim().toLowerCase();
 
 	const classMatch = content.match(/export\s+class\s+(\w+)/);
 	if (!classMatch) {
@@ -389,6 +391,7 @@ function generateIndex(ids, sourceMap) {
  *   pnpm sync-worker-sources
  *
  * Lazy load: module adapter hanya di-import saat source tersebut benar-benar dipakai.
+ * WORKER_NOVEL_SOURCE_IDS hanya subset novel dari allowlist Worker, untuk fallback jika scraper tidak tersedia.
  *
  * Alur:
  *   UI → CF Worker → (worker source?) → dynamic import + parse lokal (Cheerio)
@@ -545,9 +548,20 @@ function main() {
 		process.exit(1);
 	}
 
-	const requestedIds = readJson(IDS_FILE);
-	if (!Array.isArray(requestedIds) || requestedIds.length === 0) {
-		console.error('❌ worker-sources.json harus berisi array ID');
+	const configuredIds = readJson(IDS_FILE);
+	if (!Array.isArray(configuredIds) || configuredIds.length === 0) {
+		console.error('❌ worker-sources.json harus berisi array ID source Worker');
+		process.exit(1);
+	}
+
+	if (configuredIds.some((id) => typeof id !== 'string' || !id.trim())) {
+		console.error('❌ Semua ID di worker-sources.json harus berupa string yang tidak kosong');
+		process.exit(1);
+	}
+
+	const requestedIds = configuredIds.map((id) => id.trim().toLowerCase());
+	if (new Set(requestedIds).size !== requestedIds.length) {
+		console.error('❌ worker-sources.json tidak boleh berisi ID duplikat');
 		process.exit(1);
 	}
 

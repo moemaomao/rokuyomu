@@ -19,7 +19,7 @@ import {
 	scanLibraryFromDisk,
 	type LibraryFolderStatus
 } from '$lib/utils/localFs';
-import { isNovelSource } from '$lib/utils/novelSources';
+import { isNovelSource } from '$lib/utils/sourceKinds';
 import {
 	clearOfflineChapters,
 	deleteOfflineChaptersForManga

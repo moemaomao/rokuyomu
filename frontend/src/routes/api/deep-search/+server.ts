@@ -17,10 +17,9 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import type { Manga } from '$lib/server/sources/types';
-import { getSourceList } from '$lib/server/sources';
+import { getAvailableSourceList } from '$lib/server/sourceCatalog';
 import { remoteLatest, isWorkerSource } from '$lib/server/scraperClient';
 import { readCache } from '$lib/server/cache';
-import { NOVEL_SOURCE_IDS, isNovelSource } from '$lib/utils/novelSources';
 
 const DEFAULT_LIMIT = 72;
 const MAX_LIMIT = 300;
@@ -200,10 +199,16 @@ function resolveMangaDexTagIds(tags: string[]): string[] {
 	return ids;
 }
 
-function resolveKind(m: Manga, sourceId: string): 'novel' | 'manga' {
+function resolveKind(
+	m: Manga,
+	sourceId: string,
+	novelSourceIds: Set<string>
+): 'novel' | 'manga' {
 	const t = String(m.type || '').toLowerCase().trim();
 	if (t === 'novel' || t === 'light novel' || t === 'ln' || t === 'webnovel') return 'novel';
-	if (isNovelSource(sourceId) || isNovelSource(m.sourceId)) return 'novel';
+	if (novelSourceIds.has(sourceId.toLowerCase()) || novelSourceIds.has(m.sourceId.toLowerCase())) {
+		return 'novel';
+	}
 	return 'manga';
 }
 
@@ -282,11 +287,12 @@ async function searchOneSource(
 	query: string,
 	per: number,
 	kv: KVNamespace | null | undefined,
+	novelSourceIds: Set<string>,
 	page = 1
 ): Promise<Manga[]> {
 	const q = query.trim();
 	const lang = 'all';
-	const type = isNovelSource(sourceId) ? 'novel' : 'all';
+	const type = novelSourceIds.has(sourceId.toLowerCase()) ? 'novel' : 'all';
 
 	if (isWorkerSource(sourceId)) {
 		if (!kv) return [];
@@ -311,7 +317,7 @@ async function searchOneSource(
 				return cached.slice(0, per).map((m) => ({
 					...m,
 					sourceId: m.sourceId || sourceId,
-					type: resolveKind(m, sourceId)
+					type: resolveKind(m, sourceId, novelSourceIds)
 				}));
 			}
 		}
@@ -327,7 +333,7 @@ async function searchOneSource(
 		return list.slice(0, per).map((m) => ({
 			...m,
 			sourceId: m.sourceId || sourceId,
-			type: resolveKind(m, sourceId)
+			type: resolveKind(m, sourceId, novelSourceIds)
 		}));
 	} catch (e) {
 		console.warn(`[deep-search] ${sourceId}:`, e instanceof Error ? e.message : e);
@@ -366,8 +372,13 @@ export const GET: RequestHandler = async ({ url, locals, platform }) => {
 	const query = qRaw.trim();
 	const tagsOnly = !query && tagParts.length > 0;
 
-	const allIds = new Set(getSourceList().map((s) => s.id));
-	for (const id of NOVEL_SOURCE_IDS) allIds.add(id);
+	const availableSources = await getAvailableSourceList();
+	const allIds = new Set(availableSources.map((source) => source.id));
+	const novelSourceIds = new Set(
+		availableSources
+			.filter((source) => source.kind === 'novel')
+			.map((source) => source.id.toLowerCase())
+	);
 
 	let sourceIds: string[];
 	if (sourcesParam) {
@@ -380,12 +391,12 @@ export const GET: RequestHandler = async ({ url, locals, platform }) => {
 		const novelPreferred = DEFAULT_NOVEL_SOURCES.filter((id) => allIds.has(id));
 		const workerIds = [...allIds].filter((id) => isWorkerSource(id));
 		if (typeFilter === 'novel') {
-			sourceIds = [...new Set([...novelPreferred, ...workerIds.filter((id) => isNovelSource(id))])];
+			sourceIds = [...new Set([...novelPreferred, ...workerIds.filter((id) => novelSourceIds.has(id))])];
 		} else if (typeFilter === 'manga') {
 			sourceIds = [
 				...new Set([
 					...mangaPreferred,
-					...workerIds.filter((id) => !isNovelSource(id)).slice(0, 12)
+					...workerIds.filter((id) => !novelSourceIds.has(id)).slice(0, 12)
 				])
 			];
 		} else {
@@ -422,7 +433,7 @@ export const GET: RequestHandler = async ({ url, locals, platform }) => {
 			for (let i = 0; i < ids.length; i += CONCURRENCY) {
 				const batch = ids.slice(i, i + CONCURRENCY);
 				const batchResults = await Promise.all(
-					batch.map((id) => searchOneSource(id, searchQ, fetchPer, kv, page))
+					batch.map((id) => searchOneSource(id, searchQ, fetchPer, kv, novelSourceIds, page))
 				);
 				lists.push(...batchResults);
 			}
@@ -439,7 +450,7 @@ export const GET: RequestHandler = async ({ url, locals, platform }) => {
 			if (seen.has(key)) continue;
 			seen.add(key);
 
-			const kind = resolveKind(m, sid);
+			const kind = resolveKind(m, sid, novelSourceIds);
 			if (typeFilter === 'novel' && kind !== 'novel') continue;
 			if (typeFilter === 'manga' && kind === 'novel') continue;
 

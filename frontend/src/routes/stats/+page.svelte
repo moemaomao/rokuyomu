@@ -12,7 +12,7 @@
 		type ReadingEntry,
 		type ActivityLogEntry
 	} from '$lib/stores/history';
-	import { isNovelSource } from '$lib/utils/novelSources';
+	import { isNovelSource } from '$lib/utils/sourceKinds';
 	import { proxyImage } from '$lib/utils/image';
 	import {
 		computeTotalXp,

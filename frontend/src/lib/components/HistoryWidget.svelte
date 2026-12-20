@@ -10,7 +10,7 @@
 	} from '$lib/stores/history';
 	import { browser } from '$app/environment';
 	import { proxyImage } from '$lib/utils/image';
-	import { historyEntryHref } from '$lib/utils/novelSources';
+	import { historyEntryHref } from '$lib/utils/sourceKinds';
 
 	let {
 		open = $bindable(true),

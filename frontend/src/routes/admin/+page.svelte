@@ -7,7 +7,6 @@
 	import { collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
 	import { isBrokenSource } from '$lib/stores/brokenSources.svelte';
 	import { groupSourcesByLang, LANG_LABELS, getSourceMeta } from '$lib/utils/sourceMeta';
-	import { isNovelSource } from '$lib/utils/novelSources';
 	import {
 		Shield,
 		Eye,
@@ -225,7 +224,7 @@
 
 	const kindFiltered = $derived.by(() => {
 		return sources.filter((s) => {
-			const kind = s.kind ?? (isNovelSource(s.id) ? 'novel' : 'comic');
+			const kind = s.kind ?? 'comic';
 			return kind === selectedKind;
 		});
 	});
@@ -1793,9 +1792,9 @@
 						<div class="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
 							<div class="text-xs text-zinc-500">Comic / Novel / Anime</div>
 							<div class="text-lg font-semibold">
-								{sources.filter((s) => (s.kind ?? (isNovelSource(s.id) ? 'novel' : 'comic')) === 'comic').length}
+								{sources.filter((s) => (s.kind ?? 'comic') === 'comic').length}
 								/
-								{sources.filter((s) => (s.kind ?? (isNovelSource(s.id) ? 'novel' : 'comic')) === 'novel').length}
+								{sources.filter((s) => (s.kind ?? 'comic') === 'novel').length}
 								/
 								{sources.filter((s) => s.kind === 'anime').length}
 							</div>

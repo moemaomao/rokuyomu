@@ -1,6 +1,5 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
-import { isValidSource } from '$lib/server/sources';
 import { verifyAdminFromRequest } from '$lib/server/verifyAdmin';
 import {
 	remoteLatest,
@@ -34,7 +33,8 @@ export const POST: RequestHandler = async ({ request }) => {
 	const isAnimeSource =
 		WORKER_ANIME_SOURCE_IDS.has(sourceId) ||
 		sources.some((source) => source.kind === 'anime' && source.id.toLowerCase() === sourceId);
-	if (!isAnimeSource && !isValidSource(sourceId)) {
+	const isKnownSource = sources.some((source) => source.id.toLowerCase() === sourceId);
+	if (!isAnimeSource && !isKnownSource) {
 		return json({ error: 'Invalid sourceId' }, { status: 400 });
 	}
 

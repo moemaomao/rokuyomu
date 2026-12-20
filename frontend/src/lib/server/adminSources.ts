@@ -1,5 +1,4 @@
-import { getSourceList } from '$lib/server/sources';
-import { isNovelSource } from '$lib/utils/novelSources';
+import { getAvailableSourceList } from '$lib/server/sourceCatalog';
 import { remoteAnimeSourceList } from '$lib/server/scraperClient';
 
 export type AdminSourceKind = 'comic' | 'novel' | 'anime';
@@ -20,9 +19,9 @@ let cachedCatalog: { expiresAt: number; value: AdminSourceCatalog } | null = nul
 let pendingCatalog: Promise<AdminSourceCatalog> | null = null;
 
 async function loadAdminSourceCatalog(): Promise<AdminSourceCatalog> {
-	const sources: AdminSource[] = getSourceList().map((source) => ({
+	const sources: AdminSource[] = (await getAvailableSourceList()).map((source) => ({
 		...source,
-		kind: isNovelSource(source.id) ? 'novel' : 'comic'
+		kind: source.kind
 	}));
 	let animeSourcesError: string | null = null;
 

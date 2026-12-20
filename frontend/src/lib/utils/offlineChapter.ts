@@ -1,6 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { normalizeMangaId } from '$lib/stores/bookmark.svelte';
-import { chapterHref } from '$lib/utils/novelSources';
+import { chapterHref } from '$lib/utils/sourceKinds';
 
 const DB_NAME = 'rokuyomu-offline-chapters';
 const DB_VERSION = 2;
@@ -630,11 +630,11 @@ export async function getFirstOfflineChapterHref(
 	if (isNovel) {
 		const list = await listOfflineNovelChapters(sourceId, mangaId);
 		if (!list.length) return null;
-		return chapterHref(sourceId, list[0].chapterId);
+		return chapterHref(sourceId, list[0].chapterId, true);
 	}
 	const list = await listOfflineMangaChapters(sourceId, mangaId);
 	if (!list.length) return null;
-	return chapterHref(sourceId, list[0].chapterId);
+	return chapterHref(sourceId, list[0].chapterId, false);
 }
 
 export async function countOfflineChapters(

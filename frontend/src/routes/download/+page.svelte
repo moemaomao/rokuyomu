@@ -41,7 +41,7 @@
 		deleteOfflineAnimeEpisode,
 		type OfflineAnimeEpisode
 	} from '$lib/utils/offlineChapter';
-	import { isNovelSource, chapterHref } from '$lib/utils/novelSources';
+	import { isNovelSource, chapterHref } from '$lib/utils/sourceKinds';
 	import { proxyImage } from '$lib/utils/image';
 	import { getOfflineCoverObjectUrl } from '$lib/utils/cacheCover';
 	import { getHistory } from '$lib/stores/history';
@@ -213,7 +213,7 @@
 
 	function offlineHref(e: LibraryEntry, chapterId: string, chapterTitle?: string): string {
 		try {
-			const href = chapterHref(e.sourceId, chapterId);
+			const href = chapterHref(e.sourceId, chapterId, entryIsNovel(e));
 			const params = new URLSearchParams({
 				manga: e.mangaId,
 				title: e.mangaTitle,
@@ -304,7 +304,7 @@
 					let href = await getFirstOfflineChapterHref(e.sourceId, e.mangaId, preferNovel);
 					if (!href) href = await getFirstOfflineChapterHref(e.sourceId, e.mangaId, !preferNovel);
 					if (href) {
-						const routePrefix = `${chapterHref(e.sourceId, '').replace(/\/$/, '')}/`;
+						const routePrefix = `${chapterHref(e.sourceId, '', preferNovel).replace(/\/$/, '')}/`;
 						const chapterId = decodeURIComponent(href.slice(routePrefix.length));
 						const chapter = e.chapters?.find((item) => item.chapterId === chapterId);
 						href = offlineHref(e, chapterId, chapter?.chapterTitle);

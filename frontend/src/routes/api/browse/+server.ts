@@ -1,14 +1,14 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { dedupeSourceList, fetchSourceList } from '$lib/server/browseList';
 import { getDisabledSourceIds } from '$lib/server/sourceConfig';
-import { filterEnabledSources, getSourceList } from '$lib/server/sources';
+import { filterEnabledSources, getAvailableSourceList } from '$lib/server/sourceCatalog';
 
 const MAX_MANGAS = 24;
 
 export const GET: RequestHandler = async ({ url, locals }) => {
 	const requestedSource = (url.searchParams.get('source') || '').trim().toLowerCase();
 	const disabledIds = await getDisabledSourceIds(locals.kv);
-	const source = filterEnabledSources(getSourceList(), disabledIds).find(
+	const source = filterEnabledSources(await getAvailableSourceList(), disabledIds).find(
 		(item) => item.id.toLowerCase() === requestedSource
 	);
 

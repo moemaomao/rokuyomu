@@ -48,6 +48,7 @@
 	} from '$lib/stores/preferences';
 	import { loadLifetimeStats, hydrateLifetimeFromLocalStorage } from '$lib/stores/lifetimeXp';
 	import { syncNotificationsOnLogin } from '$lib/stores/notification.svelte';
+	import { setNovelSourceIds } from '$lib/utils/sourceKinds';
 
 	// Icons
 	import {
@@ -104,6 +105,9 @@
 
 	// ── Props & derived ──────────────────────────────────────────────────────
 	let { data, children } = $props();
+	$effect.pre(() => {
+		setNovelSourceIds(data.novelSourceIds ?? []);
+	});
 
 	let isReaderPage = $derived(
 		$page.url.pathname.startsWith('/manga-reader/') ||
