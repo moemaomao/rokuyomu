@@ -8,8 +8,12 @@ import { rebahintvSource } from '../impl/movie/RebahinTV';
 import { rebahinlk21Source } from '../impl/movie/RebahinLK21';
 import { sarangfilmSource } from '../impl/movie/SarangFilm';
 import { dutamovie21Source } from '../impl/movie/DutaMovie21';
+import { dunia21Source } from '../impl/movie/Dunia21';
+import { pusatfilm21Source } from '../impl/movie/PusatFilm21';
 
 const movieSources: Record<string, IMovieSource> = {
+	dunia21: dunia21Source,
+	pusatfilm21: pusatfilm21Source,
 	sarangfilm: sarangfilmSource,
 	dutamovie21: dutamovie21Source,
 	nontongo: nontongoMovieSource,

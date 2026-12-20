@@ -25,6 +25,8 @@ export interface MovieEpisode {
 	id: string;
 	title?: string;
 	number?: number;
+	season?: number;
+	episodeId?: string;
 }
 
 export interface MovieServer {
