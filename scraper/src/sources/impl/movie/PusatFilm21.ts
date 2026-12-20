@@ -5,18 +5,17 @@
  * Base   : https://new3.pusatfilm21info.com
  *
  * - Latest (mixed) : homepage /  (sudah campur movie + series)
- *                    fallback: /movie?sort=latest + /series?sort=latest
  * - Pagination     : /movie/page/{n} , /series/page/{n}
  * - Search         : /search?q={q}  (+ &page={n})
  * - Detail movie   : /movie/{slug}
  * - Detail series  : /series/{slug}
  * - Episode        : /series/{slug}/season/{s}/episode/{e}
- * - Streams        : embedUrl KHUSUS episode/movie yang dibuka
- *                    (jangan ambil semua embed di payload seasons)
- *                    + Next server action getPlaybackAction(titleId, episodeId|null)
- *                    → { ok, embedUrl, downloadUrl }
- *
- * Target PAGE_SIZE = 24 judul (mix movie + series).
+ * - Streams        :
+ *     1) embedUrl spesifik episode/movie (bukan semua embed di payload)
+ *     2) Next server action getPlaybackAction(titleId, episodeId|null)
+ *     3) Resolve kotakajaib.me/embed/{share}
+ *        → GET /embed/{share}/source/{player}?t={token}
+ *        → { u: realPlayerUrl }  (streamtape / hydrax / gdriveplayer / …)
  */
 
 import * as cheerio from 'cheerio';
@@ -34,7 +33,6 @@ const SOURCE_ID = 'pusatfilm21';
 const SOURCE_NAME = 'PusatFilm21';
 const PAGE_SIZE = 24;
 const EPISODE_COUNT_CACHE_TTL = 30 * 60 * 1000;
-
 const PLAYBACK_ACTION_ID = '60225cb4388cd0763a1a0b5c816602934252d11602';
 
 const UA =
@@ -139,7 +137,13 @@ function isValidEmbed(url: string): boolean {
 	if (/google|doubleclick|facebook|twitter|adservice|analytics/i.test(url)) return false;
 	if (/youtube\.com|youtu\.be|youtube-nocookie/i.test(url)) return false;
 	if (/pusatfilm21info\.com/i.test(url)) return false;
-	if (/pusatfilm\.id/i.test(url) && !/kotakajaib|embed/i.test(url)) return false;
+	return true;
+}
+
+function isPlayableEmbed(url: string): boolean {
+	if (!isValidEmbed(url)) return false;
+	if (/vikingfile\.com\/f\//i.test(url)) return false;
+	if (/kotakajaib\.me\/file\//i.test(url)) return false;
 	return true;
 }
 
@@ -510,6 +514,106 @@ async function fetchPlaybackEmbed(
 	return '';
 }
 
+async function resolveKotakajaibSources(
+	embedUrl: string
+): Promise<Array<{ name: string; url: string }>> {
+	if (!/kotakajaib\.me\/embed\//i.test(embedUrl)) return [];
+
+	try {
+		const html = await fetchWithCf(embedUrl, {
+			headers: {
+				'User-Agent': UA,
+				Accept: 'text/html,application/xhtml+xml',
+				Referer: BASE + '/'
+			}
+		});
+		const page = typeof html === 'string' ? html : String(html ?? '');
+		const $ = cheerio.load(page);
+		const $kp = $('#kp');
+		const share = $kp.attr('data-share') || '';
+		const token = $kp.attr('data-token') || '';
+		const first = ($kp.attr('data-first') || '').trim();
+
+		if (!share || !token) return [];
+
+		const playerIds: string[] = [];
+		const seenP = new Set<string>();
+		if (first && !seenP.has(first)) {
+			seenP.add(first);
+			playerIds.push(first);
+		}
+		$('[data-p]').each((_, el) => {
+			const id = ($(el).attr('data-p') || '').trim();
+			if (!id || seenP.has(id)) return;
+			if ($(el).attr('data-label') !== undefined) return;
+			seenP.add(id);
+			playerIds.push(id);
+		});
+
+		const priority = [
+			'hydrax',
+			'gdriveplayer',
+			'streamtape-1080',
+			'streamtape-720',
+			'streamtape-360',
+			'streamtape',
+			'vikingfile-1080',
+			'vikingfile-720',
+			'vikingfile-360'
+		];
+		playerIds.sort((a, b) => {
+			const ia = priority.indexOf(a);
+			const ib = priority.indexOf(b);
+			return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+		});
+
+		const results = await Promise.all(
+			playerIds.slice(0, 8).map(async (pid) => {
+				try {
+					const apiUrl = `https://kotakajaib.me/embed/${encodeURIComponent(
+						share
+					)}/source/${encodeURIComponent(pid)}?t=${encodeURIComponent(token)}`;
+					const res = await fetchWithCf(apiUrl, {
+						headers: {
+							'User-Agent': UA,
+							Accept: 'application/json',
+							Referer: embedUrl
+						}
+					});
+					const text = typeof res === 'string' ? res : String(res ?? '');
+					let data: any;
+					try {
+						data = JSON.parse(text);
+					} catch {
+						return null;
+					}
+					let u = String(data?.u || '').trim();
+					if (u.startsWith('//')) u = `https:${u}`;
+					if (!isPlayableEmbed(u)) return null;
+
+					const label = pid
+						.replace(/-/g, ' ')
+						.replace(/\b\w/g, (c) => c.toUpperCase());
+					return { name: label, url: u };
+				} catch {
+					return null;
+				}
+			})
+		);
+
+		const out: Array<{ name: string; url: string }> = [];
+		const seenU = new Set<string>();
+		for (const r of results) {
+			if (!r || seenU.has(r.url)) continue;
+			seenU.add(r.url);
+			out.push(r);
+		}
+		return out;
+	} catch {
+		return [];
+	}
+}
+
 async function resolveStreams(
 	html: string,
 	pagePath: string,
@@ -519,24 +623,42 @@ async function resolveStreams(
 	const streams: MovieStream[] = [];
 	const seen = new Set<string>();
 
-	const push = (embedUrl: string, name = 'Server 1') => {
-		if (!embedUrl || !isValidEmbed(embedUrl) || seen.has(embedUrl)) return;
+	const push = (embedUrl: string, name: string) => {
+		if (!embedUrl || !isPlayableEmbed(embedUrl) || seen.has(embedUrl)) return;
 		seen.add(embedUrl);
-		const n = streams.length + 1;
 		streams.push({
-			serverId: `p${n}`,
-			serverName: streams.length === 0 ? name : `Server ${n}`,
+			serverId: `p${streams.length + 1}`,
+			serverName: name,
 			type: 'sub',
 			url: embedUrl,
 			embedUrl
 		});
 	};
 
-	push(extractCurrentEmbedUrl(html, pagePath, episodeId));
+	let wrapper =
+		extractCurrentEmbedUrl(html, pagePath, episodeId) ||
+		(titleId ? await fetchPlaybackEmbed(pagePath, titleId, episodeId) : '');
 
-	if (titleId) {
-		const fromAction = await fetchPlaybackEmbed(pagePath, titleId, episodeId);
-		push(fromAction);
+	if (wrapper && /kotakajaib\.me\/embed\//i.test(wrapper)) {
+		const resolved = await resolveKotakajaibSources(wrapper);
+		for (const r of resolved) {
+			push(r.url, r.name);
+		}
+	
+	} else if (wrapper) {
+		push(wrapper, 'Server 1');
+	}
+
+	if (streams.length === 0 && titleId) {
+		const again = await fetchPlaybackEmbed(pagePath, titleId, episodeId);
+		if (again && /kotakajaib\.me\/embed\//i.test(again)) {
+			const resolved = await resolveKotakajaibSources(again);
+			for (const r of resolved) {
+				push(r.url, r.name);
+			}
+		} else if (again) {
+			push(again, 'Server 1');
+		}
 	}
 
 	return streams;
