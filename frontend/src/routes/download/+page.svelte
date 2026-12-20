@@ -1584,7 +1584,7 @@
 		{#if offlineMovieGroups.length === 0}
 			<div class="py-16 text-center text-sm text-zinc-500">No offline Movie downloads yet.</div>
 		{:else}
-			<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+			<div class="grid grid-cols-3 gap-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
 				{#each offlineMovieGroups as group (group.key)}
 					<article
 						class="group relative flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm transition hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/10 dark:shadow-none dark:hover:border-zinc-700"
@@ -1592,7 +1592,7 @@
 						<a
 							href={movieHref(group.latestEpisode)}
 							aria-label="Open {group.animeTitle}"
-							class="relative aspect-[2/3] w-full overflow-hidden bg-zinc-100 dark:bg-zinc-800"
+							class="relative aspect-[3/4] w-full overflow-hidden bg-zinc-100 dark:bg-zinc-800"
 						>
 							{#if group.latestEpisode.cover}
 								<img
