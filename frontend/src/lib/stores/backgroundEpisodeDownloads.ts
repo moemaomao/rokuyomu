@@ -196,10 +196,11 @@ async function runDownload(
     if (!libraryDir)
       throw new Error("Unable to access the library download folder.");
 
-    const animeRootDir = await libraryDir.getDirectoryHandle("Anime", {
+    const mediaFolder = contentType === "movie" ? "Movie" : "Anime";
+    const mediaRootDir = await libraryDir.getDirectoryHandle(mediaFolder, {
       create: true,
     });
-    const animeDir = await animeRootDir.getDirectoryHandle(
+    const mediaDir = await mediaRootDir.getDirectoryHandle(
       sanitizePathSegment(anime.title),
       { create: true },
     );
@@ -207,7 +208,7 @@ async function runDownload(
     const fileName = `Episode ${episode.number}.${format.extension}`;
     const fileHandle = await downloadEpisodeToDisk({
       streamUrl: toStreamProxy(stream.url, referer),
-      targetDirHandle: animeDir,
+      targetDirHandle: mediaDir,
       fileName,
       concurrency: sourceId === "hentaihaven" ? 2 : 4,
       onProgress: ({ percent }) => updateDownload(id, { progress: percent }),
@@ -219,7 +220,7 @@ async function runDownload(
       if (coverBlob) {
         await saveCoverToDisk({
           root: rootHandle,
-          kind: "Anime",
+          kind: mediaFolder,
           title: anime.title,
           coverBlob,
         });
@@ -228,7 +229,8 @@ async function runDownload(
 
     const existingEpisodes = await listOfflineAnimeEpisodes(sourceId, anime.id);
     await saveAnimeMetaToDisk({
-      directory: animeDir,
+      directory: mediaDir,
+      contentType,
       anime: {
         sourceId,
         animeId: anime.id,
@@ -244,7 +246,11 @@ async function runDownload(
       },
       episodes: [
         ...existingEpisodes
-          .filter((savedEpisode) => savedEpisode.episodeId !== episode.id)
+          .filter(
+            (savedEpisode) =>
+              (savedEpisode.contentType ?? "anime") === contentType &&
+              savedEpisode.episodeId !== episode.id,
+          )
           .map((savedEpisode) => ({
             episodeId: savedEpisode.episodeId,
             episodeTitle: savedEpisode.episodeTitle,
@@ -280,7 +286,7 @@ async function runDownload(
       streamLabel: stream.label,
       mimeType: format.mimeType,
       fileHandle,
-      targetDirHandle: animeDir,
+      targetDirHandle: mediaDir,
       fileName,
     });
 

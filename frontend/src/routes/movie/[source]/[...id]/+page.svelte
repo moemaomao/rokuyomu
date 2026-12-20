@@ -485,7 +485,7 @@
 			anime: {
 				id: data.anime.id,
 				title: data.anime.title,
-				cover: data.anime.cover,
+				cover: data.anime.cover || '',
 				description: data.anime.description,
 				genres: [...data.anime.genres],
 				status: data.anime.status,
