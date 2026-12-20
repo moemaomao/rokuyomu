@@ -71,12 +71,15 @@ function wreqOpts(): { browser: string; os: string } {
 
 async function doFetch(
 	url: string,
-	headers: Record<string, string>
+	headers: Record<string, string>,
+	request: { method?: string; body?: string } = {}
 ): Promise<{ status: number; statusText: string; ok: boolean; html: string }> {
 	const wfetch = getWreqFetch();
 	const initBase = {
 		headers,
-		redirect: 'follow' as const
+		redirect: 'follow' as const,
+		...(request.method ? { method: request.method } : {}),
+		...(request.body !== undefined ? { body: request.body } : {})
 	};
 
 	if (wfetch) {
@@ -270,6 +273,8 @@ function seedEnvCookiesForHost(url: string): boolean {
 
 export type FetchWithCfOptions = {
 	headers?: Record<string, string>;
+	method?: string;
+	body?: string;
 	preferSolverBody?: boolean;
 };
 
@@ -290,12 +295,13 @@ export async function fetchWithCf(
 	};
 
 	const headers = applyCfSessionHeaders(url, baseHeaders);
+	const request = { method: opts.method, body: opts.body };
 	const reused = Boolean(getCfSession(url));
 	if (reused) {
 		console.log(`[cf] reuse cookie ${safeHost(url)}`);
 	}
 
-	const res = await doFetch(url, headers);
+	const res = await doFetch(url, headers, request);
 
 	if (!isCloudflareChallenge(res.status, res.html)) {
 		if (!res.ok) {
@@ -310,7 +316,7 @@ export async function fetchWithCf(
 	envSeeded.delete(hostOf(url));
 	if (seedEnvCookiesForHost(url)) {
 		const retryHeaders = applyCfSessionHeaders(url, baseHeaders);
-		const retry = await doFetch(url, retryHeaders);
+		const retry = await doFetch(url, retryHeaders, request);
 		if (!isCloudflareChallenge(retry.status, retry.html) && retry.ok) {
 			console.log(`[cf] ok with env cookies ${safeHost(url)}`);
 			return retry.html;
@@ -337,6 +343,7 @@ export async function fetchWithCf(
 	setCfSession(url, solved.cookieHeader, solved.userAgent);
 
 	if (
+		(opts.method || 'GET').toUpperCase() === 'GET' &&
 		opts.preferSolverBody !== false &&
 		solved.html &&
 		!isCloudflareChallenge(200, solved.html)
@@ -351,7 +358,7 @@ export async function fetchWithCf(
 		'User-Agent': solved.userAgent
 	});
 
-	const retry = await doFetch(url, retryHeaders);
+	const retry = await doFetch(url, retryHeaders, request);
 
 	if (isCloudflareChallenge(retry.status, retry.html)) {
 		clearCfSession(url);

@@ -4,6 +4,7 @@ import { nontongoMovieSource } from '../impl/movie/nontongo';
 import { oppadramaMovieSource } from '../impl/movie/oppadrama';
 import { zonafilmSource } from '../impl/movie/ZonaFilm';
 import { okruSource } from '../impl/movie/okru';
+import { rebahintvSource } from '../impl/movie/RebahinTV';
 
 
 const movieSources: Record<string, IMovieSource> = {
@@ -11,7 +12,8 @@ const movieSources: Record<string, IMovieSource> = {
 	lk21: lk21Source,
 	zonafilm: zonafilmSource,
 	oppadrama: oppadramaMovieSource,
-	okru: okruSource
+	okru: okruSource,
+	rebahintv: rebahintvSource,
 };
 
 export const MOVIE_SOURCE_IDS = new Set(Object.keys(movieSources));
