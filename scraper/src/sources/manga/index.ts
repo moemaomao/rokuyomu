@@ -118,9 +118,11 @@ import { LunaToonsSource } from '../impl/manga/LunaToons';
 import { SorarawSource } from '../impl/manga/Soraraw';
 import { MangarswSource } from '../impl/manga/Mangarsw';
 import { JmangaSource } from '../impl/manga/Jmanga';
+import { MangarwSource } from '../impl/manga/Mangarw';
 
 const mangaSources: Record<string, IMangaSource> = {
 	jmanga: new JmangaSource(),
+	mangarw: new MangarwSource(),
 	mangarsw: new MangarswSource(),
 	soraraw: new SorarawSource(),
 	lunatoons: new LunaToonsSource(),

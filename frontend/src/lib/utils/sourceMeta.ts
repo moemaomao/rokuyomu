@@ -21,7 +21,7 @@ const add = (ids: string, value: SourceMeta) => {
 };
 
 // Japanese / JP
-add('weloma mangamura rawuwu klmanga klz9 love4u rawkuma jmanga', meta('jp', 'JP'));
+add('mangarw weloma mangamura rawuwu klmanga klz9 love4u rawkuma jmanga', meta('jp', 'JP'));
 
 // Japanese R18 / JP
 add('hentaipaw soraraw mangarsw', meta('jp', 'JP', true));

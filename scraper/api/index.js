@@ -4,6 +4,9 @@ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
 var __commonJS = (cb, mod) => function __require() {
   return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
 };
@@ -23182,6 +23185,421 @@ var require_lib3 = __commonJS({
       }
       module2.exports = middlewareWrapper;
     })();
+  }
+});
+
+// src/lib/cfCookieJar.ts
+function domainKey(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host.replace(/^www\./, "");
+  } catch {
+    return String(url).toLowerCase();
+  }
+}
+function parseCookieHeader(header) {
+  const out = {};
+  if (!header) return out;
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const name = part.slice(0, idx).trim();
+    const value = part.slice(idx + 1).trim();
+    if (!name) continue;
+    out[name] = value;
+  }
+  return out;
+}
+function toCookieHeader(map2) {
+  return Object.entries(map2).filter(([k, v]) => k && v != null && v !== "").map(([k, v]) => `${k}=${v}`).join("; ");
+}
+function getCfSession(url) {
+  const key = domainKey(url);
+  const s = jar.get(key);
+  if (!s) return null;
+  if (Date.now() >= s.expiresAt) {
+    jar.delete(key);
+    if (typeof console !== "undefined") {
+      console.log(`[cf-jar] expired host=${key}`);
+    }
+    return null;
+  }
+  return s;
+}
+function setCfSession(url, cookieHeader, userAgent, ttlMs = DEFAULT_CF_TTL_MS, merge2 = true) {
+  const key = domainKey(url);
+  const incoming = parseCookieHeader(cookieHeader || "");
+  const prev2 = jar.get(key);
+  let cookies = {};
+  if (merge2 && prev2?.cookies) {
+    cookies = { ...prev2.cookies };
+  } else if (merge2 && prev2?.cookieHeader) {
+    cookies = parseCookieHeader(prev2.cookieHeader);
+  }
+  for (const [k, v] of Object.entries(incoming)) {
+    cookies[k] = v;
+  }
+  const header = toCookieHeader(cookies);
+  if (!header) {
+    if (typeof console !== "undefined") {
+      console.warn(`[cf-jar] skip empty cookies host=${key}`);
+    }
+    return;
+  }
+  const ua = (userAgent || "").trim() || prev2?.userAgent || "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+  const now = Date.now();
+  const session = {
+    cookieHeader: header,
+    userAgent: ua,
+    expiresAt: now + Math.max(6e4, ttlMs),
+    updatedAt: now,
+    cookies
+  };
+  jar.set(key, session);
+  const hasClearance = Boolean(cookies["cf_clearance"]);
+  if (typeof console !== "undefined") {
+    console.log(
+      `[cf-jar] saved host=${key} clearance=${hasClearance} cookies=${Object.keys(cookies).length} ttlMs=${ttlMs}`
+    );
+  }
+}
+function clearCfSession(url) {
+  const key = domainKey(url);
+  if (jar.delete(key) && typeof console !== "undefined") {
+    console.log(`[cf-jar] cleared host=${key}`);
+  }
+}
+function cfJarStats() {
+  const now = Date.now();
+  const hosts = [];
+  let alive = 0;
+  for (const [host, s] of jar) {
+    const left = Math.max(0, Math.floor((s.expiresAt - now) / 1e3));
+    if (left > 0) alive++;
+    const hasClearance = Boolean(s.cookies?.["cf_clearance"]) || /(?:^|;\s*)cf_clearance=/.test(s.cookieHeader);
+    hosts.push({ host, expiresInSec: left, hasClearance });
+  }
+  return { size: jar.size, alive, hosts };
+}
+function applyCfSessionHeaders(url, base = {}) {
+  const headers = { ...base };
+  const s = getCfSession(url);
+  if (!s) return headers;
+  if (!headers["Cookie"] && !headers["cookie"]) {
+    headers["Cookie"] = s.cookieHeader;
+  }
+  if (!headers["User-Agent"] && !headers["user-agent"]) {
+    headers["User-Agent"] = s.userAgent;
+  }
+  return headers;
+}
+var jar, DEFAULT_CF_TTL_MS;
+var init_cfCookieJar = __esm({
+  "src/lib/cfCookieJar.ts"() {
+    jar = /* @__PURE__ */ new Map();
+    DEFAULT_CF_TTL_MS = Number(typeof process !== "undefined" ? process.env?.CF_COOKIE_TTL_MS : 0) || 20 * 60 * 1e3;
+  }
+});
+
+// src/lib/byparr.ts
+function cookiesToHeader(cookies) {
+  if (!Array.isArray(cookies) || !cookies.length) return "";
+  return cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+}
+function isByparrEnabled() {
+  return Boolean(BYPARR_URL);
+}
+async function solveWithByparr(url, opts) {
+  if (!BYPARR_URL) {
+    throw new Error("BYPARR_URL not set");
+  }
+  const maxTimeout = opts?.maxTimeoutMs ?? 6e4;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), maxTimeout + 5e3);
+  try {
+    const res = await fetch(`${BYPARR_URL}/v1`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        cmd: "request.get",
+        url,
+        maxTimeout
+      }),
+      signal: controller.signal
+    });
+    if (!res.ok) {
+      const t = await res.text().catch(() => "");
+      throw new Error(`Byparr HTTP ${res.status}: ${t.slice(0, 200)}`);
+    }
+    const data2 = await res.json();
+    if (data2.status !== "ok" || !data2.solution) {
+      throw new Error(`Byparr failed: ${data2.message || data2.status || "unknown"}`);
+    }
+    const cookieHeader = cookiesToHeader(data2.solution.cookies);
+    const userAgent = data2.solution.userAgent || "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+    return {
+      html: data2.solution.response || "",
+      cookieHeader,
+      userAgent
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+var BYPARR_URL;
+var init_byparr = __esm({
+  "src/lib/byparr.ts"() {
+    BYPARR_URL = (process.env.BYPARR_URL || "").replace(/\/$/, "");
+  }
+});
+
+// src/lib/fetchWithCf.ts
+var fetchWithCf_exports = {};
+__export(fetchWithCf_exports, {
+  fetchWithCf: () => fetchWithCf,
+  isCloudflareChallenge: () => isCloudflareChallenge
+});
+function getWreqFetch() {
+  if (wreqTried) return wreqFetch;
+  wreqTried = true;
+  const env = typeof process !== "undefined" ? process.env : {};
+  const forceOff = /^(0|false|no|off)$/i.test(String(env.USE_WREQ || ""));
+  if (forceOff) {
+    console.log("[cf] wreq-js disabled via USE_WREQ");
+    return null;
+  }
+  try {
+    const mod = require("wreq-js");
+    if (typeof mod.fetch === "function") {
+      wreqFetch = mod.fetch;
+      console.log("[cf] wreq-js loaded (TLS impersonation enabled)");
+    }
+  } catch (e) {
+    console.warn("[cf] wreq-js not available, using native fetch:", e?.message || e);
+    wreqFetch = null;
+  }
+  return wreqFetch;
+}
+function wreqOpts() {
+  const env = typeof process !== "undefined" ? process.env : {};
+  return {
+    browser: (env.WREQ_BROWSER || "chrome_142").trim(),
+    os: (env.WREQ_OS || "windows").trim()
+  };
+}
+async function doFetch(url, headers) {
+  const wfetch = getWreqFetch();
+  const initBase = {
+    headers,
+    redirect: "follow"
+  };
+  if (wfetch) {
+    const { browser, os } = wreqOpts();
+    const res2 = await wfetch(url, {
+      ...initBase,
+      browser,
+      os
+    });
+    const html4 = await res2.text();
+    return {
+      status: res2.status,
+      statusText: res2.statusText,
+      ok: res2.ok,
+      html: html4
+    };
+  }
+  const res = await fetch(url, initBase);
+  const html3 = await res.text();
+  return {
+    status: res.status,
+    statusText: res.statusText,
+    ok: res.ok,
+    html: html3
+  };
+}
+function isCloudflareChallenge(status, html3) {
+  const head = html3.slice(0, 15e3);
+  const lower = head.toLowerCase();
+  if (lower.includes("just a moment...") || lower.includes("cf-browser-verification") || lower.includes("checking your browser") || lower.includes("enable javascript and cookies to continue") || lower.includes("attention required") && lower.includes("cloudflare")) {
+    return true;
+  }
+  if (lower.includes("challenge-platform") && (lower.includes("just a moment") || lower.includes("_cf_chl") || lower.includes("turnstile") && lower.includes("cf-challenge"))) {
+    return true;
+  }
+  if ((status === 403 || status === 503) && /cf-ray|cloudflare/i.test(head.slice(0, 5e3))) {
+    if (lower.includes("challenge") || lower.includes("captcha")) return true;
+  }
+  if (lower.includes("stackprotect") || lower.includes("/.stackprotect/") || lower.includes("verification could not be completed") || lower.includes("please refresh the page to try again") && (status === 401 || status === 403 || status === 503)) {
+    return true;
+  }
+  if (status === 401 || status === 403 || status === 503) {
+    if (lower.includes("captcha") || lower.includes("bot detection") || lower.includes("access denied") || lower.includes("ray id") || lower.includes("verification") && lower.includes("refresh")) {
+      return true;
+    }
+    if (html3.trim().length > 0 && html3.trim().length < 2500) {
+      if (lower.includes("javascript") || lower.includes("enable cookies") || lower.includes("browser") || lower.includes("security check")) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+function seedEnvCookiesForHost(url) {
+  const host = hostOf(url);
+  if (!host || envSeeded.has(host)) {
+    if (getCfSession(url)) return true;
+  }
+  const env = typeof process !== "undefined" ? process.env : {};
+  const hostKeys = [
+    `CF_COOKIE_${host}`,
+    `CF_COOKIE_${host.replace(/\./g, "_")}`,
+    `CF_COOKIE_${host.replace(/\./g, "_").toUpperCase()}`,
+    `CF_COOKIE_${host.toUpperCase()}`,
+    host.includes("aniwaves") ? "ANIWAVES_COOKIE" : ""
+  ].filter(Boolean);
+  let cookie = "";
+  let cookieSource = "";
+  for (const k of hostKeys) {
+    const v = (env[k] || "").trim();
+    if (v) {
+      cookie = v;
+      cookieSource = k;
+      break;
+    }
+  }
+  if (!cookie) {
+    const globalCookie = (env.CF_COOKIE || "").trim();
+    const clearanceOnly = (env.CF_CLEARANCE || "").trim();
+    const hosts = (env.CF_HOSTS || env.CF_COOKIE_HOSTS || "").split(/[,;\s]+/).map((h) => h.trim().toLowerCase().replace(/^www\./, "")).filter(Boolean);
+    if (globalCookie && (hosts.length === 0 || hosts.includes(host))) {
+      cookie = globalCookie;
+      cookieSource = "CF_COOKIE";
+    } else if (clearanceOnly && (hosts.length === 0 || hosts.includes(host))) {
+      cookie = clearanceOnly.includes("=") ? clearanceOnly : `cf_clearance=${clearanceOnly}`;
+      cookieSource = "CF_CLEARANCE";
+    }
+  }
+  if (!cookie) {
+    console.warn(`[cf] no env cookies configured for host=${host}`);
+    return false;
+  }
+  const uaKeys = [
+    `CF_UA_${host}`,
+    `CF_UA_${host.replace(/\./g, "_")}`,
+    `CF_UA_${host.replace(/\./g, "_").toUpperCase()}`,
+    `CF_UA_${host.toUpperCase()}`,
+    host.includes("aniwaves") ? "ANIWAVES_UA" : "",
+    "CF_UA",
+    "CF_USER_AGENT"
+  ].filter(Boolean);
+  let ua = DEFAULT_UA;
+  let uaSource = "default";
+  for (const k of uaKeys) {
+    const v = (env[k] || "").trim();
+    if (v) {
+      ua = v;
+      uaSource = k;
+      break;
+    }
+  }
+  const ttl = Number(env.CF_COOKIE_TTL_MS) || Number(env.CF_MANUAL_COOKIE_TTL_MS) || 4 * 60 * 60 * 1e3;
+  setCfSession(url, cookie, ua, ttl);
+  envSeeded.add(host);
+  const cookieNames = cookie.split(";").map((part) => part.trim().match(/^([^=]+)/)?.[1]?.trim()).filter(Boolean).join(",");
+  console.log(
+    `[cf] seeded env cookies host=${host} source=${cookieSource} names=${cookieNames || "unknown"} uaSource=${uaSource} ttlMs=${ttl}`
+  );
+  return true;
+}
+async function fetchWithCf(url, opts = {}) {
+  seedEnvCookiesForHost(url);
+  const baseHeaders = {
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Cache-Control": "no-cache",
+    Pragma: "no-cache",
+    "Upgrade-Insecure-Requests": "1",
+    "User-Agent": DEFAULT_UA,
+    ...opts.headers
+  };
+  const headers = applyCfSessionHeaders(url, baseHeaders);
+  const reused = Boolean(getCfSession(url));
+  if (reused) {
+    console.log(`[cf] reuse cookie ${safeHost(url)}`);
+  }
+  const res = await doFetch(url, headers);
+  if (!isCloudflareChallenge(res.status, res.html)) {
+    if (!res.ok) {
+      throw new Error(`Failed to fetch ${url}: ${res.status} ${res.statusText}`);
+    }
+    return res.html;
+  }
+  console.warn(`[cf] challenge detected: ${url}`);
+  clearCfSession(url);
+  envSeeded.delete(hostOf(url));
+  if (seedEnvCookiesForHost(url)) {
+    const retryHeaders2 = applyCfSessionHeaders(url, baseHeaders);
+    const retry2 = await doFetch(url, retryHeaders2);
+    if (!isCloudflareChallenge(retry2.status, retry2.html) && retry2.ok) {
+      console.log(`[cf] ok with env cookies ${safeHost(url)}`);
+      return retry2.html;
+    }
+  }
+  if (!isByparrEnabled()) {
+    const host = hostOf(url);
+    throw new Error(
+      `Cloudflare/StackProtect challenge on ${url}. Set static cookies (no Byparr needed): CF_COOKIE_${host}=cf_clearance=...; __cf_bm=... and CF_UA_${host}=<same User-Agent as the browser that obtained clearance>. Export cookies from DevTools \u2192 Application \u2192 Cookies while logged past the challenge.`
+    );
+  }
+  console.warn(`[cf] trying Byparr: ${url}`);
+  const solved = await solveWithByparr(url);
+  if (!solved.cookieHeader) {
+    throw new Error(`Byparr returned no cookies for ${url}`);
+  }
+  setCfSession(url, solved.cookieHeader, solved.userAgent);
+  if (opts.preferSolverBody !== false && solved.html && !isCloudflareChallenge(200, solved.html)) {
+    console.log(`[cf] using solver body ${safeHost(url)} len=${solved.html.length}`);
+    return solved.html;
+  }
+  const retryHeaders = applyCfSessionHeaders(url, {
+    ...baseHeaders,
+    Cookie: solved.cookieHeader,
+    "User-Agent": solved.userAgent
+  });
+  const retry = await doFetch(url, retryHeaders);
+  if (isCloudflareChallenge(retry.status, retry.html)) {
+    clearCfSession(url);
+    throw new Error(`Still blocked after Byparr for ${url}`);
+  }
+  if (!retry.ok) {
+    throw new Error(`Failed to fetch ${url} after solve: ${retry.status}`);
+  }
+  console.log(`[cf] ok after solve ${safeHost(url)} status=${retry.status}`);
+  return retry.html;
+}
+function safeHost(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
+}
+var DEFAULT_UA, envSeeded, wreqFetch, wreqTried;
+var init_fetchWithCf = __esm({
+  "src/lib/fetchWithCf.ts"() {
+    init_cfCookieJar();
+    init_byparr();
+    DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+    envSeeded = /* @__PURE__ */ new Set();
+    wreqFetch = null;
+    wreqTried = false;
   }
 });
 
@@ -86521,400 +86939,8 @@ var import_config = __toESM(require_config());
 var import_express = __toESM(require_express2());
 var import_cors = __toESM(require_lib3());
 
-// src/lib/cfCookieJar.ts
-var jar = /* @__PURE__ */ new Map();
-var DEFAULT_CF_TTL_MS = Number(typeof process !== "undefined" ? process.env?.CF_COOKIE_TTL_MS : 0) || 20 * 60 * 1e3;
-function domainKey(url) {
-  try {
-    const host = new URL(url).hostname.toLowerCase();
-    return host.replace(/^www\./, "");
-  } catch {
-    return String(url).toLowerCase();
-  }
-}
-function parseCookieHeader(header) {
-  const out = {};
-  if (!header) return out;
-  for (const part of header.split(";")) {
-    const idx = part.indexOf("=");
-    if (idx <= 0) continue;
-    const name = part.slice(0, idx).trim();
-    const value = part.slice(idx + 1).trim();
-    if (!name) continue;
-    out[name] = value;
-  }
-  return out;
-}
-function toCookieHeader(map2) {
-  return Object.entries(map2).filter(([k, v]) => k && v != null && v !== "").map(([k, v]) => `${k}=${v}`).join("; ");
-}
-function getCfSession(url) {
-  const key = domainKey(url);
-  const s = jar.get(key);
-  if (!s) return null;
-  if (Date.now() >= s.expiresAt) {
-    jar.delete(key);
-    if (typeof console !== "undefined") {
-      console.log(`[cf-jar] expired host=${key}`);
-    }
-    return null;
-  }
-  return s;
-}
-function setCfSession(url, cookieHeader, userAgent, ttlMs = DEFAULT_CF_TTL_MS, merge2 = true) {
-  const key = domainKey(url);
-  const incoming = parseCookieHeader(cookieHeader || "");
-  const prev2 = jar.get(key);
-  let cookies = {};
-  if (merge2 && prev2?.cookies) {
-    cookies = { ...prev2.cookies };
-  } else if (merge2 && prev2?.cookieHeader) {
-    cookies = parseCookieHeader(prev2.cookieHeader);
-  }
-  for (const [k, v] of Object.entries(incoming)) {
-    cookies[k] = v;
-  }
-  const header = toCookieHeader(cookies);
-  if (!header) {
-    if (typeof console !== "undefined") {
-      console.warn(`[cf-jar] skip empty cookies host=${key}`);
-    }
-    return;
-  }
-  const ua = (userAgent || "").trim() || prev2?.userAgent || "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
-  const now = Date.now();
-  const session = {
-    cookieHeader: header,
-    userAgent: ua,
-    expiresAt: now + Math.max(6e4, ttlMs),
-    updatedAt: now,
-    cookies
-  };
-  jar.set(key, session);
-  const hasClearance = Boolean(cookies["cf_clearance"]);
-  if (typeof console !== "undefined") {
-    console.log(
-      `[cf-jar] saved host=${key} clearance=${hasClearance} cookies=${Object.keys(cookies).length} ttlMs=${ttlMs}`
-    );
-  }
-}
-function clearCfSession(url) {
-  const key = domainKey(url);
-  if (jar.delete(key) && typeof console !== "undefined") {
-    console.log(`[cf-jar] cleared host=${key}`);
-  }
-}
-function cfJarStats() {
-  const now = Date.now();
-  const hosts = [];
-  let alive = 0;
-  for (const [host, s] of jar) {
-    const left = Math.max(0, Math.floor((s.expiresAt - now) / 1e3));
-    if (left > 0) alive++;
-    const hasClearance = Boolean(s.cookies?.["cf_clearance"]) || /(?:^|;\s*)cf_clearance=/.test(s.cookieHeader);
-    hosts.push({ host, expiresInSec: left, hasClearance });
-  }
-  return { size: jar.size, alive, hosts };
-}
-function applyCfSessionHeaders(url, base = {}) {
-  const headers = { ...base };
-  const s = getCfSession(url);
-  if (!s) return headers;
-  if (!headers["Cookie"] && !headers["cookie"]) {
-    headers["Cookie"] = s.cookieHeader;
-  }
-  if (!headers["User-Agent"] && !headers["user-agent"]) {
-    headers["User-Agent"] = s.userAgent;
-  }
-  return headers;
-}
-
-// src/lib/byparr.ts
-var BYPARR_URL = (process.env.BYPARR_URL || "").replace(/\/$/, "");
-function cookiesToHeader(cookies) {
-  if (!Array.isArray(cookies) || !cookies.length) return "";
-  return cookies.map((c) => `${c.name}=${c.value}`).join("; ");
-}
-function isByparrEnabled() {
-  return Boolean(BYPARR_URL);
-}
-async function solveWithByparr(url, opts) {
-  if (!BYPARR_URL) {
-    throw new Error("BYPARR_URL not set");
-  }
-  const maxTimeout = opts?.maxTimeoutMs ?? 6e4;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), maxTimeout + 5e3);
-  try {
-    const res = await fetch(`${BYPARR_URL}/v1`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        cmd: "request.get",
-        url,
-        maxTimeout
-      }),
-      signal: controller.signal
-    });
-    if (!res.ok) {
-      const t = await res.text().catch(() => "");
-      throw new Error(`Byparr HTTP ${res.status}: ${t.slice(0, 200)}`);
-    }
-    const data2 = await res.json();
-    if (data2.status !== "ok" || !data2.solution) {
-      throw new Error(`Byparr failed: ${data2.message || data2.status || "unknown"}`);
-    }
-    const cookieHeader = cookiesToHeader(data2.solution.cookies);
-    const userAgent = data2.solution.userAgent || "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
-    return {
-      html: data2.solution.response || "",
-      cookieHeader,
-      userAgent
-    };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-// src/lib/fetchWithCf.ts
-var DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
-var envSeeded = /* @__PURE__ */ new Set();
-var wreqFetch = null;
-var wreqTried = false;
-function getWreqFetch() {
-  if (wreqTried) return wreqFetch;
-  wreqTried = true;
-  const env = typeof process !== "undefined" ? process.env : {};
-  const forceOff = /^(0|false|no|off)$/i.test(String(env.USE_WREQ || ""));
-  if (forceOff) {
-    console.log("[cf] wreq-js disabled via USE_WREQ");
-    return null;
-  }
-  try {
-    const mod = require("wreq-js");
-    if (typeof mod.fetch === "function") {
-      wreqFetch = mod.fetch;
-      console.log("[cf] wreq-js loaded (TLS impersonation enabled)");
-    }
-  } catch (e) {
-    console.warn("[cf] wreq-js not available, using native fetch:", e?.message || e);
-    wreqFetch = null;
-  }
-  return wreqFetch;
-}
-function wreqOpts() {
-  const env = typeof process !== "undefined" ? process.env : {};
-  return {
-    browser: (env.WREQ_BROWSER || "chrome_142").trim(),
-    os: (env.WREQ_OS || "windows").trim()
-  };
-}
-async function doFetch(url, headers) {
-  const wfetch = getWreqFetch();
-  const initBase = {
-    headers,
-    redirect: "follow"
-  };
-  if (wfetch) {
-    const { browser, os } = wreqOpts();
-    const res2 = await wfetch(url, {
-      ...initBase,
-      browser,
-      os
-    });
-    const html4 = await res2.text();
-    return {
-      status: res2.status,
-      statusText: res2.statusText,
-      ok: res2.ok,
-      html: html4
-    };
-  }
-  const res = await fetch(url, initBase);
-  const html3 = await res.text();
-  return {
-    status: res.status,
-    statusText: res.statusText,
-    ok: res.ok,
-    html: html3
-  };
-}
-function isCloudflareChallenge(status, html3) {
-  const head = html3.slice(0, 15e3);
-  const lower = head.toLowerCase();
-  if (lower.includes("just a moment...") || lower.includes("cf-browser-verification") || lower.includes("checking your browser") || lower.includes("enable javascript and cookies to continue") || lower.includes("attention required") && lower.includes("cloudflare")) {
-    return true;
-  }
-  if (lower.includes("challenge-platform") && (lower.includes("just a moment") || lower.includes("_cf_chl") || lower.includes("turnstile") && lower.includes("cf-challenge"))) {
-    return true;
-  }
-  if ((status === 403 || status === 503) && /cf-ray|cloudflare/i.test(head.slice(0, 5e3))) {
-    if (lower.includes("challenge") || lower.includes("captcha")) return true;
-  }
-  if (lower.includes("stackprotect") || lower.includes("/.stackprotect/") || lower.includes("verification could not be completed") || lower.includes("please refresh the page to try again") && (status === 401 || status === 403 || status === 503)) {
-    return true;
-  }
-  if (status === 401 || status === 403 || status === 503) {
-    if (lower.includes("captcha") || lower.includes("bot detection") || lower.includes("access denied") || lower.includes("ray id") || lower.includes("verification") && lower.includes("refresh")) {
-      return true;
-    }
-    if (html3.trim().length > 0 && html3.trim().length < 2500) {
-      if (lower.includes("javascript") || lower.includes("enable cookies") || lower.includes("browser") || lower.includes("security check")) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-function hostOf(url) {
-  try {
-    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-}
-function seedEnvCookiesForHost(url) {
-  const host = hostOf(url);
-  if (!host || envSeeded.has(host)) {
-    if (getCfSession(url)) return true;
-  }
-  const env = typeof process !== "undefined" ? process.env : {};
-  const hostKeys = [
-    `CF_COOKIE_${host}`,
-    `CF_COOKIE_${host.replace(/\./g, "_")}`,
-    `CF_COOKIE_${host.replace(/\./g, "_").toUpperCase()}`,
-    `CF_COOKIE_${host.toUpperCase()}`,
-    host.includes("aniwaves") ? "ANIWAVES_COOKIE" : ""
-  ].filter(Boolean);
-  let cookie = "";
-  let cookieSource = "";
-  for (const k of hostKeys) {
-    const v = (env[k] || "").trim();
-    if (v) {
-      cookie = v;
-      cookieSource = k;
-      break;
-    }
-  }
-  if (!cookie) {
-    const globalCookie = (env.CF_COOKIE || "").trim();
-    const clearanceOnly = (env.CF_CLEARANCE || "").trim();
-    const hosts = (env.CF_HOSTS || env.CF_COOKIE_HOSTS || "").split(/[,;\s]+/).map((h) => h.trim().toLowerCase().replace(/^www\./, "")).filter(Boolean);
-    if (globalCookie && (hosts.length === 0 || hosts.includes(host))) {
-      cookie = globalCookie;
-      cookieSource = "CF_COOKIE";
-    } else if (clearanceOnly && (hosts.length === 0 || hosts.includes(host))) {
-      cookie = clearanceOnly.includes("=") ? clearanceOnly : `cf_clearance=${clearanceOnly}`;
-      cookieSource = "CF_CLEARANCE";
-    }
-  }
-  if (!cookie) {
-    console.warn(`[cf] no env cookies configured for host=${host}`);
-    return false;
-  }
-  const uaKeys = [
-    `CF_UA_${host}`,
-    `CF_UA_${host.replace(/\./g, "_")}`,
-    `CF_UA_${host.replace(/\./g, "_").toUpperCase()}`,
-    `CF_UA_${host.toUpperCase()}`,
-    host.includes("aniwaves") ? "ANIWAVES_UA" : "",
-    "CF_UA",
-    "CF_USER_AGENT"
-  ].filter(Boolean);
-  let ua = DEFAULT_UA;
-  let uaSource = "default";
-  for (const k of uaKeys) {
-    const v = (env[k] || "").trim();
-    if (v) {
-      ua = v;
-      uaSource = k;
-      break;
-    }
-  }
-  const ttl = Number(env.CF_COOKIE_TTL_MS) || Number(env.CF_MANUAL_COOKIE_TTL_MS) || 4 * 60 * 60 * 1e3;
-  setCfSession(url, cookie, ua, ttl);
-  envSeeded.add(host);
-  const cookieNames = cookie.split(";").map((part) => part.trim().match(/^([^=]+)/)?.[1]?.trim()).filter(Boolean).join(",");
-  console.log(
-    `[cf] seeded env cookies host=${host} source=${cookieSource} names=${cookieNames || "unknown"} uaSource=${uaSource} ttlMs=${ttl}`
-  );
-  return true;
-}
-async function fetchWithCf(url, opts = {}) {
-  seedEnvCookiesForHost(url);
-  const baseHeaders = {
-    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-    "Accept-Language": "en-US,en;q=0.9",
-    "Cache-Control": "no-cache",
-    Pragma: "no-cache",
-    "Upgrade-Insecure-Requests": "1",
-    "User-Agent": DEFAULT_UA,
-    ...opts.headers
-  };
-  const headers = applyCfSessionHeaders(url, baseHeaders);
-  const reused = Boolean(getCfSession(url));
-  if (reused) {
-    console.log(`[cf] reuse cookie ${safeHost(url)}`);
-  }
-  const res = await doFetch(url, headers);
-  if (!isCloudflareChallenge(res.status, res.html)) {
-    if (!res.ok) {
-      throw new Error(`Failed to fetch ${url}: ${res.status} ${res.statusText}`);
-    }
-    return res.html;
-  }
-  console.warn(`[cf] challenge detected: ${url}`);
-  clearCfSession(url);
-  envSeeded.delete(hostOf(url));
-  if (seedEnvCookiesForHost(url)) {
-    const retryHeaders2 = applyCfSessionHeaders(url, baseHeaders);
-    const retry2 = await doFetch(url, retryHeaders2);
-    if (!isCloudflareChallenge(retry2.status, retry2.html) && retry2.ok) {
-      console.log(`[cf] ok with env cookies ${safeHost(url)}`);
-      return retry2.html;
-    }
-  }
-  if (!isByparrEnabled()) {
-    const host = hostOf(url);
-    throw new Error(
-      `Cloudflare/StackProtect challenge on ${url}. Set static cookies (no Byparr needed): CF_COOKIE_${host}=cf_clearance=...; __cf_bm=... and CF_UA_${host}=<same User-Agent as the browser that obtained clearance>. Export cookies from DevTools \u2192 Application \u2192 Cookies while logged past the challenge.`
-    );
-  }
-  console.warn(`[cf] trying Byparr: ${url}`);
-  const solved = await solveWithByparr(url);
-  if (!solved.cookieHeader) {
-    throw new Error(`Byparr returned no cookies for ${url}`);
-  }
-  setCfSession(url, solved.cookieHeader, solved.userAgent);
-  if (opts.preferSolverBody !== false && solved.html && !isCloudflareChallenge(200, solved.html)) {
-    console.log(`[cf] using solver body ${safeHost(url)} len=${solved.html.length}`);
-    return solved.html;
-  }
-  const retryHeaders = applyCfSessionHeaders(url, {
-    ...baseHeaders,
-    Cookie: solved.cookieHeader,
-    "User-Agent": solved.userAgent
-  });
-  const retry = await doFetch(url, retryHeaders);
-  if (isCloudflareChallenge(retry.status, retry.html)) {
-    clearCfSession(url);
-    throw new Error(`Still blocked after Byparr for ${url}`);
-  }
-  if (!retry.ok) {
-    throw new Error(`Failed to fetch ${url} after solve: ${retry.status}`);
-  }
-  console.log(`[cf] ok after solve ${safeHost(url)} status=${retry.status}`);
-  return retry.html;
-}
-function safeHost(url) {
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return url;
-  }
-}
-
 // src/sources/BaseSource.ts
+init_fetchWithCf();
 var BaseSource = class {
   headers = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
@@ -89464,7 +89490,7 @@ var Sequences = {
   // `</xmp`
 };
 var Tokenizer = class {
-  constructor({ xmlMode = false, decodeEntities: decodeEntities18 = true }, cbs) {
+  constructor({ xmlMode = false, decodeEntities: decodeEntities19 = true }, cbs) {
     this.cbs = cbs;
     this.state = State.Text;
     this.buffer = "";
@@ -89478,7 +89504,7 @@ var Tokenizer = class {
     this.currentSequence = void 0;
     this.sequenceIndex = 0;
     this.xmlMode = xmlMode;
-    this.decodeEntities = decodeEntities18;
+    this.decodeEntities = decodeEntities19;
     this.entityDecoder = new EntityDecoder2(xmlMode ? xmlDecodeTree : htmlDecodeTree, (cp, consumed) => this.emitCodePoint(cp, consumed));
   }
   reset() {
@@ -121725,6 +121751,7 @@ var MangaFireSource = class _MangaFireSource extends BaseSource {
 };
 
 // src/sources/impl/manga/AsmHentai.ts
+init_fetchWithCf();
 var AsmHentaiSource = class extends BaseSource {
   id = "asmhentai";
   name = "AsmHentai";
@@ -122064,6 +122091,7 @@ var AsmHentaiSource = class extends BaseSource {
 };
 
 // src/sources/impl/manga/OneManga.ts
+init_fetchWithCf();
 var OneMangaSource = class extends BaseSource {
   id = "onemanga";
   name = "1Manga";
@@ -130297,6 +130325,7 @@ var ComixSource = class extends BaseSource {
 };
 
 // src/sources/impl/manga/QiManga.ts
+init_fetchWithCf();
 var QiMangaSource = class extends BaseSource {
   id = "qimanga";
   name = "QiManga";
@@ -130564,6 +130593,7 @@ var QiMangaSource = class extends BaseSource {
 };
 
 // src/sources/impl/manga/ArtLapsa.ts
+init_fetchWithCf();
 var ArtLapsaSource = class extends BaseSource {
   id = "artlapsa";
   name = "Art Lapsa";
@@ -130963,6 +130993,7 @@ var ArtLapsaSource = class extends BaseSource {
 };
 
 // src/sources/impl/manga/LuaComic.ts
+init_fetchWithCf();
 var LuaComicSource = class extends BaseSource {
   id = "luacomic";
   name = "Lua Comic";
@@ -132068,6 +132099,7 @@ var HentaiPawSource = class extends BaseSource {
 };
 
 // src/sources/impl/manga/Manta.ts
+init_fetchWithCf();
 var MantaSource = class extends BaseSource {
   id = "manta";
   name = "Manta";
@@ -132303,6 +132335,7 @@ var MantaSource = class extends BaseSource {
 };
 
 // src/sources/impl/manga/ValirScans.ts
+init_fetchWithCf();
 var ValirScansSource = class extends BaseSource {
   id = "valirscans";
   name = "ValirScans";
@@ -132549,6 +132582,7 @@ var ValirScansSource = class extends BaseSource {
 };
 
 // src/sources/impl/manga/DrakeComic.ts
+init_fetchWithCf();
 var DrakeComicSource = class extends BaseSource {
   id = "drakecomic";
   name = "DrakeComic";
@@ -132821,6 +132855,7 @@ var DrakeComicSource = class extends BaseSource {
 };
 
 // src/sources/impl/manga/ErisScans.ts
+init_fetchWithCf();
 var ErisScansSource = class extends BaseSource {
   id = "erisscans";
   name = "ErisScans";
@@ -133102,6 +133137,7 @@ var ErisScansSource = class extends BaseSource {
 };
 
 // src/sources/impl/manga/KitsuneDawn.ts
+init_fetchWithCf();
 var KitsuneDawnSource = class extends BaseSource {
   id = "kitsunedawn";
   name = "Kitsune Dawn";
@@ -133569,6 +133605,7 @@ var KitsuneDawnSource = class extends BaseSource {
 };
 
 // src/sources/impl/manga/LunaToons.ts
+init_fetchWithCf();
 var LunaToonsSource = class extends BaseSource {
   id = "lunatoons";
   name = "Luna Toons";
@@ -134072,6 +134109,7 @@ var LunaToonsSource = class extends BaseSource {
 
 // src/sources/impl/manga/Soraraw.ts
 var import_crypto3 = require("crypto");
+init_fetchWithCf();
 
 // src/sources/impl/manga/canva2Descramble.ts
 var CANVA2_QUERY = "sr_canva2";
@@ -134479,6 +134517,7 @@ var SorarawSource = class extends BaseSource {
 
 // src/sources/impl/manga/Mangarsw.ts
 var import_crypto4 = require("crypto");
+init_fetchWithCf();
 var PER_PAGE2 = 24;
 var THUMB_BASE2 = "https://i.mangaraw.lat";
 var IMAGE_CDN = "https://lh2.rawcontent.top";
@@ -134818,6 +134857,7 @@ var MangarswSource = class extends BaseSource {
 };
 
 // src/sources/impl/manga/Jmanga.ts
+init_fetchWithCf();
 var JmangaSource = class extends BaseSource {
   id = "jmanga";
   name = "JManga";
@@ -135183,9 +135223,223 @@ ${description}`.trim();
   }
 };
 
+// src/sources/impl/manga/Mangarw.ts
+var PER_PAGE3 = 24;
+var MangarwSource = class extends BaseSource {
+  id = "mangarw";
+  name = "Mangarw";
+  baseUrl = "https://mangarw.com";
+  DEFAULT_LANG = "ja";
+  absUrl(url) {
+    if (!url) return "";
+    if (url.startsWith("http")) return url;
+    if (url.startsWith("//")) return `https:${url}`;
+    return `${this.baseUrl}${url.startsWith("/") ? "" : "/"}${url}`;
+  }
+  cleanId(link) {
+    let id = (link || "").trim();
+    if (id.startsWith("http")) {
+      try {
+        id = new URL(id).pathname + (new URL(id).search || "");
+      } catch {
+      }
+    }
+    if (id.startsWith("/read?")) return id.split("#")[0];
+    if (!id.startsWith("/")) id = `/${id}`;
+    return id.replace(/\/+$/, "").split("#")[0] || "/";
+  }
+  imgSrc($el) {
+    return ($el.attr("data-src") || $el.attr("data-lazy-src") || $el.attr("src") || "").trim();
+  }
+  parseChapterNumber(text3) {
+    const s = String(text3 || "");
+    const m = s.match(/第\s*(\d+(?:\.\d+)?)\s*話/) || s.match(/chapter[\s_-]*(\d+(?:\.\d+)?)/i) || s.match(/\bch\.?\s*(\d+(?:\.\d+)?)/i) || s.match(/(\d+(?:\.\d+)?)/);
+    return m ? parseFloat(m[1]) : 0;
+  }
+  statusFromText(text3) {
+    const t = (text3 || "").toLowerCase();
+    if (/完結|completed|complete|finished/.test(t)) return "Completed";
+    if (/hiatus|休載/.test(t)) return "Hiatus";
+    if (/進行中|ongoing|serializing|連載/.test(t)) return "Ongoing";
+    return "Ongoing";
+  }
+  parseMangaCards($2, limit = PER_PAGE3) {
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    $2('a[href*="/manga/"]').each((_, el) => {
+      if (out.length >= limit) return;
+      const $a = $2(el);
+      const href = $a.attr("href") || "";
+      if (!href || !/\/manga\/[^/]+\/\d+/.test(href)) return;
+      const id = this.cleanId(href);
+      if (seen.has(id)) return;
+      seen.add(id);
+      let title = $a.find('h3, h4, .title, [class*="title"]').first().text().trim() || $a.attr("title") || "";
+      if (!title || /^\d/.test(title) || title.length < 2) {
+        const texts = $a.find("*").addBack().contents().filter(function() {
+          return this.type === "text";
+        }).map((_2, n2) => $2(n2).text().trim()).get().filter((t) => t.length > 1 && !/^\d+[KkMm]?$/.test(t));
+        title = texts.sort((a, b) => b.length - a.length)[0] || title;
+      }
+      title = title.replace(/\s*Raw\s*(Free)?$/i, "").replace(/\s+/g, " ").trim();
+      if (!title) return;
+      const $img = $a.find("img").first();
+      const cover = this.absUrl(this.imgSrc($img));
+      let latestChapter;
+      const badgeText = $a.find('[class*="chapter"], [class*="ep"], .badge, span').first().text().trim() || $a.parent().find('[class*="chapter"]').first().text().trim();
+      const n = this.parseChapterNumber(badgeText);
+      if (n > 0) latestChapter = n;
+      out.push({
+        id,
+        title,
+        cover,
+        sourceId: this.id,
+        type: "manga",
+        status: "Ongoing",
+        latestChapter,
+        lang: this.DEFAULT_LANG
+      });
+    });
+    return out;
+  }
+  async getLatestManga(page, _opts) {
+    const p = Math.max(1, Number(page) || 1);
+    if (p === 1) {
+      try {
+        const html4 = await this.fetchHtml("/");
+        const $3 = load(html4);
+        const cards = this.parseMangaCards($3, PER_PAGE3);
+        if (cards.length >= 12) return cards.slice(0, PER_PAGE3);
+      } catch {
+      }
+    }
+    const path = p <= 1 ? "/browse?sort=latest" : `/browse?sort=latest&page=${p}`;
+    const html3 = await this.fetchHtml(path);
+    const $2 = load(html3);
+    return this.parseMangaCards($2, PER_PAGE3);
+  }
+  async searchManga(query, opts) {
+    const q = String(query || "").trim();
+    if (!q) return [];
+    const page = Math.max(1, Number(opts?.page) || 1);
+    const path = page <= 1 ? `/browse?q=${encodeURIComponent(q)}` : `/browse?q=${encodeURIComponent(q)}&page=${page}`;
+    const html3 = await this.fetchHtml(path);
+    const $2 = load(html3);
+    return this.parseMangaCards($2, PER_PAGE3);
+  }
+  async getMangaDetails(mangaId, _opts) {
+    const id = this.cleanId(mangaId);
+    const path = id.startsWith("/manga/") ? id : `/manga/${id}`;
+    const html3 = await this.fetchHtml(path);
+    const $2 = load(html3);
+    let title = $2("h1").first().text().trim() || $2("title").text().split("|")[0]?.trim() || "";
+    title = title.replace(/\s*Raw\s*(Free)?$/i, "").replace(/【.*?】/g, "").replace(/\s+/g, " ").trim();
+    const cover = this.absUrl($2('meta[property="og:image"]').attr("content") || "") || this.absUrl(this.imgSrc($2('img[src*="cover"], img[data-src*="cover"]').first())) || this.absUrl(this.imgSrc($2("img").first()));
+    let description = $2('meta[property="og:description"]').attr("content") || $2('meta[name="description"]').attr("content") || "";
+    description = description.replace(/\s+/g, " ").trim();
+    const genres = [];
+    const seenGenre = /* @__PURE__ */ new Set();
+    try {
+      const ld = $2('script[type="application/ld+json"]').first().html();
+      if (ld) {
+        const data2 = JSON.parse(ld);
+        const list = data2["@graph"]?.find((g) => Array.isArray(g.genre))?.genre || data2.genre || [];
+        for (const g of list) {
+          const name = String(g).trim();
+          if (name && !seenGenre.has(name)) {
+            seenGenre.add(name);
+            genres.push(name);
+          }
+        }
+      }
+    } catch {
+    }
+    $2('a[href*="genres="], a[href*="/genre/"]').each((_, el) => {
+      const name = $2(el).text().trim();
+      if (name && name.length < 30 && !seenGenre.has(name)) {
+        seenGenre.add(name);
+        genres.push(name);
+      }
+    });
+    const statusText = $2('[class*="status"], .status').first().text().trim() || $2("body").text().match(/進行中|完結|Ongoing|Completed/i)?.[0] || "";
+    const status = this.statusFromText(statusText);
+    const chapters = [];
+    const seenCh = /* @__PURE__ */ new Set();
+    $2('a[href*="/read?id="], a[href*="read?id="]').each((_, el) => {
+      const $a = $2(el);
+      const href = $a.attr("href") || "";
+      if (!href.includes("read?id=")) return;
+      const chId = this.cleanId(href);
+      if (seenCh.has(chId)) return;
+      seenCh.add(chId);
+      const titleText = $a.attr("title") || $a.find('h4, .chapter-title, [class*="title"]').first().text().trim() || $a.text().replace(/\s+/g, " ").trim();
+      const number = this.parseChapterNumber(titleText) || this.parseChapterNumber(
+        $a.find("span").first().text() || $a.parent().attr("data-chapter-title") || ""
+      );
+      const dateText = $a.find("span").filter((_2, s) => /\d{4}/.test($2(s).text())).last().text().trim() || void 0;
+      if (number <= 0 && !titleText) return;
+      chapters.push({
+        id: chId,
+        title: titleText || `Chapter ${number}`,
+        number: number || chapters.length + 1,
+        date: dateText,
+        lang: this.DEFAULT_LANG
+      });
+    });
+    chapters.sort((a, b) => b.number - a.number);
+    const latestChapter = chapters.length > 0 ? chapters[0].number : void 0;
+    return {
+      id: path.startsWith("/") ? path : `/${path}`,
+      title: title || path,
+      cover,
+      sourceId: this.id,
+      type: "manga",
+      status,
+      latestChapter,
+      lang: this.DEFAULT_LANG,
+      description,
+      authors: [],
+      genres,
+      chapters
+    };
+  }
+  async getChapterPages(chapterId) {
+    const id = this.cleanId(chapterId);
+    const path = id.includes("read?") ? id : `/read?id=${id.replace(/^\//, "")}`;
+    const html3 = await this.fetchHtml(path);
+    const $2 = load(html3);
+    const pages = [];
+    const seen = /* @__PURE__ */ new Set();
+    $2("img").each((_, el) => {
+      const src = this.imgSrc($2(el));
+      if (!src) return;
+      const abs = this.absUrl(src);
+      if (!abs || seen.has(abs) || /logo|icon|avatar|banner|ads?|pixel|1x1|spacer/i.test(abs)) {
+        return;
+      }
+      if (/storage\.mangabuzz|cdn\.|library\/|\.webp|\.jpg|\.jpeg|\.png/i.test(abs)) {
+        seen.add(abs);
+        pages.push(abs);
+      }
+    });
+    if (pages.length < 2) {
+      $2('img[src*="http"], img[data-src*="http"]').each((_, el) => {
+        const src = this.imgSrc($2(el));
+        const abs = this.absUrl(src);
+        if (abs && !seen.has(abs) && abs.length > 30) {
+          seen.add(abs);
+          pages.push(abs);
+        }
+      });
+    }
+    return pages;
+  }
+};
+
 // src/sources/manga/index.ts
 var mangaSources = {
   jmanga: new JmangaSource(),
+  mangarw: new MangarwSource(),
   mangarsw: new MangarswSource(),
   soraraw: new SorarawSource(),
   lunatoons: new LunaToonsSource(),
@@ -138531,7 +138785,7 @@ var TinyTranslationSource = class extends BaseSource {
 
 // src/sources/impl/novel/Dragonholic.ts
 var API = "https://dragonholictranslations.com/wp-json/wp/v2";
-var PER_PAGE3 = 24;
+var PER_PAGE4 = 24;
 var CH_PER_PAGE = 100;
 function absUrl8(href) {
   if (!href) return "";
@@ -138668,7 +138922,7 @@ var DragonholicSource = class extends BaseSource {
   async getLatestManga(page = 1) {
     const p = Math.max(1, page);
     const { data: data2 } = await this.apiGet(
-      `/series?page=${p}&per_page=${PER_PAGE3}&orderby=modified&order=desc&_embed=1&status=publish`
+      `/series?page=${p}&per_page=${PER_PAGE4}&orderby=modified&order=desc&_embed=1&status=publish`
     );
     if (!Array.isArray(data2)) return [];
     const enriched = await Promise.all(
@@ -138691,7 +138945,7 @@ var DragonholicSource = class extends BaseSource {
     const page = Math.max(1, opts?.page ?? 1);
     if (!q) return this.getLatestManga(page);
     const { data: data2 } = await this.apiGet(
-      `/series?search=${encodeURIComponent(q)}&page=${page}&per_page=${PER_PAGE3}&orderby=relevance&_embed=1&status=publish`
+      `/series?search=${encodeURIComponent(q)}&page=${page}&per_page=${PER_PAGE4}&orderby=relevance&_embed=1&status=publish`
     );
     if (!Array.isArray(data2)) return [];
     const enriched = await Promise.all(
@@ -139308,6 +139562,7 @@ var FlenserSource = class extends BaseSource {
 };
 
 // src/sources/impl/novel/SkyDemonOrder.ts
+init_fetchWithCf();
 var BASE = "https://skydemonorder.com";
 function absUrl10(href) {
   if (!href) return "";
@@ -144258,7 +144513,7 @@ var LazyGirlTranslationsSource = class extends ThemesiaSource {
 
 // src/sources/impl/novel/Curspe.ts
 var BASE6 = "https://curspe.com";
-var PER_PAGE4 = 24;
+var PER_PAGE5 = 24;
 function toAsciiDigits(s) {
   return String(s || "").replace(
     /[０-９]/g,
@@ -144345,7 +144600,7 @@ var CurspeSource = class extends BaseSource {
       const $2 = load(html3);
       const list = this.parseArchiveCards($2);
       console.log(`[curspe] latest page=${p} \u2192 ${list.length}`);
-      return list.slice(0, PER_PAGE4);
+      return list.slice(0, PER_PAGE5);
     } catch (e) {
       console.error("[curspe] getLatestManga", e);
       return [];
@@ -144395,7 +144650,7 @@ var CurspeSource = class extends BaseSource {
         });
       }
       console.log(`[curspe] search "${q}" page=${page} \u2192 ${list.length}`);
-      return list.slice(0, PER_PAGE4);
+      return list.slice(0, PER_PAGE5);
     } catch (e) {
       console.error("[curspe] searchManga", e);
       return [];
@@ -144770,7 +145025,7 @@ var RedPandaTranslationsSource = class extends ThemesiaSource {
 
 // src/sources/impl/novel/SkyNovelVault.ts
 var BASE7 = "https://skynovelvault.com";
-var PER_PAGE5 = 24;
+var PER_PAGE6 = 24;
 function absUrl18(href) {
   if (!href) return "";
   const h = String(href).trim();
@@ -144831,8 +145086,8 @@ var SkyNovelVaultSource = class extends BaseSource {
   async getLatestManga(page = 1) {
     const all = await this.parseHomepage().catch(() => []);
     if (all.length >= 6) {
-      const start = (Math.max(1, page) - 1) * PER_PAGE5;
-      return all.slice(start, start + PER_PAGE5);
+      const start = (Math.max(1, page) - 1) * PER_PAGE6;
+      return all.slice(start, start + PER_PAGE6);
     }
     return this.parseCatalog(page);
   }
@@ -144931,8 +145186,8 @@ var SkyNovelVaultSource = class extends BaseSource {
           lang: "en"
         });
       });
-      const start = (Math.max(1, page) - 1) * PER_PAGE5;
-      return list.slice(start, start + PER_PAGE5);
+      const start = (Math.max(1, page) - 1) * PER_PAGE6;
+      return list.slice(start, start + PER_PAGE6);
     } catch (e) {
       console.error("[skynovelvault] catalog", page, e);
       return [];
@@ -145689,8 +145944,9 @@ var DobyTranslationsSource = class extends ThemesiaSource {
 };
 
 // src/sources/impl/novel/RaysVault.ts
+init_fetchWithCf();
 var BASE9 = "https://raysvault.com";
-var PER_PAGE6 = 24;
+var PER_PAGE7 = 24;
 function absUrl20(href) {
   if (!href) return "";
   const h = String(href).trim();
@@ -145766,7 +146022,7 @@ var RaysVaultSource = class extends BaseSource {
   async getLatestManga(page = 1) {
     if (page <= 1) {
       const home = await this.parseHomeLatest();
-      if (home.length) return home.slice(0, PER_PAGE6);
+      if (home.length) return home.slice(0, PER_PAGE7);
     }
     if (page > 1) return [];
     return this.parseHomeLatest();
@@ -146059,6 +146315,7 @@ var RaysVaultSource = class extends BaseSource {
 };
 
 // src/sources/impl/novel/HarishTranslation.ts
+init_fetchWithCf();
 var BASE10 = "https://translation.harish.id";
 function absUrl21(href) {
   if (!href) return "";
@@ -146351,6 +146608,7 @@ var HarishTranslationSource = class extends BaseSource {
 };
 
 // src/sources/impl/novel/NomadTranslations.ts
+init_fetchWithCf();
 var BASE11 = "https://nomad-translations.com";
 function absUrl22(href) {
   if (!href) return "";
@@ -146665,9 +146923,10 @@ var NomadTranslationsSource = class extends BaseSource {
 };
 
 // src/sources/impl/novel/WeTriedTLs.ts
+init_fetchWithCf();
 var SITE = "https://wetriedtls.com";
 var API4 = "https://api.wetriedtls.com";
-var PER_PAGE7 = 24;
+var PER_PAGE8 = 24;
 function cleanText8(s) {
   return (s || "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
 }
@@ -146739,7 +146998,7 @@ var WeTriedTLsSource = class extends BaseSource {
           all.push(m);
         }
       }
-      return all.slice(0, PER_PAGE7);
+      return all.slice(0, PER_PAGE8);
     }
     const batch = await this.fetchQueryPage(p + 1);
     return batch;
@@ -146927,6 +147186,7 @@ var WeTriedTLsSource = class extends BaseSource {
 };
 
 // src/sources/impl/novel/KaysTLs.ts
+init_fetchWithCf();
 var BASE12 = "https://kaystls.site";
 var BLOCKED = /* @__PURE__ */ new Set([
   "browse",
@@ -147735,9 +147995,9 @@ var StabbingWithASyringeSource = class extends BaseSource {
       const tag = (node.tagName || node.name || "").toLowerCase();
       if (tag === "h2" || tag === "h3" || tag === "h4") {
         const ht = cleanText10(el.text());
-        const vm2 = ht.match(/(?:volume|vol\.?)\s*(\d+)/i) || ht.match(/\bv\s*(\d+)\b/i);
-        if (vm2) {
-          currentVol = parseInt(vm2[1], 10);
+        const vm = ht.match(/(?:volume|vol\.?)\s*(\d+)/i) || ht.match(/\bv\s*(\d+)\b/i);
+        if (vm) {
+          currentVol = parseInt(vm[1], 10);
         } else if (/prologue/i.test(ht)) {
           currentVol = 0;
         } else if (/extra|side\s*story/i.test(ht)) {
@@ -148447,6 +148707,7 @@ var ZeusTranslationsSource = class extends BaseSource {
 };
 
 // src/sources/impl/novel/Drowsic.ts
+init_fetchWithCf();
 var BASE15 = "https://drowsic.com";
 function absUrl26(href) {
   if (!href) return "";
@@ -152320,6 +152581,7 @@ var WordExcerptSource = class extends BaseSource {
 };
 
 // src/sources/impl/novel/SaiHiroto.ts
+init_fetchWithCf();
 var PAGE_SIZE10 = 24;
 var META_LABELS = /* @__PURE__ */ new Set([
   "chapter",
@@ -152766,6 +153028,7 @@ var SaiHirotoSource = class extends BaseSource {
 };
 
 // src/sources/impl/novel/AkkNovel.ts
+init_fetchWithCf();
 function absUrl34(base, href) {
   if (!href) return "";
   if (href.startsWith("//")) return `https:${href}`;
@@ -153348,6 +153611,7 @@ var AkkNovelSource = class extends BaseSource {
 };
 
 // src/sources/impl/novel/NhvNovels.ts
+init_fetchWithCf();
 var PAGE_SIZE11 = 24;
 function absUrl35(base, href) {
   if (!href) return "";
@@ -153846,6 +154110,7 @@ var NhvNovelsSource = class extends BaseSource {
 };
 
 // src/sources/impl/novel/ZkyTL.ts
+init_fetchWithCf();
 var PAGE_SIZE12 = 24;
 var SERIES_CATALOG = [
   {
@@ -154317,6 +154582,7 @@ var OssanTLSource = class extends ThemesiaSource {
 };
 
 // src/sources/impl/novel/StarlitTales.ts
+init_fetchWithCf();
 var SITE2 = "https://starlit-tales.com";
 var API5 = "https://api.starlit-tales.com";
 var PAGE_SIZE13 = 24;
@@ -154683,6 +154949,7 @@ var StarlitTalesSource = class extends BaseSource {
 };
 
 // src/sources/impl/novel/SekaiTranslations.ts
+init_fetchWithCf();
 var SITE3 = "https://sekaitranslations.com";
 var CONVEX = "https://elated-cardinal-622.convex.cloud";
 var PAGE_SIZE14 = 24;
@@ -155051,6 +155318,7 @@ var SekaiTranslationsSource = class extends BaseSource {
 };
 
 // src/sources/impl/novel/NoBadNovel.ts
+init_fetchWithCf();
 var BASE18 = "https://www.nobadnovel.com";
 var PAGE_SIZE15 = 24;
 function absUrl37(base, href) {
@@ -155449,7 +155717,7 @@ var NoiceTranslationsSource = class extends MadaraNovelSource {
 
 // src/sources/impl/novel/TigerTranslations.ts
 var BASE19 = "https://tigertranslations.org";
-var PER_PAGE8 = 24;
+var PER_PAGE9 = 24;
 function absUrl38(href) {
   if (!href) return "";
   const h = String(href).trim();
@@ -155619,7 +155887,7 @@ var TigerTranslationsSource = class extends BaseSource {
           if (match.cover) item.cover = match.cover;
         }
       }
-      return list.slice(0, PER_PAGE8);
+      return list.slice(0, PER_PAGE9);
     } catch (e) {
       console.error("[tigertranslations] latest", page, e);
       return [];
@@ -155702,8 +155970,8 @@ var TigerTranslationsSource = class extends BaseSource {
         console.error("[tigertranslations] search", e);
       }
     }
-    const start = (page - 1) * PER_PAGE8;
-    return hits.slice(start, start + PER_PAGE8);
+    const start = (page - 1) * PER_PAGE9;
+    return hits.slice(start, start + PER_PAGE9);
   }
   async getMangaDetails(mangaId) {
     let path = pathOnly36(mangaId);
@@ -155940,7 +156208,7 @@ var TigerTranslationsSource = class extends BaseSource {
 // src/sources/impl/novel/MythoriaTales.ts
 var BASE20 = "https://www.mythoriatales.com";
 var API6 = "https://endpoint.mythoriatales.com";
-var PER_PAGE9 = 24;
+var PER_PAGE10 = 24;
 var CHAPTER_ACTION_ID = "6057a758574533cff84d58cadf9a12e5f15a75e6d8";
 function pathOnly37(href) {
   try {
@@ -156087,7 +156355,7 @@ var MythoriaTalesSource = class extends BaseSource {
   async getLatestManga(page = 1) {
     const p = Math.max(1, page);
     try {
-      const res = await this.apiGet(`/series/public/all?page=${p}&limit=${PER_PAGE9}&sort=updated`);
+      const res = await this.apiGet(`/series/public/all?page=${p}&limit=${PER_PAGE10}&sort=updated`);
       const items = res.data?.data || [];
       return items.filter((s) => s?.slug).map((s) => this.mapBrief(s));
     } catch (e) {
@@ -156102,7 +156370,7 @@ var MythoriaTalesSource = class extends BaseSource {
     try {
       const hits = [];
       const seen = /* @__PURE__ */ new Set();
-      for (let p = 1; p <= 5 && hits.length < page * PER_PAGE9; p++) {
+      for (let p = 1; p <= 5 && hits.length < page * PER_PAGE10; p++) {
         const res = await this.apiGet(`/series/public/all?page=${p}&limit=50&sort=updated`);
         const items = res.data?.data || [];
         if (!items.length) break;
@@ -156116,8 +156384,8 @@ var MythoriaTalesSource = class extends BaseSource {
         }
         if ((res.data?.totalPages || 1) <= p) break;
       }
-      const start = (page - 1) * PER_PAGE9;
-      return hits.slice(start, start + PER_PAGE9);
+      const start = (page - 1) * PER_PAGE10;
+      return hits.slice(start, start + PER_PAGE10);
     } catch (e) {
       console.error("[mythoriatales] search", e);
       return [];
@@ -156277,9 +156545,10 @@ var MythoriaTalesSource = class extends BaseSource {
 };
 
 // src/sources/impl/novel/MilousArchive.ts
+init_fetchWithCf();
 var BASE21 = "https://milousarchive.com";
 var API7 = `${BASE21}/wp-json/wp/v2`;
-var PER_PAGE10 = 24;
+var PER_PAGE11 = 24;
 var CACHE_MS = 60 * 6e4;
 function pathOnly38(href) {
   try {
@@ -156596,7 +156865,7 @@ var MilousArchiveSource = class _MilousArchiveSource extends BaseSource {
         }
         return;
       }
-      if (list.length >= PER_PAGE10) return;
+      if (list.length >= PER_PAGE11) return;
       seen.add(p);
       list.push({
         id: p,
@@ -156611,7 +156880,7 @@ var MilousArchiveSource = class _MilousArchiveSource extends BaseSource {
     for (const item of list) {
       if (!item.cover) item.cover = coverByPath.get(item.id) || "";
     }
-    return list.slice(0, PER_PAGE10);
+    return list.slice(0, PER_PAGE11);
   }
   async getLatestManga(page = 1) {
     const p = Math.max(1, page);
@@ -156680,10 +156949,10 @@ var MilousArchiveSource = class _MilousArchiveSource extends BaseSource {
           status: "Ongoing",
           ...num > 0 && num < 1e4 ? { latestChapter: Math.floor(num) } : {}
         });
-        if (list.length >= PER_PAGE10) break;
+        if (list.length >= PER_PAGE11) break;
       }
       console.log(`[milousarchive] latest from API page=${p} n=${list.length}`);
-      return list.slice(0, PER_PAGE10);
+      return list.slice(0, PER_PAGE11);
     } catch (e) {
       console.error("[milousarchive] latest", e);
       return [];
@@ -156718,8 +156987,8 @@ var MilousArchiveSource = class _MilousArchiveSource extends BaseSource {
           latestChapter: c.count
         });
       }
-      const start = (page - 1) * PER_PAGE10;
-      return hits.slice(start, start + PER_PAGE10);
+      const start = (page - 1) * PER_PAGE11;
+      return hits.slice(start, start + PER_PAGE11);
     } catch (e) {
       console.error("[milousarchive] search", e);
       return [];
@@ -157041,7 +157310,7 @@ var TangerineArchive_default = TangerineArchiveSource;
 
 // src/sources/impl/novel/CrimsonScrolls.ts
 var BASE22 = "https://crimsonscrolls.net";
-var PER_PAGE11 = 24;
+var PER_PAGE12 = 24;
 function absUrl39(href) {
   if (!href) return "";
   if (href.startsWith("//")) return `https:${href}`;
@@ -157176,11 +157445,11 @@ var CrimsonScrollsSource = class extends BaseSource {
         const home = await this.fetchHtml("/");
         const list = this.parseNovelCards(home);
         console.log(`[crimsonscrolls] latest page=1 n=${list.length}`);
-        return list.slice(0, PER_PAGE11);
+        return list.slice(0, PER_PAGE12);
       }
       const html3 = await this.fetchHtml("/novels/");
       const all = this.parseNovelCards(html3);
-      return all.slice((p - 1) * PER_PAGE11, p * PER_PAGE11);
+      return all.slice((p - 1) * PER_PAGE12, p * PER_PAGE12);
     } catch (e) {
       console.error("[crimsonscrolls] latest", e);
       return [];
@@ -157275,7 +157544,7 @@ var CrimsonScrollsSource = class extends BaseSource {
         const ql = q.toLowerCase();
         list = all.filter((m) => m.title.toLowerCase().includes(ql));
       }
-      return list.slice(0, PER_PAGE11);
+      return list.slice(0, PER_PAGE12);
     } catch (e) {
       console.error("[crimsonscrolls] search", e);
       return [];
@@ -157454,8 +157723,9 @@ var CrimsonScrollsSource = class extends BaseSource {
 var CrimsonScrolls_default = CrimsonScrollsSource;
 
 // src/sources/impl/novel/FlyOnTheWalls.ts
+init_fetchWithCf();
 var BASE23 = "https://flyonthewalls.blog";
-var PER_PAGE12 = 24;
+var PER_PAGE13 = 24;
 function absUrl40(href) {
   if (!href) return "";
   if (href.startsWith("//")) return `https:${href}`;
@@ -157544,7 +157814,7 @@ var FlyOnTheWallsSource = class extends BaseSource {
             if (seen.has(m.id)) continue;
             seen.add(m.id);
             list2.push(m);
-            if (list2.length >= PER_PAGE12) break;
+            if (list2.length >= PER_PAGE13) break;
           }
         } catch (e) {
           console.warn(
@@ -157556,14 +157826,14 @@ var FlyOnTheWallsSource = class extends BaseSource {
           "/?s=&post_type=fcn_story",
           "/page/2/?s=&post_type=fcn_story"
         ]) {
-          if (list2.length >= PER_PAGE12) break;
+          if (list2.length >= PER_PAGE13) break;
           try {
             const html4 = await this.fetchHtml(archivePath);
             for (const m of this.parseStoryCards(html4)) {
               if (seen.has(m.id)) continue;
               seen.add(m.id);
               list2.push(m);
-              if (list2.length >= PER_PAGE12) break;
+              if (list2.length >= PER_PAGE13) break;
             }
           } catch (e) {
             console.warn(
@@ -157573,13 +157843,13 @@ var FlyOnTheWallsSource = class extends BaseSource {
           }
         }
         console.log(`[flyonthewalls] latest page=1 n=${list2.length}`);
-        return list2.slice(0, PER_PAGE12);
+        return list2.slice(0, PER_PAGE13);
       }
       const path = p <= 1 ? "/?s=&post_type=fcn_story" : `/page/${p}/?s=&post_type=fcn_story`;
       const html3 = await this.fetchHtml(path);
       const list = this.parseStoryCards(html3);
       console.log(`[flyonthewalls] latest page=${p} n=${list.length}`);
-      return list.slice(0, PER_PAGE12);
+      return list.slice(0, PER_PAGE13);
     } catch (e) {
       console.error("[flyonthewalls] latest", e);
       return [];
@@ -157664,7 +157934,7 @@ var FlyOnTheWallsSource = class extends BaseSource {
       console.log(
         `[flyonthewalls] search "${q}" page=${page} n=${list.length}`
       );
-      return list.slice(0, PER_PAGE12);
+      return list.slice(0, PER_PAGE13);
     } catch (e) {
       console.error("[flyonthewalls] search", e);
       return [];
@@ -157917,6 +158187,7 @@ var FlyOnTheWallsSource = class extends BaseSource {
 var FlyOnTheWalls_default = FlyOnTheWallsSource;
 
 // src/sources/impl/novel/Sakuraze.ts
+init_fetchWithCf();
 var PAGE_SIZE16 = 24;
 var SUPABASE_URL2 = "https://hlzjslwrhabsxdskinwd.supabase.co";
 var SUPABASE_ANON_KEY2 = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhsempzbHdyaGFic3hkc2tpbndkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjE0ODYyNTEsImV4cCI6MjA3NzA2MjI1MX0._xpIADB4jDsXIGp92-sFTQW8KAbli-Lr99ggJ8DRyX8";
@@ -158158,6 +158429,7 @@ ${metaLines.join("\n")}` : metaLines.join("\n");
 };
 
 // src/sources/impl/novel/NovelsOcean.ts
+init_fetchWithCf();
 var PAGE_SIZE17 = 24;
 function esc2(s) {
   return encodeURIComponent(s);
@@ -158442,6 +158714,7 @@ var KnoxTSource = class extends ThemesiaSource {
 };
 
 // src/sources/impl/novel/EasternWordsmith.ts
+init_fetchWithCf();
 var PAGE_SIZE18 = 24;
 var BASE24 = "https://easternwordsmith.com";
 function absUrl41(href) {
@@ -158907,7 +159180,7 @@ var EasternWordsmithSource = class extends BaseSource {
 
 // src/sources/impl/novel/Puffberry.ts
 var BASE25 = "https://puffberry.top";
-var PER_PAGE13 = 24;
+var PER_PAGE14 = 24;
 function absUrl42(href) {
   if (!href) return "";
   const h = String(href).trim();
@@ -158980,7 +159253,7 @@ var PuffberrySource = class extends BaseSource {
     const pageNum = Math.max(1, page);
     if (pageNum <= 1) {
       const fromHome = await this.parseLatestUpdatesHome().catch(() => []);
-      if (fromHome.length >= 8) return fromHome.slice(0, PER_PAGE13);
+      if (fromHome.length >= 8) return fromHome.slice(0, PER_PAGE14);
       return this.fetchNovelsPage(1);
     }
     return this.fetchNovelsPage(pageNum);
@@ -159056,12 +159329,12 @@ var PuffberrySource = class extends BaseSource {
         });
       });
     }
-    if (list.length < PER_PAGE13) {
+    if (list.length < PER_PAGE14) {
       $2(".latest-stories .card, .small-card-block .card, .splide__slide .card").each((_, el) => {
         parseCard5(el);
       });
     }
-    return this.dedupeById(list).slice(0, PER_PAGE13);
+    return this.dedupeById(list).slice(0, PER_PAGE14);
   }
   async fetchNovelsPage(page) {
     const path = page <= 1 ? "/novels/" : `/novels/page/${page}/`;
@@ -159101,7 +159374,7 @@ var PuffberrySource = class extends BaseSource {
           ...latestChapter != null ? { latestChapter } : {}
         });
       });
-      return list.slice(0, PER_PAGE13);
+      return list.slice(0, PER_PAGE14);
     } catch (e) {
       console.error("[puffberry] fetchNovelsPage", page, e);
       return [];
@@ -159176,7 +159449,7 @@ var PuffberrySource = class extends BaseSource {
           });
         });
       }
-      return list.slice(0, PER_PAGE13);
+      return list.slice(0, PER_PAGE14);
     } catch (e) {
       console.error("[puffberry] search", e);
       return [];
@@ -159375,7 +159648,7 @@ function escapeHtml45(s) {
 
 // src/sources/impl/novel/MboogNovel.ts
 var BASE26 = "https://mboognovel.com";
-var PER_PAGE14 = 24;
+var PER_PAGE15 = 24;
 function absUrl43(href) {
   if (!href) return "";
   const h = String(href).trim();
@@ -159516,7 +159789,7 @@ var MboogNovelSource = class extends BaseSource {
         });
       });
     }
-    return list.slice(0, PER_PAGE14);
+    return list.slice(0, PER_PAGE15);
   }
   // ─── Search (client-side filter — server tidak support query) ─────────
   async searchManga(query, opts) {
@@ -159545,7 +159818,7 @@ var MboogNovelSource = class extends BaseSource {
       seen.add(item.id);
       list.push(item);
     }
-    return list.slice(0, PER_PAGE14);
+    return list.slice(0, PER_PAGE15);
   }
   // ─── Details + chapters ──────────────────────────────────────────────
   async getMangaDetails(mangaId) {
@@ -159644,7 +159917,7 @@ var MboogNovelSource = class extends BaseSource {
 
 // src/sources/impl/novel/Razure.ts
 var BASE27 = "https://razure.org";
-var PER_PAGE15 = 24;
+var PER_PAGE16 = 24;
 function absUrl44(href) {
   if (!href) return "";
   const h = String(href).trim();
@@ -159742,7 +160015,7 @@ var RazureSource = class extends BaseSource {
       seen.add(m.id);
       ordered.push(byId.get(m.id));
     }
-    return ordered.slice(0, PER_PAGE15);
+    return ordered.slice(0, PER_PAGE16);
   }
   pickCover(a, b) {
     const ok = (u) => !!u && /^https?:\/\//i.test(u) && !/placeholder|no[-_]?cover|default\.(jpg|png)/i.test(u);
@@ -159879,7 +160152,7 @@ var RazureSource = class extends BaseSource {
           });
         });
       }
-      return Array.from(byId.values()).slice(0, PER_PAGE15);
+      return Array.from(byId.values()).slice(0, PER_PAGE16);
     } catch (e) {
       console.error("[razure] fetchSeriesList", page, e);
       return [];
@@ -159948,7 +160221,7 @@ var RazureSource = class extends BaseSource {
           });
         });
       }
-      return list.slice(0, PER_PAGE15);
+      return list.slice(0, PER_PAGE16);
     } catch (e) {
       console.error("[razure] search", e);
       return [];
@@ -160203,7 +160476,7 @@ var EtherReadsSource = class extends ThemesiaSource {
 
 // src/sources/impl/novel/FreeWebNovel.ts
 var BASE28 = "https://freewebnovel.com";
-var PER_PAGE16 = 24;
+var PER_PAGE17 = 24;
 function absUrl45(href) {
   if (!href) return "";
   const h = String(href).trim();
@@ -160330,7 +160603,7 @@ var FreeWebNovelSource = class extends BaseSource {
     const pageNum = Math.max(1, page);
     if (pageNum <= 1) {
       const fromHome = await this.parseLatestHome().catch(() => []);
-      if (fromHome.length >= 8) return fromHome.slice(0, PER_PAGE16);
+      if (fromHome.length >= 8) return fromHome.slice(0, PER_PAGE17);
       return this.fetchLatestSort(1);
     }
     return this.fetchLatestSort(pageNum);
@@ -160392,7 +160665,7 @@ var FreeWebNovelSource = class extends BaseSource {
         ...latestChapter != null ? { latestChapter } : {}
       });
     });
-    return ordered.slice(0, PER_PAGE16);
+    return ordered.slice(0, PER_PAGE17);
   }
   async fetchLatestSort(page) {
     const path = page <= 1 ? "/sort/latest-release" : `/sort/latest-release/${page}`;
@@ -160467,7 +160740,7 @@ var FreeWebNovelSource = class extends BaseSource {
           });
         });
       }
-      return ordered.slice(0, PER_PAGE16);
+      return ordered.slice(0, PER_PAGE17);
     } catch (e) {
       console.error("[freewebnovel] fetchLatestSort", page, e);
       return [];
@@ -160505,7 +160778,7 @@ var FreeWebNovelSource = class extends BaseSource {
           lang: "en"
         });
       });
-      return ordered.slice(0, PER_PAGE16);
+      return ordered.slice(0, PER_PAGE17);
     } catch (e) {
       console.error("[freewebnovel] search", e);
       return [];
@@ -160730,7 +161003,7 @@ var FreeWebNovelSource = class extends BaseSource {
 var BASE29 = "https://genesistudio.com";
 var API8 = `${BASE29}/api`;
 var STORAGE = "https://api.genesistudio.com/storage/v1/object/public/directus";
-var PER_PAGE17 = 24;
+var PER_PAGE18 = 24;
 function coverUrl2(fileId, filename) {
   if (!fileId) return "";
   const name = filename || `${fileId}.jpg`;
@@ -160876,9 +161149,9 @@ var GenesisStudioSource = class extends BaseSource {
   // ─── Latest = Recently Updated ───────────────────────────────────────
   async getLatestManga(page = 1) {
     const pageNum = Math.max(1, page);
-    const limit = PER_PAGE17;
+    const limit = PER_PAGE18;
     const offset = (pageNum - 1) * limit;
-    const fetchLimit = Math.min(120, Math.max(PER_PAGE17 * 4, offset + limit * 2));
+    const fetchLimit = Math.min(120, Math.max(PER_PAGE18 * 4, offset + limit * 2));
     try {
       const [data2, allNovels] = await Promise.all([
         this.apiGet(`/api/chapters/recent?limit=${fetchLimit}&type=all`),
@@ -160910,7 +161183,7 @@ var GenesisStudioSource = class extends BaseSource {
       }
       let pageItems;
       if (pageNum === 1) {
-        pageItems = ordered.slice(0, PER_PAGE17);
+        pageItems = ordered.slice(0, PER_PAGE18);
       } else if (ordered.length <= offset) {
         pageItems = allNovels.slice(offset, offset + limit).map((n) => ({
           manga: this.mapNovelCard(n),
@@ -160924,8 +161197,8 @@ var GenesisStudioSource = class extends BaseSource {
       console.error("[genesistudio] getLatestManga", e);
       try {
         const all = await this.loadAllNovels();
-        const offset2 = (pageNum - 1) * PER_PAGE17;
-        const slice2 = all.slice(offset2, offset2 + PER_PAGE17);
+        const offset2 = (pageNum - 1) * PER_PAGE18;
+        const slice2 = all.slice(offset2, offset2 + PER_PAGE18);
         return this.attachActualTotals(
           slice2.map((n) => ({
             manga: this.mapNovelCard(n),
@@ -160949,8 +161222,8 @@ var GenesisStudioSource = class extends BaseSource {
       const author = String(n.author || "").toLowerCase();
       return title.includes(q) || slug.includes(q) || author.includes(q);
     });
-    const offset = (page - 1) * PER_PAGE17;
-    const slice2 = matched.slice(offset, offset + PER_PAGE17);
+    const offset = (page - 1) * PER_PAGE18;
+    const slice2 = matched.slice(offset, offset + PER_PAGE18);
     return this.attachActualTotals(
       slice2.map((n) => ({
         manga: this.mapNovelCard(n),
@@ -161113,7 +161386,7 @@ var GenesisStudioSource = class extends BaseSource {
 
 // src/sources/impl/novel/OpheliaScans.ts
 var BASE30 = "https://opheliascans.com";
-var PER_PAGE18 = 24;
+var PER_PAGE19 = 24;
 function absUrl46(href) {
   if (!href) return "";
   const h = String(href).trim();
@@ -161199,8 +161472,8 @@ var OpheliaScansSource = class extends BaseSource {
       const sorted = [...list].sort(
         (a, b) => (b.latestUpdatedAtTimestamp || 0) - (a.latestUpdatedAtTimestamp || 0)
       );
-      const offset = (pageNum - 1) * PER_PAGE18;
-      return sorted.slice(offset, offset + PER_PAGE18).map((x) => this.mapCard(x));
+      const offset = (pageNum - 1) * PER_PAGE19;
+      return sorted.slice(offset, offset + PER_PAGE19).map((x) => this.mapCard(x));
     } catch (e) {
       console.error("[opheliascans] getLatestManga", e);
       return [];
@@ -161218,8 +161491,8 @@ var OpheliaScansSource = class extends BaseSource {
       const author = String(x.author || "").toLowerCase();
       return title.includes(q) || id.includes(q) || author.includes(q);
     });
-    const offset = (page - 1) * PER_PAGE18;
-    return matched.slice(offset, offset + PER_PAGE18).map((x) => this.mapCard(x));
+    const offset = (page - 1) * PER_PAGE19;
+    return matched.slice(offset, offset + PER_PAGE19).map((x) => this.mapCard(x));
   }
   // ─── Details ─────────────────────────────────────────────────────────
   async getMangaDetails(mangaId) {
@@ -161400,7 +161673,7 @@ var OpheliaScansSource = class extends BaseSource {
 
 // src/sources/impl/novel/XianhuaTales.ts
 var BASE31 = "https://www.xianhuatales.com";
-var PER_PAGE19 = 24;
+var PER_PAGE20 = 24;
 function absUrl47(href) {
   if (!href) return "";
   const h = String(href).trim();
@@ -161479,7 +161752,7 @@ var XianhuaTalesSource = class extends BaseSource {
       if (pageNum <= 1) {
         const html1 = await this.fetchHtml("/novels?sort=updated");
         const list = this.parseNovelCards(html1);
-        if (list.length < PER_PAGE19) {
+        if (list.length < PER_PAGE20) {
           try {
             const html22 = await this.fetchHtml("/novels?sort=updated&page=2");
             const more = this.parseNovelCards(html22);
@@ -161488,17 +161761,17 @@ var XianhuaTalesSource = class extends BaseSource {
               if (seen.has(m.id)) continue;
               seen.add(m.id);
               list.push(m);
-              if (list.length >= PER_PAGE19) break;
+              if (list.length >= PER_PAGE20) break;
             }
           } catch {
           }
         }
-        return list.slice(0, PER_PAGE19);
+        return list.slice(0, PER_PAGE20);
       }
       const html3 = await this.fetchHtml(
         `/novels?sort=updated&page=${pageNum}`
       );
-      return this.parseNovelCards(html3).slice(0, PER_PAGE19);
+      return this.parseNovelCards(html3).slice(0, PER_PAGE20);
     } catch (e) {
       console.error("[xianhuatales] getLatestManga", e);
       return [];
@@ -161609,7 +161882,7 @@ var XianhuaTalesSource = class extends BaseSource {
     const path = page <= 1 ? `/novels?q=${encodeURIComponent(q)}` : `/novels?q=${encodeURIComponent(q)}&page=${page}`;
     try {
       const html3 = await this.fetchHtml(path);
-      return this.parseNovelCards(html3).slice(0, PER_PAGE19);
+      return this.parseNovelCards(html3).slice(0, PER_PAGE20);
     } catch (e) {
       console.error("[xianhuatales] search", e);
       return [];
@@ -161797,7 +162070,7 @@ var XianhuaTalesSource = class extends BaseSource {
 
 // src/sources/impl/novel/ReadGon.ts
 var BASE32 = "https://readgon.com";
-var PER_PAGE20 = 24;
+var PER_PAGE21 = 24;
 function absUrl48(href) {
   if (!href) return "";
   const h = String(href).trim();
@@ -161872,7 +162145,7 @@ var ReadGonSource = class extends BaseSource {
     try {
       const html3 = await this.fetchHtml(path);
       const list = this.parseStoryCards(html3);
-      if (pageNum <= 1 && list.length < PER_PAGE20) {
+      if (pageNum <= 1 && list.length < PER_PAGE21) {
         try {
           const html22 = await this.fetchHtml("/stories/page/2/");
           const more = this.parseStoryCards(html22);
@@ -161881,12 +162154,12 @@ var ReadGonSource = class extends BaseSource {
             if (seen.has(m.id)) continue;
             seen.add(m.id);
             list.push(m);
-            if (list.length >= PER_PAGE20) break;
+            if (list.length >= PER_PAGE21) break;
           }
         } catch {
         }
       }
-      return list.slice(0, PER_PAGE20);
+      return list.slice(0, PER_PAGE21);
     } catch (e) {
       console.error("[readgon] getLatestManga", e);
       return [];
@@ -161985,7 +162258,7 @@ var ReadGonSource = class extends BaseSource {
     const path = page <= 1 ? `/?s=${encodeURIComponent(q)}` : `/?s=${encodeURIComponent(q)}&paged=${page}`;
     try {
       const html3 = await this.fetchHtml(path);
-      return this.parseStoryCards(html3).slice(0, PER_PAGE20);
+      return this.parseStoryCards(html3).slice(0, PER_PAGE21);
     } catch (e) {
       console.error("[readgon] search", e);
       return [];
@@ -162197,7 +162470,7 @@ var ReadGonSource = class extends BaseSource {
 
 // src/sources/impl/novel/KJNovels.ts
 var BASE33 = "https://kjnovels.com";
-var PER_PAGE21 = 24;
+var PER_PAGE22 = 24;
 function absUrl49(href) {
   if (!href) return "";
   const h = String(href).trim();
@@ -162276,8 +162549,8 @@ var KJNovelsSource = class extends BaseSource {
         } catch {
         }
       }
-      const start = (pageNum - 1) * PER_PAGE21;
-      return ordered.slice(start, start + PER_PAGE21);
+      const start = (pageNum - 1) * PER_PAGE22;
+      return ordered.slice(start, start + PER_PAGE22);
     } catch (e) {
       console.error("[kjnovels] getLatestManga", e);
       return [];
@@ -162369,7 +162642,7 @@ var KJNovelsSource = class extends BaseSource {
       const html3 = await this.fetchHtml(
         `/search?q=${encodeURIComponent(q)}`
       );
-      return this.parseNovelCards(html3).slice(0, PER_PAGE21);
+      return this.parseNovelCards(html3).slice(0, PER_PAGE22);
     } catch (e) {
       console.error("[kjnovels] search", e);
       const all = await this.getLatestManga(1);
@@ -162562,7 +162835,7 @@ var KJNovelsSource = class extends BaseSource {
 
 // src/sources/impl/novel/BaiLianTales.ts
 var BASE34 = "https://bailiantales.com";
-var PER_PAGE22 = 24;
+var PER_PAGE23 = 24;
 function absUrl50(href) {
   if (!href) return "";
   const h = String(href).trim();
@@ -162635,7 +162908,7 @@ var BaiLianTalesSource = class extends BaseSource {
     const path = pageNum <= 1 ? "/" : `/page/${pageNum}/`;
     try {
       const html3 = await this.fetchHtml(path);
-      return this.parseNovelCards(html3).slice(0, PER_PAGE22);
+      return this.parseNovelCards(html3).slice(0, PER_PAGE23);
     } catch (e) {
       console.error("[bailiantales] getLatestManga", e);
       return [];
@@ -162765,7 +163038,7 @@ var BaiLianTalesSource = class extends BaseSource {
     try {
       const html3 = await this.fetchHtml(path);
       const list = this.parseNovelCards(html3);
-      if (list.length) return list.slice(0, PER_PAGE22);
+      if (list.length) return list.slice(0, PER_PAGE23);
     } catch (e) {
       console.error("[bailiantales] search", e);
     }
@@ -163024,7 +163297,7 @@ var BaiLianTalesSource = class extends BaseSource {
 
 // src/sources/impl/novel/NightjarReads.ts
 var BASE35 = "https://nightjarreads.com";
-var PER_PAGE23 = 24;
+var PER_PAGE24 = 24;
 function absUrl51(href) {
   if (!href) return "";
   const h = String(href).trim().replace(/\\+/g, "");
@@ -163109,8 +163382,8 @@ var NightjarReadsSource = class extends BaseSource {
         } catch {
         }
       }
-      const start = (pageNum - 1) * PER_PAGE23;
-      return ordered.slice(start, start + PER_PAGE23);
+      const start = (pageNum - 1) * PER_PAGE24;
+      return ordered.slice(start, start + PER_PAGE24);
     } catch (e) {
       console.error("[nightjarreads] getLatestManga", e);
       return [];
@@ -163239,7 +163512,7 @@ var NightjarReadsSource = class extends BaseSource {
         `/browse?q=${encodeURIComponent(q)}`
       );
       const list = this.parseNovelCards(html3);
-      if (list.length) return list.slice(0, PER_PAGE23);
+      if (list.length) return list.slice(0, PER_PAGE24);
     } catch {
     }
     const all = await this.getLatestManga(1);
@@ -163474,8 +163747,9 @@ var NoveoStoriesSource = class extends ThemesiaSource {
 };
 
 // src/sources/impl/novel/LittlePandaTranslations.ts
+init_fetchWithCf();
 var BASE36 = "https://littlepandatranslations.com";
-var PER_PAGE24 = 24;
+var PER_PAGE25 = 24;
 function absUrl52(href) {
   if (!href) return "";
   if (href.startsWith("//")) return `https:${href}`;
@@ -163573,7 +163847,7 @@ var LittlePandaTranslationsSource = class extends BaseSource {
             String(e).slice(0, 80)
           );
         }
-        for (let sp = 1; list.length < PER_PAGE24 && sp <= 4; sp++) {
+        for (let sp = 1; list.length < PER_PAGE25 && sp <= 4; sp++) {
           const path = sp === 1 ? "/?s=&post_type=fcn_story" : `/page/${sp}/?s=&post_type=fcn_story`;
           try {
             absorb(await this.fetchHtml(path));
@@ -163587,7 +163861,7 @@ var LittlePandaTranslationsSource = class extends BaseSource {
         }
       } else {
         const startSite = (p - 1) * 3 + 1;
-        for (let sp = startSite; list.length < PER_PAGE24 && sp < startSite + 4; sp++) {
+        for (let sp = startSite; list.length < PER_PAGE25 && sp < startSite + 4; sp++) {
           const path = sp === 1 ? "/?s=&post_type=fcn_story" : `/page/${sp}/?s=&post_type=fcn_story`;
           try {
             const before2 = list.length;
@@ -163599,7 +163873,7 @@ var LittlePandaTranslationsSource = class extends BaseSource {
         }
       }
       console.log(`[littlepanda] latest page=${p} n=${list.length}`);
-      return list.slice(0, PER_PAGE24);
+      return list.slice(0, PER_PAGE25);
     } catch (e) {
       console.error("[littlepanda] latest", e);
       return [];
@@ -163767,7 +164041,7 @@ var LittlePandaTranslationsSource = class extends BaseSource {
       console.log(
         `[littlepanda] search "${q}" page=${page} n=${list.length}`
       );
-      return list.slice(0, PER_PAGE24);
+      return list.slice(0, PER_PAGE25);
     } catch (e) {
       console.error("[littlepanda] search", e);
       return [];
@@ -163978,8 +164252,9 @@ var LittlePandaTranslationsSource = class extends BaseSource {
 var LittlePandaTranslations_default = LittlePandaTranslationsSource;
 
 // src/sources/impl/novel/MzNovels.ts
+init_fetchWithCf();
 var BASE37 = "https://www.mznovels.com";
-var PER_PAGE25 = 24;
+var PER_PAGE26 = 24;
 function absUrl53(href) {
   if (!href) return "";
   const h = String(href).trim().replace(/\n/g, "");
@@ -164086,7 +164361,7 @@ var MzNovelsSource = class extends BaseSource {
         } catch (e) {
           console.warn("[mznovels] home", String(e).slice(0, 80));
         }
-        if (list.length < PER_PAGE25) {
+        if (list.length < PER_PAGE26) {
           try {
             absorb(
               this.parseLatestUpdatesPage(
@@ -164107,7 +164382,7 @@ var MzNovelsSource = class extends BaseSource {
         absorb(this.parseLatestUpdatesPage(html3));
       }
       console.log(`[mznovels] latest page=${p} n=${list.length}`);
-      return list.slice(0, PER_PAGE25);
+      return list.slice(0, PER_PAGE26);
     } catch (e) {
       console.error("[mznovels] latest", e);
       return [];
@@ -164264,7 +164539,7 @@ var MzNovelsSource = class extends BaseSource {
       const html3 = await this.fetchHtml(path);
       const list = this.parseSearchResults(html3);
       console.log(`[mznovels] search "${q}" n=${list.length}`);
-      return list.slice(0, PER_PAGE25);
+      return list.slice(0, PER_PAGE26);
     } catch (e) {
       console.error("[mznovels] search", e);
       return [];
@@ -164470,8 +164745,9 @@ var MzNovelsSource = class extends BaseSource {
 var MzNovels_default = MzNovelsSource;
 
 // src/sources/impl/novel/ZirusMusings.ts
+init_fetchWithCf();
 var BASE38 = "https://zirusmusings.net";
-var PER_PAGE26 = 24;
+var PER_PAGE27 = 24;
 function absUrl54(href) {
   if (!href) return "";
   const h = String(href).trim();
@@ -164588,11 +164864,11 @@ var ZirusMusingsSource = class extends BaseSource {
         }
       } else {
         const all = this.parseSeriesCatalog(await this.fetchHtml("/series"));
-        const start = (p - 1) * PER_PAGE26;
-        return all.slice(start, start + PER_PAGE26);
+        const start = (p - 1) * PER_PAGE27;
+        return all.slice(start, start + PER_PAGE27);
       }
       console.log(`[zirus] latest page=${p} n=${list.length}`);
-      return list.slice(0, PER_PAGE26);
+      return list.slice(0, PER_PAGE27);
     } catch (e) {
       console.error("[zirus] latest", e);
       return [];
@@ -164722,7 +164998,7 @@ var ZirusMusingsSource = class extends BaseSource {
         (m) => m.title.toLowerCase().includes(q) || m.id.toLowerCase().includes(q)
       );
       console.log(`[zirus] search "${q}" n=${filtered.length}`);
-      return filtered.slice(0, PER_PAGE26);
+      return filtered.slice(0, PER_PAGE27);
     } catch (e) {
       console.error("[zirus] search", e);
       return [];
@@ -164904,6 +165180,7 @@ var ZirusMusingsSource = class extends BaseSource {
 var ZirusMusings_default = ZirusMusingsSource;
 
 // src/sources/impl/novel/LiteratureCity.ts
+init_fetchWithCf();
 var PAGE_SIZE19 = 24;
 var WP3 = "/wp-json/wp/v2";
 var SKIP_CAT_SLUGS2 = /* @__PURE__ */ new Set([
@@ -165606,6 +165883,7 @@ var LiteratureCitySource = class _LiteratureCitySource extends BaseSource {
 };
 
 // src/sources/impl/novel/SecondLifeTranslations.ts
+init_fetchWithCf();
 var PAGE_SIZE20 = 24;
 var CLEAR = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 var CRYPT = "rhbndjzvqkiexcwsfpogytumalVUQXWSAZKBJNTLEDGIRHCPFOMY";
@@ -166412,6 +166690,7 @@ function hasNovelSource(sourceId) {
 var NOVEL_SOURCE_IDS = new Set(Object.keys(novelSources));
 
 // src/sources/BaseAnimeSource.ts
+init_fetchWithCf();
 var BaseAnimeSource = class {
   headers = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -168419,11 +168698,11 @@ var HanimeSource = class extends BaseAnimeSource {
 };
 
 // src/sources/impl/anime/Kuramanime.ts
-var import_node_vm = __toESM(require("node:vm"));
+init_cfCookieJar();
 var KuramanimeSource = class extends BaseAnimeSource {
   id = "kuramanime";
   name = "Kuramanime";
-  baseUrl = "https://v20.kuramanime.ing";
+  baseUrl = "https://v21.kuramanime.bet";
   targetPerPage = 24;
   FALLBACK_AUTH = "kJuHHkaqcBFXiGMHQf6bJw8YAyDcwGD8Ur";
   cachedAuth = null;
@@ -168438,132 +168717,18 @@ var KuramanimeSource = class extends BaseAnimeSource {
     return /kuramanime.*?(logo|intro|credit|opening|bumper|splash)/i.test(u) || /\/(logo|intro|credit|opening|bumper|splash)[._-]/i.test(u) || /kura[-_]?intro|kura[-_]?logo|kura[-_]?credit/i.test(u) || /storage\/.*?(intro|logo|credit)/i.test(u);
   }
   extractAuthFromLeviathan(jsCode) {
-    if (!jsCode || jsCode.trim().startsWith("<")) return null;
-    let extracted = "FAILED_EMPTY";
-    const host = (() => {
-      try {
-        return new URL(this.baseUrl).hostname;
-      } catch {
-        return "v20.kuramanime.ing";
-      }
-    })();
-    const sandbox = {
-      window: {},
-      global: {},
-      document: {
-        createElement: () => ({}),
-        getElementsByTagName: () => [],
-        querySelector: () => null,
-        querySelectorAll: () => []
-      },
-      navigator: { userAgent: this.headers["User-Agent"] || "Mozilla/5.0" },
-      location: { hostname: host, href: this.baseUrl, protocol: "https:" },
-      console: { log() {
-      }, warn() {
-      }, error() {
-      }, info() {
-      } },
-      setTimeout: (fn) => {
-        try {
-          fn();
-        } catch {
-        }
-        return 0;
-      },
-      clearTimeout() {
-      },
-      setInterval() {
-        return 0;
-      },
-      clearInterval() {
-      }
-    };
-    sandbox.window = sandbox;
-    sandbox.global = sandbox;
-    sandbox.globalThis = sandbox;
-    const capture = (opts) => {
-      const h = opts?.headers || opts?.header || {};
-      const auth = h["Authorization"] || h["authorization"] || h["AUTHORIZATION"] || (typeof opts === "string" ? null : null);
-      if (auth && typeof auth === "string" && auth.length > 8) {
-        extracted = auth;
-      }
-    };
-    sandbox.fetch = (url, options) => {
-      capture(options || {});
-      return Promise.resolve({
-        ok: true,
-        status: 200,
-        text: async () => "",
-        json: async () => ({}),
-        headers: { get: () => null }
-      });
-    };
-    const jq = (opts) => {
-      if (opts && typeof opts === "object") capture(opts);
-      return {
-        done() {
-          return this;
-        },
-        fail() {
-          return this;
-        },
-        always() {
-          return this;
-        },
-        then() {
-          return this;
-        }
-      };
-    };
-    jq.ajax = (opts) => {
-      capture(opts || {});
-      return jq(opts);
-    };
-    jq.get = jq.ajax;
-    jq.post = jq.ajax;
-    sandbox.$ = jq;
-    sandbox.jQuery = jq;
-    sandbox.window.$ = jq;
-    sandbox.window.jQuery = jq;
-    sandbox.window.fetch = sandbox.fetch;
-    try {
-      import_node_vm.default.runInNewContext(jsCode, sandbox, { timeout: 3e3, displayErrors: false });
-    } catch {
+    if (!jsCode || jsCode.trimStart().startsWith("<")) return null;
+    const patterns = [
+      /Authorization['"\s:]+['"]Bearer\s+([A-Za-z0-9_\-.=+/]{16,})['"]/i,
+      /['"]Bearer\s+([A-Za-z0-9_\-.=+/]{20,})['"]/,
+      /authorization\s*[:=]\s*['"]([A-Za-z0-9_\-.=+/]{20,})['"]/i,
+      /auth(?:Token|Key|Header)?\s*[:=]\s*['"]([A-Za-z0-9_\-.=+/]{20,})['"]/i
+    ];
+    for (const pattern of patterns) {
+      const match = jsCode.match(pattern);
+      if (match?.[1]) return match[1].replace(/^Bearer\s+/i, "").trim();
     }
-    if (extracted === "FAILED_EMPTY") {
-      for (const key of Object.keys(sandbox.window || {})) {
-        const val2 = sandbox.window[key];
-        if (typeof val2 === "function" && key !== "fetch" && key !== "$" && key !== "jQuery") {
-          try {
-            val2("https://dummy", "GET", "{}");
-          } catch {
-          }
-          try {
-            val2({ url: "https://dummy", headers: {} });
-          } catch {
-          }
-        }
-      }
-    }
-    if (extracted === "FAILED_EMPTY") {
-      const patterns = [
-        /Authorization['"\s:]+['"]Bearer\s+([A-Za-z0-9_\-.=+/]{16,})['"]/i,
-        /['"]Bearer\s+([A-Za-z0-9_\-.=+/]{20,})['"]/,
-        /authorization\s*[:=]\s*['"]([A-Za-z0-9_\-.=+/]{20,})['"]/i,
-        /auth(?:Token|Key|Header)?\s*[:=]\s*['"]([A-Za-z0-9_\-.=+/]{20,})['"]/i
-      ];
-      for (const re of patterns) {
-        const m = jsCode.match(re);
-        if (m?.[1]) {
-          extracted = m[1];
-          break;
-        }
-      }
-    }
-    if (!extracted || extracted.startsWith("FAILED") || extracted.startsWith("ERROR")) {
-      return null;
-    }
-    return extracted.replace(/^Bearer\s+/i, "").trim();
+    return null;
   }
   async resolveAuthorization(authScriptUrl, referer) {
     if (this.cachedAuth) return this.cachedAuth;
@@ -168620,7 +168785,7 @@ var KuramanimeSource = class extends BaseAnimeSource {
   cleanTitle(t) {
     return t.replace(/Subtitle Indonesia/gi, "").replace(/\s*Episode\s*\d+.*$/i, "").replace(/\s+/g, " ").trim();
   }
-  // ── Latest (homepage / ongoing) ─────────────────────────────────────────
+  // ── Latest ──────────────────────────────────────────────────────────────
   async getLatestAnime(page, _opts) {
     const p = Math.max(1, Number(page) || 1);
     const path = p <= 1 ? "/" : `/quick/ongoing?order_by=updated&page=${p}`;
@@ -168665,7 +168830,7 @@ var KuramanimeSource = class extends BaseAnimeSource {
         ".anime-list .item, .listupd .bs, .bsx, article, .card, .grid-item, .col-lg-4.col-md-6"
       ).each((_, el) => pushCard($2(el)));
     }
-    return out.slice(0, this.targetPerPage * (p === 1 ? 1 : 1));
+    return out.slice(0, this.targetPerPage);
   }
   // ── Search ──────────────────────────────────────────────────────────────
   async searchAnime(query, opts) {
@@ -168769,7 +168934,9 @@ var KuramanimeSource = class extends BaseAnimeSource {
       if (m) {
         const s = m[1].toLowerCase();
         meta["status"] = s === "selesai" || s === "complete" || s === "finished" ? "Completed" : s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
-      } else if (st.length > 30) delete meta["status"];
+      } else if (st.length > 30) {
+        delete meta["status"];
+      }
     }
     if (meta["type"]) {
       const m = meta["type"].match(/\b(TV|OVA|ONA|Movie|Special|Music)\b/i);
@@ -168809,7 +168976,9 @@ var KuramanimeSource = class extends BaseAnimeSource {
     }
     if (!genres.length) {
       const blob = $2(".anime__details__widget, .anime__details__text, .info").text();
-      const m = blob.match(/Genre\s*:?\s*([A-Za-z0-9][A-Za-z0-9\s,/&-]{2,120}?)(?:\n|Status|Type|Tipe|Studio|Score|Episode|$)/i);
+      const m = blob.match(
+        /Genre\s*:?\s*([A-Za-z0-9][A-Za-z0-9\s,/&-]{2,120}?)(?:\n|Status|Type|Tipe|Studio|Score|Episode|$)/i
+      );
       if (m?.[1]) {
         for (const part of m[1].split(/[,|/]/)) add2(part);
       }
@@ -168860,7 +169029,8 @@ var KuramanimeSource = class extends BaseAnimeSource {
         const href = $a.attr("href") || "";
         if (!href || !/episode/i.test(href)) return;
         const id = this.cleanId(href);
-        if (seenEp.has(id) || id.includes("/anime/") && !/\/episode\//i.test(id)) return;
+        if (seenEp.has(id)) return;
+        if (id.includes("/anime/") && !/\/episode\//i.test(id)) return;
         seenEp.add(id);
         const epTitle = $a.text().replace(/\s+/g, " ").trim() || `Episode ${id}`;
         const number = this.parseEpisodeNumber(epTitle, id) || episodes.length + 1;
@@ -168874,8 +169044,7 @@ var KuramanimeSource = class extends BaseAnimeSource {
     };
     const dataContent = $2("#episodeLists").attr("data-content") || "";
     if (dataContent.trim()) {
-      const $eps = load(dataContent);
-      collectEpisodes($eps);
+      collectEpisodes(load(dataContent));
     }
     collectEpisodes($2);
     if (episodes.length > 0 && episodes.length < 50) {
@@ -169045,15 +169214,17 @@ var KuramanimeSource = class extends BaseAnimeSource {
       if (/chatango|discord|ads|facebook|twitter|doubleclick/i.test(src)) return;
       pushStream(`${labelPrefix} ${i + 1}`, src);
     });
+    $2('[data-src*="http"], [data-url*="http"]').each((i, el) => {
+      const src = ($2(el).attr("data-src") || $2(el).attr("data-url") || "").trim();
+      if (!src || /chatango|discord|ads/i.test(src)) return;
+      if (/\.(mp4|m3u8|mkv)(\?|$)/i.test(src) || /embed|player|filemoon|stream/i.test(src)) {
+        pushStream(`${labelPrefix} data ${i + 1}`, src);
+      }
+    });
     this.collectDownloadsFromHtml($2, pushStream);
   }
   // ── Streams ─────────────────────────────────────────────────────────────
   async getEpisodeStreams(episodeId) {
-    const path = this.cleanId(episodeId);
-    const pagePath = path.endsWith("/") ? path : `${path}/`;
-    const episodeUrl = this.absUrl(pagePath);
-    const html3 = await this.fetchHtml(pagePath);
-    const $2 = load(html3);
     const streams = [];
     const seen = /* @__PURE__ */ new Set();
     const pushStream = (label, url, forceType) => {
@@ -169070,29 +169241,47 @@ var KuramanimeSource = class extends BaseAnimeSource {
         headers: { Referer: this.baseUrl + "/" }
       });
     };
-    this.extractPlayerFromHtml(html3, pushStream, "Embed");
-    const csrf = $2('meta[name="csrf-token"]').attr("content")?.trim() || $2("meta[name=csrf-token]").attr("content")?.trim() || "";
-    const kk = $2("[data-kk]").first().attr("data-kk")?.trim() || (html3.match(/data-kk=["']([^"']+)["']/) || [])[1] || "";
-    const servers = $2("select#changeServer option, #changeServer option").map((_, el) => ($2(el).attr("value") || "").trim()).get().filter(Boolean);
-    const preferredOrder = [
-      "filemoon",
-      "filelions",
-      "streamwish",
-      "mega",
-      "vidguard",
-      "streamtape",
-      "archive",
-      "archive-v2",
-      "kuramadrive"
-    ];
-    let uniqueServers = [
-      ...preferredOrder.filter((s) => servers.includes(s)),
-      ...servers.filter((s) => !preferredOrder.includes(s))
-    ];
-    if (!uniqueServers.length) {
-      uniqueServers = ["kuramadrive", "archive"];
-    }
     try {
+      const path = this.cleanId(episodeId);
+      const pagePath = path.endsWith("/") ? path : `${path}/`;
+      const episodeUrl = this.absUrl(pagePath);
+      let html3 = "";
+      try {
+        html3 = await this.fetchHtml(pagePath);
+      } catch (err) {
+        console.warn("[kuramanime] episode page fetch failed", err);
+        return [];
+      }
+      if (!html3 || /just a moment|cf-browser-verification|challenge-platform/i.test(html3)) {
+        console.warn("[kuramanime] episode page blocked by CF");
+        return [];
+      }
+      const $2 = load(html3);
+      this.extractPlayerFromHtml(html3, pushStream, "Embed");
+      this.collectDownloadsFromHtml($2, pushStream);
+      if (streams.length > 0) return streams;
+      const csrf = $2('meta[name="csrf-token"]').attr("content")?.trim() || $2("meta[name=csrf-token]").attr("content")?.trim() || "";
+      const kk = $2("[data-kk]").first().attr("data-kk")?.trim() || (html3.match(/data-kk=["']([^"']+)["']/) || [])[1] || "";
+      const servers = $2("select#changeServer option, #changeServer option").map((_, el) => ($2(el).attr("value") || "").trim()).get().filter(Boolean);
+      const preferredOrder = [
+        "filemoon",
+        "filelions",
+        "streamwish",
+        "mega",
+        "vidguard",
+        "streamtape",
+        "archive",
+        "archive-v2",
+        "kuramadrive"
+      ];
+      let uniqueServers = [
+        ...preferredOrder.filter((s) => servers.includes(s)),
+        ...servers.filter((s) => !preferredOrder.includes(s))
+      ];
+      if (!uniqueServers.length) {
+        uniqueServers = ["kuramadrive", "archive", "filemoon"];
+      }
+      uniqueServers = uniqueServers.slice(0, 5);
       let assets = {
         prefixAuthRoute: "",
         authRouteParam: "",
@@ -169105,15 +169294,21 @@ var KuramanimeSource = class extends BaseAnimeSource {
         try {
           const jsText = await this.cfFetch(`/assets/js/${kk}.js`);
           const parsed = this.parseAssetsFromJs(jsText);
-          if (parsed.pageTokenKey) assets = { ...assets, ...parsed };
+          if (parsed.pageTokenKey || parsed.authRouteParam) {
+            assets = { ...assets, ...parsed };
+          }
         } catch {
         }
       }
       const tokenAuthPath = $2("input#tokenAuthJs").attr("value")?.trim() || `/storage/leviathan.js?v=${Date.now()}`;
       const authScriptUrl = tokenAuthPath.startsWith("http") ? tokenAuthPath : this.absUrl(tokenAuthPath);
-      const authorization = await this.resolveAuthorization(authScriptUrl, episodeUrl);
-      let pageToken = "";
-      if (csrf && assets.authRouteParam) {
+      let authorization = this.FALLBACK_AUTH;
+      try {
+        authorization = await this.resolveAuthorization(authScriptUrl, episodeUrl);
+      } catch {
+      }
+      let pageToken = $2('input#pageToken, input[name="pageToken"]').attr("value")?.trim() || "";
+      if (!pageToken && csrf && assets.authRouteParam) {
         const fuckId = `${assets.authKey}:${assets.authToken}`;
         const tokenHeaders = {
           "X-Fuck-ID": fuckId,
@@ -169138,12 +169333,10 @@ var KuramanimeSource = class extends BaseAnimeSource {
           }
         }
       }
-      if (!pageToken) {
-        pageToken = $2('input#pageToken, input[name="pageToken"]').attr("value")?.trim() || "";
-      }
       const pageTokenKey = assets.pageTokenKey || "pageToken";
       const streamServerKey = assets.streamServerKey || "stream_server";
-      for (const server of uniqueServers.slice(0, 10)) {
+      for (const server of uniqueServers) {
+        if (streams.length > 0) break;
         try {
           const qs = new URLSearchParams();
           if (pageToken) qs.set(pageTokenKey, pageToken);
@@ -169166,8 +169359,6 @@ var KuramanimeSource = class extends BaseAnimeSource {
               new URLSearchParams({ authorization }).toString()
             );
           } catch {
-          }
-          if (!postHtml || /just a moment|cf-browser-verification|challenge-platform/i.test(postHtml)) {
             try {
               postHtml = await this.cfFetch(postUrl, {
                 ...postHeaders,
@@ -169178,40 +169369,36 @@ var KuramanimeSource = class extends BaseAnimeSource {
             }
           }
           if (postHtml && !/just a moment|cf-browser-verification|challenge-platform/i.test(postHtml)) {
-            const before2 = streams.length;
             this.extractPlayerFromHtml(postHtml, pushStream, server);
-            if (streams.length === before2 && /kuramadrive/i.test(server)) {
-              continue;
-            }
           }
         } catch {
         }
       }
       if (streams.length === 0) {
-        for (const server of uniqueServers.slice(0, 4)) {
-          for (const key of ["stream_server", "server", "s"]) {
-            try {
-              const tryUrl = `${episodeUrl.replace(/\/$/, "")}?${key}=${encodeURIComponent(server)}&page=1`;
-              const more = await this.cfFetch(tryUrl);
+        for (const server of uniqueServers.slice(0, 3)) {
+          try {
+            const tryUrl = `${episodeUrl.replace(/\/$/, "")}?stream_server=${encodeURIComponent(server)}&page=1`;
+            const more = await this.cfFetch(tryUrl);
+            if (more && !/just a moment|challenge-platform/i.test(more)) {
               this.extractPlayerFromHtml(more, pushStream, server);
-              if (streams.length) break;
-            } catch {
             }
+            if (streams.length) break;
+          } catch {
           }
-          if (streams.length) break;
         }
       }
-    } catch {
-    }
-    if (streams.length === 0) {
-      this.collectDownloadsFromHtml($2, pushStream);
+      if (streams.length === 0) {
+        this.collectDownloadsFromHtml($2, pushStream);
+      }
+    } catch (err) {
+      console.warn("[kuramanime] getEpisodeStreams error", err);
     }
     return streams;
   }
 };
 
 // src/sources/impl/anime/HentaiTv.ts
-var PER_PAGE27 = 24;
+var PER_PAGE28 = 24;
 var HentaiTvSource = class extends BaseAnimeSource {
   id = "hentaitv";
   name = "Hentai.tv";
@@ -169283,7 +169470,7 @@ var HentaiTvSource = class extends BaseAnimeSource {
     };
   }
   /** Unique by titleSlug, keep first (newest) occurrence. */
-  uniqueSeries(videos, limit = PER_PAGE27) {
+  uniqueSeries(videos, limit = PER_PAGE28) {
     const seen = /* @__PURE__ */ new Set();
     const out = [];
     for (const v of videos) {
@@ -169309,14 +169496,14 @@ var HentaiTvSource = class extends BaseAnimeSource {
       const list = Array.isArray(data3.videos) ? data3.videos : [];
       if (!list.length) break;
       collected.push(...list);
-      if (this.uniqueSeries(collected, PER_PAGE27).length >= PER_PAGE27) break;
+      if (this.uniqueSeries(collected, PER_PAGE28).length >= PER_PAGE28) break;
     }
-    const uniqueAll = this.uniqueSeries(collected, PER_PAGE27 * 2);
-    if (p <= 1) return uniqueAll.slice(0, PER_PAGE27);
+    const uniqueAll = this.uniqueSeries(collected, PER_PAGE28 * 2);
+    if (p <= 1) return uniqueAll.slice(0, PER_PAGE28);
     const data2 = await this.apiGet(
       `/api/browse?page=${p}&sort=latest`
     );
-    return this.uniqueSeries(data2.videos || [], PER_PAGE27);
+    return this.uniqueSeries(data2.videos || [], PER_PAGE28);
   }
   async searchAnime(query, opts) {
     const q = query.trim();
@@ -169325,7 +169512,7 @@ var HentaiTvSource = class extends BaseAnimeSource {
     const data2 = await this.apiGet(
       `/api/search?q=${encodeURIComponent(q)}&page=${page}`
     );
-    return this.uniqueSeries(data2.videos || [], PER_PAGE27);
+    return this.uniqueSeries(data2.videos || [], PER_PAGE28);
   }
   async getAnimeDetails(animeId) {
     const titleSlug = this.parseSeriesSlug(animeId);
@@ -169542,6 +169729,7 @@ var HentaiTvSource = class extends BaseAnimeSource {
 };
 
 // src/sources/impl/anime/NontonAnimeID.ts
+init_cfCookieJar();
 var NontonAnimeIDSource = class extends BaseAnimeSource {
   id = "nontonanimeid";
   name = "NontonAnimeID";
@@ -170302,6 +170490,7 @@ var NontonAnimeIDSource = class extends BaseAnimeSource {
 };
 
 // src/sources/impl/anime/Otakudesu.ts
+init_cfCookieJar();
 var OtakudesuSource = class extends BaseAnimeSource {
   id = "otakudesu";
   name = "Otakudesu";
@@ -173110,6 +173299,7 @@ var YlnimeSource = class extends BaseAnimeSource {
 };
 
 // src/sources/impl/anime/Aniwaves.ts
+init_cfCookieJar();
 var PER_PAGE_TARGET5 = 24;
 var CF_CLEARANCE = "CjxaZ5VUErrgEXaxLOVnv_fCg2eEyE_2dHjwFpDxV4nbcQxY8msaTEzkL2jhYZhzcnkKrwaJ1JsoaSp0MUkMA3-Gfhd14RVclTk8mjwD7KWbOxGE4qcTrdA4BCPBmzIZGmP8jM-m9R-M7EmmWNYb-8EX4HkHSdjytB9fOXWMG6Cj0hODpp31ySbl3QYllEwPAkq3OrxgkR-16g-1a1QGoYSHE-FkbYqn9LGzVz9LiUcZapgU5tZ4fB5herZXuQXsp4RMf3zh3FLT7EIbZBh08LOxSW_8R7GtOfmZhgzudwWif12RVHgSktYkaqpLuHumfu9RHF2uSUQWnnelAm6RhZIBoKJFjbUk8ZajrPAg5r-q4a1eYg";
 var CF_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -177033,6 +177223,7 @@ var GogoanimesSource = class extends BaseAnimeSource {
 };
 
 // src/sources/impl/anime/Anikoto.ts
+init_fetchWithCf();
 var PER_PAGE_TARGET10 = 24;
 var AnikotoSource = class extends BaseAnimeSource {
   id = "anikoto";
@@ -177445,7 +177636,8 @@ var AnikotoSource = class extends BaseAnimeSource {
 };
 
 // src/sources/impl/anime/Reanime.ts
-var PER_PAGE28 = 24;
+init_fetchWithCf();
+var PER_PAGE29 = 24;
 var ReanimeSource = class extends BaseAnimeSource {
   id = "reanime";
   name = "Reanime";
@@ -177537,8 +177729,8 @@ var ReanimeSource = class extends BaseAnimeSource {
     const mapped = this.dedupe(
       pool.map((a) => this.mapCard(a)).filter((x) => !!x)
     );
-    const start = (p - 1) * PER_PAGE28;
-    return mapped.slice(start, start + PER_PAGE28);
+    const start = (p - 1) * PER_PAGE29;
+    return mapped.slice(start, start + PER_PAGE29);
   }
   async searchAnime(query, opts) {
     const q = String(query || "").trim();
@@ -177551,7 +177743,7 @@ var ReanimeSource = class extends BaseAnimeSource {
     const results = data2.results || [];
     return this.dedupe(
       results.map((a) => this.mapCard(a)).filter((x) => !!x)
-    ).slice(0, PER_PAGE28);
+    ).slice(0, PER_PAGE29);
   }
   async getAnimeDetails(animeId) {
     const id = String(animeId || "").trim().replace(/^\/+/, "").replace(/\/ep-\d+(?:\.\d+)?$/i, "").split("/")[0];
@@ -177688,6 +177880,7 @@ var ReanimeSource = class extends BaseAnimeSource {
 
 // src/sources/impl/anime/Anichi.ts
 var import_crypto5 = require("crypto");
+init_fetchWithCf();
 var PER_PAGE_TARGET11 = 24;
 var MEGAPLAY_ENC_KEY = "i?LMTAx0Q6,:}50U";
 var MEGAPLAY_ENC_IV = "W0;27ToaUpl_P%'c";
@@ -178158,7 +178351,8 @@ var AnichiSource = class extends BaseAnimeSource {
 };
 
 // src/sources/impl/anime/Anikura.ts
-var PER_PAGE29 = 24;
+init_fetchWithCf();
+var PER_PAGE30 = 24;
 var AnikuraSource = class extends BaseAnimeSource {
   id = "anikura";
   name = "Anikura";
@@ -178328,8 +178522,8 @@ var AnikuraSource = class extends BaseAnimeSource {
         orderedIds.push(mm[1]);
       }
     }
-    const start = (p - 1) * PER_PAGE29;
-    const slice2 = orderedIds.slice(start, start + PER_PAGE29);
+    const start = (p - 1) * PER_PAGE30;
+    const slice2 = orderedIds.slice(start, start + PER_PAGE30);
     const cards = await this.resolveCards(slice2);
     for (const [k, v] of this.parseCards(home)) {
       if (!cards.has(k)) cards.set(k, v);
@@ -178357,8 +178551,8 @@ var AnikuraSource = class extends BaseAnimeSource {
     } catch {
       return [];
     }
-    const start = (p - 1) * PER_PAGE29;
-    const slice2 = results.slice(start, start + PER_PAGE29);
+    const start = (p - 1) * PER_PAGE30;
+    const slice2 = results.slice(start, start + PER_PAGE30);
     const out = [];
     for (const r of slice2) {
       const href = r.href || "";
@@ -178551,7 +178745,8 @@ var https4 = __toESM(require("https"));
 var http = __toESM(require("http"));
 var import_crypto6 = require("crypto");
 var import_zlib = require("zlib");
-var PER_PAGE30 = 24;
+init_fetchWithCf();
+var PER_PAGE31 = 24;
 var K_PARAM = 11;
 var HKDF_INFO = "api-seal|v1";
 var W7_A = Buffer.from([
@@ -178747,7 +178942,7 @@ var GotakuSource = class extends BaseAnimeSource {
   async getLatestAnime(page, _opts) {
     const p = Math.max(1, Number(page) || 1);
     const data2 = await this.fetchApiJson(
-      `/api/v1/titles?sort=latest&recent=1&limit=${PER_PAGE30}&page=${p}`
+      `/api/v1/titles?sort=latest&recent=1&limit=${PER_PAGE31}&page=${p}`
     );
     return (data2.data || []).map((t) => this.mapTitle(t)).filter((x) => !!x);
   }
@@ -178756,7 +178951,7 @@ var GotakuSource = class extends BaseAnimeSource {
     if (!q) return [];
     const p = Math.max(1, Number(opts?.page) || 1);
     const data2 = await this.fetchApiJson(
-      `/api/v1/titles?q=${encodeURIComponent(q)}&limit=${PER_PAGE30}&page=${p}`
+      `/api/v1/titles?q=${encodeURIComponent(q)}&limit=${PER_PAGE31}&page=${p}`
     );
     return (data2.data || []).map((t) => this.mapTitle(t)).filter((x) => !!x);
   }
@@ -178880,6 +179075,7 @@ var GotakuSource = class extends BaseAnimeSource {
 };
 
 // src/sources/impl/anime/Kaa.ts
+init_fetchWithCf();
 var KaaSource = class extends BaseAnimeSource {
   id = "kaa";
   name = "KickAssAnime";
@@ -179135,7 +179331,8 @@ var KaaSource = class extends BaseAnimeSource {
 };
 
 // src/sources/impl/anime/Muchohentai.ts
-var PER_PAGE31 = 24;
+init_fetchWithCf();
+var PER_PAGE32 = 24;
 var SKIP_CATS = /* @__PURE__ */ new Set([
   "pv",
   "n",
@@ -179198,7 +179395,7 @@ var MuchohentaiSource = class extends BaseAnimeSource {
   cleanTitle(title) {
     return title.replace(/\s*Episode\s*\d+.*$/i, "").replace(/\s*\((?:Raw|English Subbed|En Español|PV)\)\s*$/i, "").replace(/\s+(?:Raw|English Subbed|En Español)\s*$/i, "").replace(/^【PV】\s*/i, "").trim();
   }
-  parseCardsAsSeries(html3, limit = PER_PAGE31) {
+  parseCardsAsSeries(html3, limit = PER_PAGE32) {
     const bySeries = /* @__PURE__ */ new Map();
     const re = /<a class="clip-link" data-id="(\d+)" title="([^"]*)" href="([^"]+)"[\s\S]*?<img[^>]+src="([^"]+)"/gi;
     let m;
@@ -179245,7 +179442,7 @@ var MuchohentaiSource = class extends BaseAnimeSource {
     const start = (p - 1) * pagesPerRequest + 1;
     const list = [];
     const seen = /* @__PURE__ */ new Set();
-    for (let i = 0; i < pagesPerRequest && list.length < PER_PAGE31; i++) {
+    for (let i = 0; i < pagesPerRequest && list.length < PER_PAGE32; i++) {
       const sitePage = start + i;
       const path = sitePage === 1 ? "/latest-hentai-posts/" : `/latest-hentai-posts/page/${sitePage}/`;
       let html3 = "";
@@ -179255,16 +179452,16 @@ var MuchohentaiSource = class extends BaseAnimeSource {
         break;
       }
       if (!html3 || /Just a moment/i.test(html3)) break;
-      const batch = this.parseCardsAsSeries(html3, PER_PAGE31);
+      const batch = this.parseCardsAsSeries(html3, PER_PAGE32);
       if (!batch.length) break;
       for (const a of batch) {
         if (seen.has(a.id)) continue;
         seen.add(a.id);
         list.push(a);
-        if (list.length >= PER_PAGE31) break;
+        if (list.length >= PER_PAGE32) break;
       }
     }
-    return list.slice(0, PER_PAGE31);
+    return list.slice(0, PER_PAGE32);
   }
   async searchAnime(query, opts) {
     const q = String(query || "").trim();
@@ -179272,7 +179469,7 @@ var MuchohentaiSource = class extends BaseAnimeSource {
     const p = Math.max(1, Number(opts?.page) || 1);
     const path = p === 1 ? `/?s=${encodeURIComponent(q)}` : `/page/${p}/?s=${encodeURIComponent(q)}`;
     const html3 = await this.getHtml(path);
-    return this.parseCardsAsSeries(html3, PER_PAGE31);
+    return this.parseCardsAsSeries(html3, PER_PAGE32);
   }
   async getAnimeDetails(animeId) {
     const slug = this.cleanId(animeId).split("/")[0];
@@ -179573,7 +179770,7 @@ var MuchohentaiSource = class extends BaseAnimeSource {
 };
 
 // src/sources/impl/anime/HentaiMama.ts
-var PER_PAGE32 = 24;
+var PER_PAGE33 = 24;
 var HentaiMamaSource = class extends BaseAnimeSource {
   id = "hentaimama";
   name = "HentaiMama";
@@ -179783,7 +179980,7 @@ var HentaiMamaSource = class extends BaseAnimeSource {
     const startSitePage = (p - 1) * pagesPerRequest + 1;
     const out = [];
     const seen = /* @__PURE__ */ new Set();
-    for (let i = 0; i < pagesPerRequest && out.length < PER_PAGE32; i++) {
+    for (let i = 0; i < pagesPerRequest && out.length < PER_PAGE33; i++) {
       const sitePage = startSitePage + i;
       const path = sitePage <= 1 ? "/recent-episodes/" : `/recent-episodes/page/${sitePage}/`;
       let html3 = "";
@@ -179796,7 +179993,7 @@ var HentaiMamaSource = class extends BaseAnimeSource {
       let foundOnPage = 0;
       $2("article.item.se.episodes, article.item.episodes, .items article.item").each(
         (_, el) => {
-          if (out.length >= PER_PAGE32) return false;
+          if (out.length >= PER_PAGE33) return false;
           const $el = $2(el);
           const $a = $el.find("a.dt-ep-cover").first().length > 0 ? $el.find("a.dt-ep-cover").first() : $el.find('.poster a[href*="/episodes/"], a[href*="/episodes/"]').first();
           const href = $a.attr("href") || $el.find('a[href*="/episodes/"]').first().attr("href") || "";
@@ -179890,7 +180087,7 @@ var HentaiMamaSource = class extends BaseAnimeSource {
         pushItem(href, title, cover);
       });
     }
-    return out.slice(0, PER_PAGE32);
+    return out.slice(0, PER_PAGE33);
   }
   async getAnimeDetails(animeId) {
     const inputSlug = this.seriesSlugFromPath(animeId);
@@ -181450,7 +181647,7 @@ var HentaiWorldSource = class extends BaseAnimeSource {
 };
 
 // src/sources/impl/anime/HentaiPlay.ts
-var PER_PAGE33 = 24;
+var PER_PAGE34 = 24;
 var HentaiPlaySource = class extends BaseAnimeSource {
   id = "hentaiplay";
   name = "HentaiPlay";
@@ -181531,7 +181728,7 @@ var HentaiPlaySource = class extends BaseAnimeSource {
     const seen = /* @__PURE__ */ new Set();
     $2(".loop-content .item.item-post, .item.cf.item-post, article.item-post, .nag .item").each(
       (_, el) => {
-        if (out.length >= PER_PAGE33) return false;
+        if (out.length >= PER_PAGE34) return false;
         const $el = $2(el);
         const className = $el.attr("class") || "";
         const $a = $el.find("a.clip-link").first().length > 0 ? $el.find("a.clip-link").first() : $el.find(".entry-title a, h2 a, h3 a").first();
@@ -181576,7 +181773,7 @@ var HentaiPlaySource = class extends BaseAnimeSource {
     const collected = [];
     const seen = /* @__PURE__ */ new Set();
     for (const path of paths) {
-      if (collected.length >= PER_PAGE33) break;
+      if (collected.length >= PER_PAGE34) break;
       try {
         const html3 = await this.fetchHtml(path);
         if (/just a moment|cf-browser-verification|challenge-platform|attention required/i.test(
@@ -181591,14 +181788,14 @@ var HentaiPlaySource = class extends BaseAnimeSource {
           if (seen.has(key)) continue;
           seen.add(key);
           collected.push(item);
-          if (collected.length >= PER_PAGE33) break;
+          if (collected.length >= PER_PAGE34) break;
         }
         if (collected.length >= 8) break;
       } catch (e) {
         console.warn("[hentaiplay] latest failed", path, e);
       }
     }
-    return collected.slice(0, PER_PAGE33);
+    return collected.slice(0, PER_PAGE34);
   }
   async searchAnime(query, opts) {
     const q = String(query || "").trim();
@@ -181622,13 +181819,13 @@ var HentaiPlaySource = class extends BaseAnimeSource {
           if (seen.has(key)) continue;
           seen.add(key);
           collected.push(item);
-          if (collected.length >= PER_PAGE33) break;
+          if (collected.length >= PER_PAGE34) break;
         }
         if (collected.length) break;
       } catch {
       }
     }
-    return collected.slice(0, PER_PAGE33);
+    return collected.slice(0, PER_PAGE34);
   }
   async getAnimeDetails(animeId) {
     const slug = this.seriesSlugFrom(animeId);
@@ -181789,7 +181986,7 @@ var HentaiPlaySource = class extends BaseAnimeSource {
 };
 
 // src/sources/impl/anime/AnimeSex.ts
-var PER_PAGE34 = 24;
+var PER_PAGE35 = 24;
 var AnimeSexSource = class extends BaseAnimeSource {
   id = "animesex";
   name = "AnimeSex";
@@ -181871,7 +182068,7 @@ var AnimeSexSource = class extends BaseAnimeSource {
     const out = [];
     const seen = /* @__PURE__ */ new Set();
     $2("article.thumb-block, article.loop-video, .videos-list article").each((_, el) => {
-      if (out.length >= PER_PAGE34) return false;
+      if (out.length >= PER_PAGE35) return false;
       const $el = $2(el);
       const className = $el.attr("class") || "";
       const $a = $el.find('a[href*="/video/"]').first();
@@ -181908,7 +182105,7 @@ var AnimeSexSource = class extends BaseAnimeSource {
       throw new Error("AnimeSex: Cloudflare challenge on listing");
     }
     const $2 = load(html3);
-    return this.parseListingCards($2).slice(0, PER_PAGE34);
+    return this.parseListingCards($2).slice(0, PER_PAGE35);
   }
   async searchAnime(query, opts) {
     const q = String(query || "").trim();
@@ -181922,11 +182119,11 @@ var AnimeSexSource = class extends BaseAnimeSource {
     }
     const $2 = load(html3);
     const items = this.parseListingCards($2);
-    if (items.length) return items.slice(0, PER_PAGE34);
+    if (items.length) return items.slice(0, PER_PAGE35);
     const out = [];
     const seen = /* @__PURE__ */ new Set();
     $2('a[href*="/video/"]').each((_, el) => {
-      if (out.length >= PER_PAGE34) return false;
+      if (out.length >= PER_PAGE35) return false;
       const href = $2(el).attr("href") || "";
       const slug = this.seriesSlugFrom(href);
       if (!slug || seen.has(slug)) return;
@@ -183461,7 +183658,8 @@ var HentaiCopSource = class extends BaseAnimeSource {
 };
 
 // src/sources/impl/anime/Hanimu.ts
-var PER_PAGE35 = 24;
+init_fetchWithCf();
+var PER_PAGE36 = 24;
 var QUALITIES = ["1080p", "1080p-saver", "720p", "720p-saver", "480p", "360p"];
 var HanimuSource = class extends BaseAnimeSource {
   id = "hanimu";
@@ -183751,8 +183949,8 @@ var HanimuSource = class extends BaseAnimeSource {
     const catalog = await this.loadCatalog();
     const list = this.buildNewReleases(catalog);
     const bySlug = new Map(catalog.map((v) => [v.slug, v]));
-    const start = (p - 1) * PER_PAGE35;
-    return list.slice(start, start + PER_PAGE35).map((v) => {
+    const start = (p - 1) * PER_PAGE36;
+    return list.slice(start, start + PER_PAGE36).map((v) => {
       const base = v.slug.replace(/-hd$/i, "");
       const hd = bySlug.get(`${base}-hd`);
       const coverSrc = hd || v;
@@ -183773,8 +183971,8 @@ var HanimuSource = class extends BaseAnimeSource {
       return hay.includes(q);
     });
     const grouped = this.buildNewReleases(matched);
-    const start = (p - 1) * PER_PAGE35;
-    return grouped.slice(start, start + PER_PAGE35).map((v) => this.toAnimeCard(v));
+    const start = (p - 1) * PER_PAGE36;
+    return grouped.slice(start, start + PER_PAGE36).map((v) => this.toAnimeCard(v));
   }
   async getAnimeDetails(animeId) {
     const id = this.cleanId(animeId).split("/")[0];
@@ -183931,6 +184129,7 @@ function getSourceList() {
 }
 
 // src/sources/impl/movie/Lk21.ts
+init_fetchWithCf();
 var BASE39 = "https://tv13.lk21official.cc";
 var SOURCE_ID = "lk21";
 var SOURCE_NAME = "LK21";
@@ -184441,6 +184640,7 @@ var Lk21MovieSource = class {
 var lk21Source = new Lk21MovieSource();
 
 // src/sources/impl/movie/nontongo.ts
+init_fetchWithCf();
 var BASE40 = "https://nontongo.site";
 var WP_API = `${BASE40}/wp-json/wp/v2/posts`;
 var CAT = {
@@ -184915,10 +185115,13 @@ var nontongoMovieSource = {
 };
 
 // src/sources/impl/movie/oppadrama.ts
+init_fetchWithCf();
 var BASE41 = "https://v3.oppadrama.cc";
 var SOURCE_ID2 = "oppadrama";
 var TARGET_LATEST = 24;
 var UA3 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+var RESTRICTED_EMBED_HOSTS = /icefile\.biz\.id/i;
+var PREFERRED_EMBED_HOSTS = /embedorigin\.cc|origin\.|filemoon|streamtape|dood|megaup|mp4upload|vidhide|luluvid/i;
 async function fetchHtml2(url) {
   return fetchWithCf(url, {
     headers: {
@@ -184951,7 +185154,7 @@ function seriesIdFromSlug(slug) {
   return slug.replace(/-episode-\d+(?:-.*)?$/i, "").replace(/\/+$/, "").trim();
 }
 function parseEpisodeNumber(text3) {
-  const m = text3.match(/(?:Ep(?:isode)?\.?\s*|E)(\d+)/i) || text3.match(/\b(\d+)\s*(?:END|END\b)?$/i);
+  const m = text3.match(/(?:Ep(?:isode)?\.?\s*|E)(\d+)/i) || text3.match(/\b(\d+)\s*(?:END)?$/i);
   if (!m) return void 0;
   const n = parseInt(m[1], 10);
   return Number.isFinite(n) && n > 0 ? n : void 0;
@@ -184976,6 +185179,62 @@ function decodeMirrorOption(value) {
     return void 0;
   }
 }
+function normalizeCover2(src) {
+  if (!src) return "";
+  let url = absoluteUrl2(src.trim());
+  if (!url) return "";
+  try {
+    const u = new URL(url);
+    if (/\.wp\.com$/i.test(u.hostname) || /i\d\.wp\.com/i.test(u.hostname)) {
+      u.search = "";
+      url = u.toString();
+    }
+  } catch {
+  }
+  return url;
+}
+function extractCover2($2) {
+  const candidates = [];
+  const push = (v) => {
+    if (v && v.trim()) candidates.push(v.trim());
+  };
+  push($2(".thumbook .thumb img").first().attr("src"));
+  push($2(".thumbook img").first().attr("src"));
+  push($2(".bigcontent .thumb img").first().attr("src"));
+  push($2(".ime img").first().attr("src"));
+  push($2(".thumb img").first().attr("src"));
+  $2(".thumbook img, .bigcontent img, .ime img, .thumb img").each((_, el) => {
+    const $img = $2(el);
+    push($img.attr("data-src"));
+    push($img.attr("data-lazy-src"));
+    push($img.attr("data-original"));
+    push($img.attr("src"));
+  });
+  push($2('meta[property="og:image"]').attr("content"));
+  push($2('meta[name="twitter:image"]').attr("content"));
+  $2('script[type="application/ld+json"]').each((_, el) => {
+    try {
+      const data2 = JSON.parse($2(el).html() || "");
+      const img = data2?.image || data2?.thumbnailUrl;
+      if (typeof img === "string") push(img);
+      else if (Array.isArray(img) && img[0]) push(String(img[0]));
+      else if (img?.url) push(String(img.url));
+    } catch {
+    }
+  });
+  const ranked = candidates.map(normalizeCover2).filter(Boolean).sort((a, b) => {
+    const score = (u) => {
+      let s = 0;
+      if (/wp-content\/uploads/i.test(u)) s += 5;
+      if (/i\d\.wp\.com/i.test(u)) s += 3;
+      if (/resize=/i.test(u)) s -= 1;
+      if (/avatar|emoji|logo|icon/i.test(u)) s -= 10;
+      return s;
+    };
+    return score(b) - score(a);
+  });
+  return ranked[0] || "";
+}
 function parseCard3($2, el) {
   const root2 = $2(el);
   const anchor = root2.is("a.tip") ? root2 : root2.find('a.tip, a[itemprop="url"]').first();
@@ -184994,7 +185253,9 @@ function parseCard3($2, el) {
   ) || cleanTitle9(id.replace(/-/g, " "));
   if (!title) return null;
   const img = anchor.find("img").first();
-  const cover = img.attr("src") || img.attr("data-src") || img.attr("data-lazy-src") || img.attr("data-original") || "";
+  const cover = normalizeCover2(
+    img.attr("src") || img.attr("data-src") || img.attr("data-lazy-src") || img.attr("data-original") || ""
+  );
   const epx = anchor.find(".epx").first().text().trim();
   const typez = anchor.find(".typez").first().text().trim();
   const statusText = anchor.find(".status").first().text().trim() || (/ongoing/i.test(epx) ? "Ongoing" : /completed|end/i.test(epx) ? "Completed" : void 0);
@@ -185003,7 +185264,7 @@ function parseCard3($2, el) {
   return {
     id,
     title,
-    cover: cover ? absoluteUrl2(cover) : "",
+    cover,
     sourceId: SOURCE_ID2,
     type: typez || void 0,
     status: statusText || void 0,
@@ -185072,15 +185333,15 @@ function getInfo(info, ...keys) {
   }
   return void 0;
 }
+function embedPriority(url) {
+  if (PREFERRED_EMBED_HOSTS.test(url)) return 0;
+  if (RESTRICTED_EMBED_HOSTS.test(url)) return 100;
+  return 50;
+}
 var OppadramaSource = class {
   id = SOURCE_ID2;
   name = "Oppadrama";
   baseUrl = BASE41;
-  /**
-   * Latest from homepage "Update Episode Terbaru".
-   * Tries to return up to 24 unique series (site usually serves 20/page;
-   * pads from next page when needed).
-   */
   async getLatestAnime(page = 1, _opts) {
     const p = Math.max(1, page | 0);
     const html3 = await fetchHtml2(listLatestUrl(p));
@@ -185124,7 +185385,7 @@ var OppadramaSource = class {
     const title = cleanTitle9(
       $2('h1.entry-title, h1[itemprop="headline"], h1').first().text() || $2("title").text().split(/[|«‹\-–]/)[0] || slug
     ) || slug;
-    const cover = $2('.bigcontent .thumb img, .ime img, .thumbook img, img[itemprop="image"]').first().attr("src") || $2('meta[property="og:image"]').attr("content") || "";
+    const cover = extractCover2($2);
     const info = parseInfoSpans($2);
     const status = getInfo(info, "status") || $2(".status").first().text().trim() || void 0;
     const type = getInfo(info, "tipe", "type") || $2(".typez").first().text().trim() || void 0;
@@ -185143,7 +185404,14 @@ var OppadramaSource = class {
         if (g && g.length < 40 && !genres.includes(g)) genres.push(g);
       }
     );
-    const altRaw = $2(".alter, .alternative, .seriestualt").first().text().trim() || getInfo(info, "judul lain", "alternative", "alternatif", "other name", "synonyms");
+    const altRaw = $2(".alter, .alternative, .seriestualt").first().text().trim() || getInfo(
+      info,
+      "judul lain",
+      "alternative",
+      "alternatif",
+      "other name",
+      "synonyms"
+    );
     const synonyms = altRaw ? altRaw.split(/[,;/|]/).map((s) => decodeHtmlEntities2(s.trim())).filter(Boolean) : void 0;
     let description = $2('.entry-content[itemprop="description"]').text() || $2(".entry-content .desc").text() || $2('[itemprop="description"]').first().text() || $2('meta[name="description"]').attr("content") || "";
     description = decodeHtmlEntities2(description.replace(/\s+/g, " ").trim());
@@ -185172,17 +185440,10 @@ var OppadramaSource = class {
     });
     episodes.sort((a, b) => a.number - b.number);
     const latestEpisode = episodes.length > 0 ? episodes[episodes.length - 1].number : parseEpisodeNumber(totalEpisodes || "");
-    const metaBits = [
-      country ? `Negara: ${country}` : "",
-      director ? `Sutradara: ${director}` : "",
-      artists ? `Artis: ${artists}` : ""
-    ].filter(Boolean);
-    if (metaBits.length && description) {
-    }
     return {
       id: slug,
       title,
-      cover: cover ? absoluteUrl2(cover) : "",
+      cover,
       sourceId: SOURCE_ID2,
       type,
       status,
@@ -185198,17 +185459,12 @@ var OppadramaSource = class {
       released,
       score,
       episodes,
-      // extra non-standard fields still useful in JSON
       ...country ? { country } : {},
       ...director ? { director } : {},
       ...artists ? { cast: artists } : {},
       ...network ? { network } : {}
     };
   }
-  /**
-   * Episode streams from mirror <select> (base64 iframe HTML) + download links.
-   * Uses the same iframe embeds as the website.
-   */
   async getEpisodeStreams(episodeId, _options) {
     const slug = episodeId.replace(/^\/+|\/+$/g, "");
     const url = `${BASE41}/${slug}/`;
@@ -185217,31 +185473,41 @@ var OppadramaSource = class {
     const streams = [];
     const seen = /* @__PURE__ */ new Set();
     const push = (label, streamUrl, type) => {
-      const u = streamUrl.trim();
+      let u = streamUrl.trim();
       if (!u || seen.has(u)) return;
+      if (/embedorigin\.cc/i.test(u)) {
+        u = u.replace(/\/+$/, "");
+      }
       seen.add(u);
-      streams.push({ label, url: u, type });
+      streams.push({ label, url: absoluteUrl2(u) || u, type });
     };
-    $2("iframe").each((_, el) => {
-      const src = $2(el).attr("src") || $2(el).attr("data-src") || "";
-      if (!src || /youtube\.com|youtu\.be/i.test(src)) return;
-      push("Default", absoluteUrl2(src), "embed");
-    });
     $2('select.mirror option[value], select[name="mirror"] option[value]').each(
       (_, el) => {
         const val2 = ($2(el).attr("value") || "").trim();
         const name = $2(el).text().trim() || "Server";
         if (!val2 || name.toLowerCase().includes("pilih")) return;
         const src = decodeMirrorOption(val2);
-        if (src) push(name, src, "embed");
+        if (src) {
+          const restricted = RESTRICTED_EMBED_HOSTS.test(src);
+          const label = restricted ? `${name} (open in new tab)` : name;
+          push(label, src, "embed");
+        }
       }
     );
+    $2("#pembed iframe, .player-embed iframe, iframe").each((_, el) => {
+      const src = $2(el).attr("src") || $2(el).attr("data-src") || "";
+      if (!src || /youtube\.com|youtu\.be/i.test(src)) return;
+      const restricted = RESTRICTED_EMBED_HOSTS.test(src);
+      push(restricted ? "Default (open in new tab)" : "Default", src, "embed");
+    });
     const downloadHosts = /icefile|workers\.dev|googleapis|googleusercontent|mediafire|zippyshare|gofile|pixeldrain|krakenfiles|mega\.nz|drive\.google/i;
     $2("a[href]").each((_, el) => {
       const href = ($2(el).attr("href") || "").trim();
       const text3 = $2(el).text().replace(/\s+/g, " ").trim();
       if (!href.startsWith("http")) return;
-      if (/oppadrama\.cc|t\.me|telegram|menujupenta|facebook|twitter|instagram/i.test(href)) {
+      if (/oppadrama\.cc|t\.me|telegram|menujupenta|facebook|twitter|instagram/i.test(
+        href
+      )) {
         return;
       }
       const isDownloadLabel = /download|mkv|mp4|480p|720p|1080p|360p|batch/i.test(
@@ -185249,7 +185515,7 @@ var OppadramaSource = class {
       );
       const isDownloadHost3 = downloadHosts.test(href);
       if (isDownloadLabel || isDownloadHost3) {
-        const label = text3 && text3.length < 60 && !/^https?:/i.test(text3) ? `Download ${text3}` : "Download";
+        const label = text3 && text3.length < 60 && !/^https?:/i.test(text3) ? `Download \xB7 ${text3}` : "Download";
         if (/exe\.io|ouo\.io|bit\.ly|cutt\.ly/i.test(href) && !isDownloadHost3) {
           return;
         }
@@ -185259,16 +185525,23 @@ var OppadramaSource = class {
     for (const s of [...streams]) {
       if (s.type === "embed" && /icefile\.biz\.id\/embed\//i.test(s.url)) {
         const dl = s.url.replace(/\/embed\//, "/download/");
-        push("Download Icefile", dl, "download");
+        push("Download \xB7 Icefile", dl, "download");
       }
     }
+    streams.sort((a, b) => {
+      const typeOrder = (t) => t === "embed" ? 0 : t === "download" ? 1 : 2;
+      const d = typeOrder(a.type) - typeOrder(b.type);
+      if (d !== 0) return d;
+      if (a.type === "embed") return embedPriority(a.url) - embedPriority(b.url);
+      return 0;
+    });
     return streams;
   }
 };
 var oppadramaSource = new OppadramaSource();
 function asMovieTitle2(item) {
   const details = "episodes" in item ? item : void 0;
-  const episodeCount = details?.totalEpisodes || details?.episodes.length || item.latestEpisode;
+  const episodeCount = details?.totalEpisodes || details?.episodes?.length || item.latestEpisode;
   const rating = details?.score ? Number.parseFloat(details.score) : void 0;
   return {
     id: item.id,
@@ -185276,7 +185549,7 @@ function asMovieTitle2(item) {
     kind: "movie",
     contentType: "series",
     title: item.title,
-    cover: item.cover,
+    cover: item.cover || "",
     description: details?.description,
     genres: details?.genres,
     year: item.year,
@@ -185284,7 +185557,11 @@ function asMovieTitle2(item) {
     rating: rating != null && Number.isFinite(rating) ? rating : void 0,
     totalEpisodes: episodeCount,
     episodeBadge: item.latestEpisode == null ? void 0 : String(item.latestEpisode),
-    episodes: details?.episodes.map(({ id, title, number }) => ({ id, title, number }))
+    episodes: details?.episodes?.map(({ id, title, number }) => ({
+      id,
+      title,
+      number
+    }))
   };
 }
 var oppadramaMovieSource = {
@@ -185316,6 +185593,7 @@ var oppadramaMovieSource = {
 };
 
 // src/sources/impl/movie/ZonaFilm.ts
+init_fetchWithCf();
 var BASE42 = "https://zonafilm.shop";
 var SOURCE_ID3 = "zonafilm";
 var SOURCE_NAME2 = "ZonaFilm";
@@ -185966,12 +186244,359 @@ var ZonaFilmMovieSource = class {
 };
 var zonafilmSource = new ZonaFilmMovieSource();
 
+// src/sources/impl/movie/okru.ts
+var fetchWithCf2 = null;
+try {
+  fetchWithCf2 = (init_fetchWithCf(), __toCommonJS(fetchWithCf_exports)).fetchWithCf;
+} catch {
+  fetchWithCf2 = null;
+}
+var BASE43 = "https://ok.ru";
+var SOURCE_ID4 = "okru";
+var TARGET_PER_PAGE = 24;
+var MIN_MOVIE_SECONDS = 40 * 60;
+var UA5 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+var QUALITY_ORDER = ["full", "hd", "sd", "low", "lowest", "mobile"];
+var FILM_FEEDS = [
+  `${BASE43}/video/novinki-kino`,
+  `${BASE43}/video/kino`,
+  `${BASE43}/video/movies`
+];
+async function fetchHtml3(url) {
+  const headers = {
+    "User-Agent": UA5,
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9,ru;q=0.8,id;q=0.7",
+    Referer: BASE43 + "/video/novinki-kino"
+  };
+  if (fetchWithCf2) {
+    try {
+      return await fetchWithCf2(url, { headers });
+    } catch {
+    }
+  }
+  const res = await fetch(url, { headers, redirect: "follow" });
+  return await res.text();
+}
+function absUrl58(href) {
+  if (!href) return "";
+  if (href.startsWith("http")) return href;
+  if (href.startsWith("//")) return "https:" + href;
+  return BASE43 + (href.startsWith("/") ? href : "/" + href);
+}
+function decodeEntities18(text3) {
+  return text3.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/\\u0026/g, "&").replace(
+    /\\u([0-9a-fA-F]{4})/g,
+    (_, h) => String.fromCharCode(parseInt(h, 16))
+  );
+}
+function formatDuration(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor(seconds % 3600 / 60);
+  const s = Math.floor(seconds % 60);
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+function parseDurationText(text3) {
+  const t = text3.trim();
+  if (!t) return void 0;
+  if (/^\d+$/.test(t)) {
+    const n = parseInt(t, 10);
+    return n > 0 ? n : void 0;
+  }
+  const parts = t.split(":").map((x) => parseInt(x, 10));
+  if (parts.some((n) => !Number.isFinite(n))) return void 0;
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return void 0;
+}
+function qualityLabel(name) {
+  const map2 = {
+    full: "1080p",
+    hd: "720p",
+    sd: "480p",
+    low: "360p",
+    lowest: "240p",
+    mobile: "144p"
+  };
+  return map2[name.toLowerCase()] || name.toUpperCase();
+}
+function parseYearFromTitle(title) {
+  const m = title.match(/\b(20\d{2}|19\d{2})\b/);
+  return m ? parseInt(m[1], 10) : void 0;
+}
+function looksLikeMovie(title, durationSec) {
+  if (durationSec != null && durationSec < MIN_MOVIE_SECONDS) return false;
+  return true;
+}
+function extractVideoId(query) {
+  const q = query.trim();
+  const urlMatch = q.match(/ok\.ru\/video\/(\d{6,})/i);
+  if (urlMatch) return urlMatch[1];
+  const embedMatch = q.match(/ok\.ru\/videoembed\/(\d{6,})/i);
+  if (embedMatch) return embedMatch[1];
+  if (/^\d{6,}$/.test(q)) return q;
+  return null;
+}
+function tokenize(query) {
+  return query.toLowerCase().replace(/[{}[\]()|]/g, " ").split(/[\s\-_.,:;/+]+/).map((t) => t.trim()).filter((t) => t.length >= 2 && !["the", "of", "and", "in", "a", "an"].includes(t));
+}
+function matchScore(title, tokens) {
+  const t = title.toLowerCase();
+  if (!tokens.length) return 0;
+  let score = 0;
+  let hits = 0;
+  for (const tok of tokens) {
+    if (t.includes(tok)) {
+      hits += 1;
+      score += tok.length;
+    }
+  }
+  const need = Math.max(1, Math.ceil(tokens.length * 0.5));
+  if (hits < need) return 0;
+  return score + hits * 10;
+}
+function collectMovieCards(html3, requireDuration = true) {
+  const $2 = load(html3);
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  $2(".js-movie-card, .video-card.js-movie-card, div.video-card[data-id]").each(
+    (_, el) => {
+      const $el = $2(el);
+      const id = $el.attr("data-id") || $el.attr("data-bid") || $el.find("[data-movie-id]").attr("data-movie-id") || "";
+      if (!id || seen.has(id)) return;
+      const title = $el.find(".video-card_n").first().text().trim() || $el.find("a[title]").attr("title") || $el.attr("title") || "";
+      if (!title) return;
+      let cover = $el.find("img").first().attr("src") || $el.find("img").first().attr("data-src") || "";
+      const bg = $el.find('[style*="background"]').attr("style") || "";
+      const bgm = bg.match(/url\(['"]?([^'")]+)/);
+      if (!cover && bgm) cover = bgm[1];
+      const durText = $el.find(".video-card_duration, .duration, .vid-card_duration").first().text().trim() || $el.attr("data-duration") || "";
+      const durationSec = parseDurationText(durText);
+      if (requireDuration && !looksLikeMovie(title, durationSec)) return;
+      seen.add(id);
+      out.push({
+        id,
+        sourceId: SOURCE_ID4,
+        kind: "movie",
+        contentType: "movie",
+        title: decodeEntities18(title),
+        cover: cover ? absUrl58(decodeEntities18(cover)) : void 0,
+        year: parseYearFromTitle(title),
+        duration: durationSec ? Math.round(durationSec / 60) : void 0,
+        episodeBadge: durationSec ? formatDuration(durationSec) : void 0,
+        url: `${BASE43}/video/${id}`,
+        status: "released"
+      });
+    }
+  );
+  return out;
+}
+function parsePlayerMetadata(html3) {
+  const decoded = decodeEntities18(html3);
+  const result = { videos: [] };
+  const titleM = decoded.match(/"title"\s*:\s*"((?:\\.|[^"\\])*)"/);
+  if (titleM) result.title = decodeEntities18(titleM[1].replace(/\\"/g, '"'));
+  const posterM = decoded.match(/"poster"\s*:\s*"(https?:[^"]+)"/);
+  if (posterM) result.poster = decodeEntities18(posterM[1]);
+  const durM = decoded.match(/"duration"\s*:\s*"?(\d+)"?/);
+  if (durM) result.duration = parseInt(durM[1], 10);
+  const videosM = decoded.match(/"videos"\s*:\s*(\[\s*\{[\s\S]*?\}\s*\])/);
+  if (videosM) {
+    try {
+      const cleaned = videosM[1].replace(/\\u0026/g, "&").replace(/\\\//g, "/").replace(/\\"/g, '"');
+      const arr = JSON.parse(cleaned);
+      for (const v of arr) {
+        if (v?.url && v?.name) {
+          result.videos.push({ name: v.name, url: decodeEntities18(v.url) });
+        }
+      }
+    } catch {
+      const re = /"name"\s*:\s*"([a-z]+)"\s*,\s*"url"\s*:\s*"(https?:[^"]+)"/gi;
+      let m;
+      while (m = re.exec(decoded)) {
+        result.videos.push({
+          name: m[1],
+          url: decodeEntities18(m[2].replace(/\\u0026/g, "&"))
+        });
+      }
+    }
+  }
+  const hlsM = decoded.match(/"hlsManifestUrl"\s*:\s*"(https?:[^"]+)"/) || decoded.match(/"hlsMasterPlaylistUrl"\s*:\s*"(https?:[^"]+)"/);
+  if (hlsM) result.hls = decodeEntities18(hlsM[1].replace(/\\u0026/g, "&"));
+  const $2 = load(html3);
+  result.description = $2('meta[property="og:description"]').attr("content") || $2('meta[name="description"]').attr("content") || void 0;
+  if (!result.poster) {
+    result.poster = $2('meta[property="og:image"]').attr("content") || void 0;
+  }
+  if (!result.title) {
+    result.title = $2('meta[property="og:title"]').attr("content") || $2("title").first().text().trim() || void 0;
+  }
+  return result;
+}
+var OkRuMovieSource = class {
+  id = SOURCE_ID4;
+  name = "OK.ru";
+  kind = "movie";
+  supportsSearch = true;
+  supportsLatest = true;
+  supportsDownload = true;
+  baseUrl = BASE43;
+  filmCatalogCache = null;
+  catalogTtlMs = 5 * 60 * 1e3;
+  async loadFilmCatalog() {
+    const now = Date.now();
+    if (this.filmCatalogCache && now - this.filmCatalogCache.at < this.catalogTtlMs) {
+      return this.filmCatalogCache.items;
+    }
+    const items = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const url of FILM_FEEDS) {
+      try {
+        const html3 = await fetchHtml3(url);
+        for (const it of collectMovieCards(html3, true)) {
+          if (seen.has(it.id)) continue;
+          seen.add(it.id);
+          items.push(it);
+        }
+      } catch (err) {
+        console.warn("[okru] catalog feed failed", url, err);
+      }
+    }
+    this.filmCatalogCache = { at: now, items };
+    return items;
+  }
+  async latest(page = 1) {
+    const p = Math.max(1, page | 0);
+    const html3 = await fetchHtml3(`${BASE43}/video/novinki-kino`);
+    const all = collectMovieCards(html3, true);
+    const start = (p - 1) * TARGET_PER_PAGE;
+    return all.slice(start, start + TARGET_PER_PAGE);
+  }
+  async search(query, page = 1) {
+    const q = query.trim();
+    if (!q) return [];
+    const p = Math.max(1, page | 0);
+    const directId = extractVideoId(q);
+    if (directId) {
+      try {
+        const item = await this.detail(directId);
+        if (item?.title) return [item];
+      } catch {
+      }
+    }
+    const tokens = tokenize(q);
+    const catalog = await this.loadFilmCatalog();
+    const scored = catalog.map((it) => ({ it, score: matchScore(it.title, tokens) })).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).map((x) => x.it);
+    if (scored.length) {
+      const start = (p - 1) * TARGET_PER_PAGE;
+      return scored.slice(start, start + TARGET_PER_PAGE);
+    }
+    try {
+      const url = `${BASE43}/video/search?st.mode=Movies&st.qw=${encodeURIComponent(q)}`;
+      const html3 = await fetchHtml3(url);
+      const cards = collectMovieCards(html3, false);
+      const matched = cards.map((it) => ({ it, score: matchScore(it.title, tokens) })).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).map((x) => x.it);
+      if (matched.length) {
+        const start = (p - 1) * TARGET_PER_PAGE;
+        return matched.slice(start, start + TARGET_PER_PAGE);
+      }
+    } catch {
+    }
+    return [];
+  }
+  async detail(id) {
+    const videoId = id.replace(/^\/+/, "").replace(/^video\//, "").split(/[/?#]/)[0];
+    const pageUrl = `${BASE43}/video/${videoId}`;
+    const embedUrl = `${BASE43}/videoembed/${videoId}`;
+    let html3 = "";
+    try {
+      html3 = await fetchHtml3(pageUrl);
+    } catch {
+      html3 = await fetchHtml3(embedUrl);
+    }
+    const meta = parsePlayerMetadata(html3);
+    const $2 = load(html3);
+    const author = $2(".vp-layer-info_name, .media-text_cnt a, .user-link").first().text().trim() || void 0;
+    const description = meta.description || $2(".vp-layer-info_text, .media-text_cnt_tx, .video-info").first().text().replace(/\s+/g, " ").trim() || void 0;
+    const cover = meta.poster || $2('meta[property="og:image"]').attr("content") || void 0;
+    const title = meta.title || $2('meta[property="og:title"]').attr("content") || $2("title").text().split(/[|·•]/)[0].trim() || videoId;
+    const durationSec = meta.duration;
+    const streams = this.buildStreams(meta, embedUrl);
+    return {
+      id: videoId,
+      sourceId: SOURCE_ID4,
+      kind: "movie",
+      contentType: "movie",
+      title: decodeEntities18(title),
+      cover: cover ? absUrl58(decodeEntities18(cover)) : void 0,
+      description: description ? decodeEntities18(description) : void 0,
+      year: parseYearFromTitle(title),
+      duration: durationSec ? Math.round(durationSec / 60) : void 0,
+      episodeBadge: durationSec ? formatDuration(durationSec) : void 0,
+      status: "released",
+      url: pageUrl,
+      director: author,
+      streams,
+      downloads: streams.filter((s) => s.quality && s.url.includes("okcdn.ru")),
+      servers: streams.map((s) => ({
+        id: s.serverId,
+        name: s.serverName
+      }))
+    };
+  }
+  async streams(id) {
+    const videoId = id.replace(/^\/+/, "").replace(/^video\//, "").split(/[/?#]/)[0];
+    const embedUrl = `${BASE43}/videoembed/${videoId}`;
+    let html3 = "";
+    try {
+      html3 = await fetchHtml3(embedUrl);
+    } catch {
+      html3 = await fetchHtml3(`${BASE43}/video/${videoId}`);
+    }
+    return this.buildStreams(parsePlayerMetadata(html3), embedUrl);
+  }
+  buildStreams(meta, embedUrl) {
+    const streams = [];
+    const seen = /* @__PURE__ */ new Set();
+    const push = (serverName, url, quality, isEmbed = false) => {
+      const u = url.trim();
+      if (!u || seen.has(u)) return;
+      seen.add(u);
+      streams.push({
+        serverId: `ok-${streams.length + 1}`,
+        serverName,
+        type: "raw",
+        quality,
+        url: u,
+        ...isEmbed ? { embedUrl: u } : {}
+      });
+    };
+    push("OK Embed", embedUrl, void 0, true);
+    if (meta.hls) push("HLS", meta.hls, "auto");
+    const sorted = [...meta.videos].sort((a, b) => {
+      const ia = QUALITY_ORDER.indexOf(a.name.toLowerCase());
+      const ib = QUALITY_ORDER.indexOf(b.name.toLowerCase());
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+    for (const v of sorted) {
+      push(`OK ${qualityLabel(v.name)}`, v.url, qualityLabel(v.name));
+    }
+    return streams;
+  }
+};
+var okruSource = new OkRuMovieSource();
+
 // src/sources/movie/index.ts
 var movieSources = {
   nontongo: nontongoMovieSource,
   lk21: lk21Source,
   zonafilm: zonafilmSource,
-  oppadrama: oppadramaMovieSource
+  oppadrama: oppadramaMovieSource,
+  okru: okruSource
 };
 var MOVIE_SOURCE_IDS = new Set(Object.keys(movieSources));
 function getMovieSource(sourceId) {
@@ -185992,6 +186617,10 @@ function getAllMovieSources() {
 function getMovieSourceList() {
   return getAllMovieSources().map(({ id, name }) => ({ id, name }));
 }
+
+// src/index.ts
+init_byparr();
+init_cfCookieJar();
 
 // src/db.ts
 var import_mongodb = __toESM(require_lib7());
