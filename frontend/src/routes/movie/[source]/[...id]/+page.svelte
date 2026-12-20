@@ -1405,13 +1405,12 @@
 							{#if activeStream}
 								{#if activeStream.type === 'embed'}
 								<iframe
-									src={activeStream.url}
-									title={`${selectedEpisode.title} - ${activeStream.label}`}
-									class="aspect-video w-full bg-black md:rounded-lg"
-									allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-									allowfullscreen
-									referrerpolicy="no-referrer-when-downgrade"
-									sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-pointer-lock"
+										src={activeStream.url}
+										title={`${selectedEpisode.title} - ${activeStream.label}`}
+										class="aspect-video w-full bg-black md:rounded-lg"
+										allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+										allowfullscreen
+										referrerpolicy="no-referrer-when-downgrade"
 									></iframe>
 									<a
 										href={activeStream.url}
