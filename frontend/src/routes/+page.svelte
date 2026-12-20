@@ -786,6 +786,8 @@
 			imageset: 'badge-type-imageset',
 			anime: 'badge-type-anime',
 			donghua: 'badge-type-anime',
+			series: 'badge-type-series',
+			movie: 'badge-type-movie',
 			western: 'badge-type-western',
 			'non-h': 'badge-type-nonh',
 			manhwa: 'badge-type-manhwa',
@@ -1038,6 +1040,16 @@
 			background: rgba(123, 31, 162, 0.78);
 			border-color: rgba(192, 132, 252, 0.35);
 			color: #faf5ff;
+		}
+		.badge-type-series {
+			background: rgba(8, 145, 178, 0.82);
+			border-color: rgba(103, 232, 249, 0.4);
+			color: #ecfeff;
+		}
+		.badge-type-movie {
+			background: rgba(67, 56, 202, 0.82);
+			border-color: rgba(165, 180, 252, 0.4);
+			color: #eef2ff;
 		}
 		.badge-type-western {
 			background: rgba(93, 64, 55, 0.82);

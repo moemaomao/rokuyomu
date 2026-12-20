@@ -7,9 +7,11 @@ import { okruSource } from '../impl/movie/okru';
 import { rebahintvSource } from '../impl/movie/RebahinTV';
 import { rebahinlk21Source } from '../impl/movie/RebahinLK21';
 import { sarangfilmSource } from '../impl/movie/SarangFilm';
+import { dutamovie21Source } from '../impl/movie/DutaMovie21';
 
 const movieSources: Record<string, IMovieSource> = {
 	sarangfilm: sarangfilmSource,
+	dutamovie21: dutamovie21Source,
 	nontongo: nontongoMovieSource,
 	lk21: lk21Source,
 	zonafilm: zonafilmSource,
