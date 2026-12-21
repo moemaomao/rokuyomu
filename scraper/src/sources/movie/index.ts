@@ -10,8 +10,10 @@ import { sarangfilmSource } from '../impl/movie/SarangFilm';
 import { dutamovie21Source } from '../impl/movie/DutaMovie21';
 import { dunia21Source } from '../impl/movie/Dunia21';
 import { pusatfilm21Source } from '../impl/movie/PusatFilm21';
+import { pusatMovie21Source } from '../impl/movie/PusatMovie21';
 
 const movieSources: Record<string, IMovieSource> = {
+	pusatmovie21: pusatMovie21Source,
 	dunia21: dunia21Source,
 	pusatfilm21: pusatfilm21Source,
 	sarangfilm: sarangfilmSource,
