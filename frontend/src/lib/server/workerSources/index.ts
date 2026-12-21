@@ -7,6 +7,7 @@
  *   pnpm sync-worker-sources
  *
  * Lazy load: module adapter hanya di-import saat source tersebut benar-benar dipakai.
+ * WORKER_NOVEL_SOURCE_IDS hanya subset novel dari allowlist Worker, untuk fallback jika scraper tidak tersedia.
  *
  * Alur:
  *   UI → CF Worker → (worker source?) → dynamic import + parse lokal (Cheerio)

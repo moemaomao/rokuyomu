@@ -32,3 +32,8 @@ export function toMovieBrowseManga(
     year: movie.year,
   };
 }
+
+export function filterMovieBrowseType(mangas: Manga[], type: string): Manga[] {
+  if (type !== "movie" && type !== "series") return mangas;
+  return mangas.filter((manga) => manga.type === type);
+}

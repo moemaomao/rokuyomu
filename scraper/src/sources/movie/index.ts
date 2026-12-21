@@ -23,8 +23,12 @@ import { movies123playSource } from '../impl/movie/Movies123Play';
 import { fmovieSource } from '../impl/movie/Fmovie';
 import { ww8fmoviesSource } from '../impl/movie/Ww8Fmovies';
 import { soaptodaySource } from '../impl/movie/SoapToday';
+import { flixhqzSource } from '../impl/movie/FlixHQZ';
+import { cinebySource } from '../impl/movie/Cineby';
 
 const movieSources: Record<string, IMovieSource> = {
+	cineby: cinebySource,
+	flixhqz: flixhqzSource,
 	soaptoday: soaptodaySource,
 	ww8fmovies: ww8fmoviesSource,
 	fmovie: fmovieSource,

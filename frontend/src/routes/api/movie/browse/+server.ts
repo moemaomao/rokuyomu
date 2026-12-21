@@ -4,7 +4,7 @@ import {
 	remoteLatestMovies,
 	remoteSearchMovies
 } from '$lib/server/scraperClient';
-import { toMovieBrowseManga } from '$lib/server/movieBrowse';
+import { filterMovieBrowseType, toMovieBrowseManga } from '$lib/server/movieBrowse';
 import { getDisabledSourceIds } from '$lib/server/sourceConfig';
 
 const MAX_RESULTS = 24;
@@ -15,6 +15,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 
 	const page = Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1);
 	const query = (url.searchParams.get('q') || '').trim();
+	const type = (url.searchParams.get('type') || 'all').toLowerCase();
 
 	try {
 		const disabledIds = await getDisabledSourceIds(locals.kv);
@@ -32,9 +33,10 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 
 		return json(
 			{
-				mangas: movies
-					.slice(0, MAX_RESULTS)
-					.map((item) => toMovieBrowseManga(item, sourceId))
+				mangas: filterMovieBrowseType(
+					movies.map((item) => toMovieBrowseManga(item, sourceId)),
+					type
+				).slice(0, MAX_RESULTS)
 			},
 			{ headers: { 'Cache-Control': 'private, no-store' } }
 		);

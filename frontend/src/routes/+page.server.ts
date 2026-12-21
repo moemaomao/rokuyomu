@@ -7,7 +7,7 @@ import {
 	parseLastSourceFromCookie
 } from '$lib/stores/impl';
 import { fetchSourceList } from '$lib/server/browseList';
-import { toMovieBrowseManga } from '$lib/server/movieBrowse';
+import { filterMovieBrowseType, toMovieBrowseManga } from '$lib/server/movieBrowse';
 import { parseUpdatedAt, syntheticUpdatedAt } from '$lib/server/parseUpdatedAt';
 import {
 	remoteAnimeSourceList,
@@ -134,11 +134,12 @@ async function fetchMovieSourceList(
 	id: string,
 	page: number,
 	query: string,
+	type: string,
 	limit: number,
 	kv?: KVNamespace | null
 ): Promise<Manga[]> {
 	const q = query.trim();
-	const cacheKey = `browse:movie:${id}:p${page}:q${q}:lim${limit}`;
+	const cacheKey = `browse:movie:${id}:p${page}:q${q}:t${type}:lim${limit}`;
 	try {
 		return await getCached(
 			cacheKey,
@@ -146,7 +147,10 @@ async function fetchMovieSourceList(
 				const movies = q
 					? await remoteSearchMovies(id, q, page)
 					: await remoteLatestMovies(id, page);
-				return movies.slice(0, limit).map((item) => toMovieBrowseManga(item, id));
+				return filterMovieBrowseType(
+					movies.map((item) => toMovieBrowseManga(item, id)),
+					type
+				).slice(0, limit);
 			},
 			LIST_CACHE_TTL,
 			kv
@@ -292,7 +296,7 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 			return kind === 'anime'
 				? fetchAnimeSourceList(id, page, query, sourceType, limit, locals.kv)
 				: kind === 'movie'
-					? fetchMovieSourceList(id, page, query, limit, locals.kv)
+					? fetchMovieSourceList(id, page, query, sourceType, limit, locals.kv)
 					: fetchSourceList(id, page, query, sourceLang, sourceType, locals.kv, limit);
 		};
 
@@ -394,9 +398,10 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 					const movies = query
 						? await remoteSearchMovies(sourceParam, query, pageNum)
 						: await remoteLatestMovies(sourceParam, pageNum);
-					mangas = movies
-						.slice(0, MAX_MANGAS)
-						.map((item) => toMovieBrowseManga(item, sourceParam));
+					mangas = filterMovieBrowseType(
+						movies.map((item) => toMovieBrowseManga(item, sourceParam)),
+						type
+					).slice(0, MAX_MANGAS);
 				} catch (error) {
 					console.error(`[Browse] movie ${sourceParam} failed:`, error);
 					movieBrowseError = 'Unable to load movies from this source.';

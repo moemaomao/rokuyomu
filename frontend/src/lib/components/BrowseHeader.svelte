@@ -116,6 +116,12 @@
 		{ id: 'donghua', name: 'Donghua', icon: '🐉' }
 	] as const;
 
+	const MOVIE_TYPES = [
+		{ id: 'all', name: 'All Types', icon: '✨' },
+		{ id: 'movie', name: 'Movie', icon: '🎞️' },
+		{ id: 'series', name: 'TV Series', icon: '📺' }
+	] as const;
+
 	const KIND_OPTIONS: { id: ContentKind; name: string; icon: 'comic' | 'novel' | 'anime' | 'movie' }[] = [
 		{ id: 'comic', name: 'Comic', icon: 'comic' },
 		{ id: 'novel', name: 'Novel', icon: 'novel' },
@@ -201,7 +207,9 @@
 	let TYPES = $derived(
 		selectedKind === 'novel'
 			? NOVEL_TYPES
-			: selectedKind === 'anime' || selectedKind === 'movie'
+			: selectedKind === 'movie'
+				? MOVIE_TYPES
+				: selectedKind === 'anime'
 				? ANIME_TYPES
 				: COMIC_TYPES
 	);
