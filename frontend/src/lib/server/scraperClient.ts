@@ -20,6 +20,13 @@ import {
 	isWorkerMovieSource
 } from '$lib/server/workerSources/movie';
 
+const MOVIE_SOURCE_LIST_CACHE_MS = 60_000;
+let cachedMovieSourceList: {
+	sources: Array<{ id: string; name: string }>;
+	expiresAt: number;
+} | null = null;
+let pendingMovieSourceList: Promise<Array<{ id: string; name: string }>> | null = null;
+
 function baseUrl(): string {
 	const u =
 		env.SCRAPER_BASE_URL ||
@@ -172,21 +179,49 @@ export async function remoteNovelSourceList(): Promise<Array<{ id: string; name:
 }
 
 export async function remoteMovieSourceList(): Promise<Array<{ id: string; name: string }>> {
-	let sources: Array<{ id: string; name: string }> = [];
-	try {
-		sources = await scraperFetch<Array<{ id: string; name: string }>>('/movie/sources');
-	} catch (error) {
-		console.warn('[Movie Sources] scraper list unavailable; using worker sources:', error);
+	if (cachedMovieSourceList && cachedMovieSourceList.expiresAt > Date.now()) {
+		return cachedMovieSourceList.sources;
 	}
+	if (pendingMovieSourceList) return pendingMovieSourceList;
 
-	const knownIds = new Set(sources.map((source) => source.id.toLowerCase()));
-	const workerSources = (await getWorkerMovieSourceList()).filter(
-		(source) => !knownIds.has(source.id.toLowerCase())
-	);
-	if (sources.length === 0 && workerSources.length === 0) {
-		throw new Error('No movie sources could be loaded from the scraper or worker.');
+	pendingMovieSourceList = (async () => {
+		let sources: Array<{ id: string; name: string }> = [];
+		let scraperAvailable = false;
+		try {
+			sources = await scraperFetch<Array<{ id: string; name: string }>>('/movie/sources');
+			if (sources.length === 0) throw new Error('Scraper returned an empty movie source list.');
+			scraperAvailable = true;
+		} catch (error) {
+			if (cachedMovieSourceList) {
+				console.warn('[Movie Sources] scraper list unavailable; using cached sources:', error);
+				return cachedMovieSourceList.sources;
+			}
+			console.warn('[Movie Sources] scraper list unavailable; using worker sources:', error);
+		}
+
+		const knownIds = new Set(sources.map((source) => source.id.toLowerCase()));
+		const workerSources = (await getWorkerMovieSourceList()).filter(
+			(source) => !knownIds.has(source.id.toLowerCase())
+		);
+		const combined = [...sources, ...workerSources];
+		if (combined.length === 0) {
+			throw new Error('No movie sources could be loaded from the scraper or worker.');
+		}
+
+		if (scraperAvailable) {
+			cachedMovieSourceList = {
+				sources: combined,
+				expiresAt: Date.now() + MOVIE_SOURCE_LIST_CACHE_MS
+			};
+		}
+		return combined;
+	})();
+
+	try {
+		return await pendingMovieSourceList;
+	} finally {
+		pendingMovieSourceList = null;
 	}
-	return [...sources, ...workerSources];
 }
 
 export async function remoteLatestMovies(
@@ -323,7 +358,7 @@ export async function remoteEpisodeStreams(
 ): Promise<AnimeStreamSource[]> {
 	const id = encodePathId(episodeId);
 	const resolveParam = options.resolveEmbeds ? '?resolveEmbeds=1' : '';
-	// Stream URLs are short-lived, so this method intentionally has no cache.
+
 	return withWorkerAnimeFallback(
 		sourceId,
 		async () => {

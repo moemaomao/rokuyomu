@@ -250,7 +250,14 @@
 		if (selectedKind === 'anime' && animeSources.length === 0) {
 			void loadAnimeSources();
 		}
-		if (selectedKind === 'movie' && movieSources.length === 0) {
+		if (
+			selectedKind === 'movie' &&
+			(movieSources.length === 0 ||
+				(currentSource &&
+					!movieSources.some(
+						(source) => source.id.toLowerCase() === currentSource.toLowerCase()
+					)))
+		) {
 			void loadMovieSources();
 		}
 		if (selectedKind === 'novel' && novelSources.length === 0) {
@@ -334,7 +341,15 @@
 	}
 
 	async function loadMovieSources(): Promise<SourceItem[]> {
-		if (movieSources.length) return movieSources;
+		if (
+			movieSources.length &&
+			(!currentSource ||
+				movieSources.some(
+					(source) => source.id.toLowerCase() === currentSource.toLowerCase()
+				))
+		) {
+			return movieSources;
+		}
 		if (movieSourcesPromise) return movieSourcesPromise;
 		movieSourcesLoading = true;
 		movieSourcesPromise = (async () => {
