@@ -2,12 +2,14 @@ import type { IMovieSource } from '../sources/types-movie';
 
 export const WORKER_MOVIE_SOURCE_IDS = new Set<string>([
 	'cineby',
+	'cinebymovie',
 	'lk21'
 ]);
 
 const instanceCache = new Map<string, IMovieSource>();
 const loaders: Record<string, () => Promise<IMovieSource>> = {
 	cineby: async () => new (await import('./impl/movie/Cineby')).CinebySource(),
+	cinebymovie: async () => new (await import('./impl/movie/CinebyMovie')).CinebyMovieSource(),
 	lk21: async () => new (await import('./impl/movie/Lk21')).Lk21MovieSource(),
 };
 
