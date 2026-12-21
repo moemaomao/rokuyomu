@@ -20,8 +20,14 @@ import { ngefilm21Source } from '../impl/movie/Ngefilm21';
 import { film21Source } from '../impl/movie/Film21';
 import { rumahfilmSource } from '../impl/movie/RumahFilm';
 import { movies123playSource } from '../impl/movie/Movies123Play';
+import { fmovieSource } from '../impl/movie/Fmovie';
+import { ww8fmoviesSource } from '../impl/movie/Ww8Fmovies';
+import { soaptodaySource } from '../impl/movie/SoapToday';
 
 const movieSources: Record<string, IMovieSource> = {
+	soaptoday: soaptodaySource,
+	ww8fmovies: ww8fmoviesSource,
+	fmovie: fmovieSource,
 	movies123play: movies123playSource,
 	rumahfilm: rumahfilmSource,
 	film21: film21Source,

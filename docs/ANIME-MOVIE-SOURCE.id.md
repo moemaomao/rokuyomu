@@ -1,6 +1,6 @@
 # Tutorial: Menambah Adapter Source (Anime & Movie) di RokuYomu
 
-Panduan praktis menambah source **anime** dan **movie/series**, struktur yang wajib diikuti, dan masalah yang sering muncul — terutama **player iframe / AJAX embed** dan **link download** — beserta solusinya.
+Panduan praktis menambah source **anime** dan **movie/series**, struktur yang wajib diikuti, dan masalah yang sering muncul — terutama **player iframe / AJAX embed**, **link download**, **sandbox/iklan player pihak ketiga**, dan **Open stream in new tab** — beserta solusinya.
 
 Contoh kasus nyata di dokumen ini: **PusatMovie21** (tema WordPress MuviPro + AbyssPlayer).
 
@@ -14,7 +14,7 @@ Contoh kasus nyata di dokumen ini: **PusatMovie21** (tema WordPress MuviPro + Ab
 4. [Langkah menambah adapter Anime](#4-langkah-menambah-adapter-anime)
 5. [Kontrak method yang wajib](#5-kontrak-method-yang-wajib)
 6. [Format ID yang disarankan](#6-format-id-yang-disarankan)
-7. [Player: iframe statis vs AJAX (MuviPro / Abyss)](#7-player-iframe-statis-vs-ajax-muvipro--abyss)
+7. [Player: iframe statis vs AJAX (MuviPro / Abyss)](#7-player-iframe-statis-vs-ajax-muvipro--abyss) — termasuk [§7.5 ringkasan playback / sandbox / iklan](#75-ringkasan-playback-iframe-ajax-sandbox-iklan)
 8. [Download links (terpisah dari video server)](#8-download-links-terpisah-dari-video-server)
 9. [Masalah yang sering dihadapi](#9-masalah-yang-sering-dihadapi)
 10. [Debug cepat](#10-debug-cepat)
@@ -486,6 +486,64 @@ function isValidEmbed(url: string): boolean {
 
 **Bug klasik:** iframe `src` = `https://site.com/uefaeuro/` (halaman internal) → UI menampilkan **seluruh website** di dalam player. Selalu tolak same-origin.
 
+### 7.5 Ringkasan playback (iframe, AJAX, sandbox, iklan)
+
+Sebagian besar source film/anime **tidak** host video di domain sendiri. Halaman detail hanya menampilkan tab player; stream sebenarnya adalah **iframe embed pihak ketiga** atau URL yang di-load lewat **AJAX** (contoh: WordPress MuviPro `admin-ajax.php` → Abyss / Hydrax / Filemoon / sejenisnya).
+
+#### Cara stream di-resolve
+
+| Pola | Yang dilakukan site | Yang wajib dilakukan adapter |
+|------|---------------------|------------------------------|
+| **Static iframe** | `<iframe src="https://player…">` sudah di HTML | Parse `iframe[src]` / opsi `<select>` player |
+| **AJAX player (MuviPro, dll.)** | Tab “Server 1…N”; body diisi lewat `POST admin-ajax.php` | POST per tab, parse iframe dari HTML AJAX |
+| **Direct file** | `<video><source src="…mp4">` atau HLS di CDN | Kembalikan URL file (bukan halaman `/play/` site) |
+
+Item stream harus memakai URL player/media yang nyata. **Jangan** mengisi `embedUrl` dengan halaman site source sendiri (mis. `/movie/…/play/`) — UI akan me-iframe **seluruh website** (nav, iklan, menu) alih-alih player.
+
+Link download hoster terpisah: `serverId` diawali `dl-` agar masuk dropdown unduh, bukan daftar video server (lihat §8).
+
+#### Sandbox iframe & pemblokiran iklan di player pihak ketiga
+
+Player embed pihak ketiga (Abyss, Filemoon, Dood, Streamtape, Hydrax, banyak CDN wrapper) sering **tidak bisa** jalan di dalam sandbox iframe yang ketat jika tujuannya memblokir iklan:
+
+- Banyak player butuh `allow-scripts`, `allow-same-origin`, dan kadang `allow-popups` agar quality switcher / HLS loader / init player jalan.
+- Sandbox diperketat (tanpa script / same-origin / popups) → biasanya **playback rusak**: layar hitam, spinner terus, atau “player failed to load”.
+- Script iklan dan runtime player sering satu origin atau satu bundle JS — tidak ada cara andal memotong iklan saja tanpa merusak stream di semua hoster.
+
+RokuYomu memprioritaskan **playback yang jalan** daripada ad-block agresif di dalam iframe embed. Opsi praktis jika iklan mengganggu:
+
+1. Utamakan server yang memberi **MP4/HLS langsung** (bisa diputar/diunduh tanpa chrome halaman hoster).
+2. Pakai alur **Download** jika adapter mengembalikan `serverId` `dl-*` atau URL media langsung.
+3. Ganti tab server jika source punya beberapa embed.
+4. **Open stream in new tab** — membuka URL embed/media di tab sendiri biasanya **tidak membawa iklan** dari UI RokuYomu / halaman induk; yang tampil hanya apa yang hoster itu sendiri tampilkan.
+5. Extension pemblokir di browser kadang membantu; hasilnya bervariasi dan bisa merusak player sama seperti sandbox ketat.
+
+#### Jangan pakai halaman site sendiri sebagai embed
+
+| Yang dikembalikan adapter | Hasil di UI |
+|---------------------------|-------------|
+| `embedUrl` = `https://playersite.com/e/xxx` atau MP4 CDN | Player / file yang benar |
+| `embedUrl` = `https://fmovie.example/movie/…/play/` (same-origin) | **Seluruh website** ikut ke iframe (nav, menu, iklan site) |
+
+Untuk direct file (`<video><source src="…mp4">`), set **`url` saja** ke file media; **jangan** set `embedUrl` ke halaman `/play/` site target.
+
+#### Bug stream yang sering (referensi cepat)
+
+| Gejala | Sebab tipikal | Perbaikan di adapter |
+|--------|----------------|----------------------|
+| Player menampilkan **seluruh site** | `embedUrl` same-origin (halaman detail/play) | Tolak hostname `BASE`; hanya izinkan host embed nyata |
+| “No streams found” | AJAX MuviPro tidak pernah dipanggil | Implementasi POST `muvipro_player_content` (atau setara) |
+| Download muncul di **Video server** | URL hoster tanpa `serverId` `dl-*` | Prefiks `dl-` dan kembalikan lewat `streams()` |
+| Download hilang di UI | Hanya di `detail.downloads` | Juga return download dari `streams()` |
+| Badge episode = **tahun** | Parser menangkap `2026` sebagai nomor episode | Abaikan angka 1900–2099 untuk badge episode |
+
+#### Ringkas untuk kontributor adapter
+
+- Embed playable → `url` + `embedUrl` ke host player **pihak ketiga** (bukan `BASE`).
+- Direct MP4/HLS → `url` ke file; tanpa `embedUrl` halaman site.
+- Download → `serverId` diawali `dl-`, ikut return `streams()`.
+- Jangan andalkan sandbox frontend untuk “membersihkan” iklan hoster — itu di luar kontrak adapter dan sering mematikan video.
+
 ---
 
 ## 8. Download links (terpisah dari video server)
@@ -578,9 +636,15 @@ async streams(id: string): Promise<MovieStream[]> {
 
 ### 9.2 Player menampilkan seluruh website
 
-**Sebab:** embed URL = halaman internal site (mis. `/uefaeuro/`).
+**Sebab:** embed URL = halaman internal site (mis. `/uefaeuro/` atau `/movie/…/play/`).
 
-**Perbaikan:** tolak hostname yang sama dengan `BASE` di `isValidEmbed`.
+**Perbaikan:** tolak hostname yang sama dengan `BASE` di `isValidEmbed`. Untuk stream MP4 langsung, jangan isi `embedUrl` dengan halaman `/play/` site target (lihat §7.5).
+
+### 9.2b Iklan mengganggu / sandbox mematikan video
+
+**Sebab:** mencoba memblokir iklan hoster dengan sandbox iframe ketat, atau mengharapkan UI bisa strip iklan di dalam embed pihak ketiga.
+
+**Perbaikan / ekspektasi:** jangan andalkan sandbox untuk ad-block di dalam player pihak ketiga (playback biasanya rusak). Sarankan **Open stream in new tab** (iklan dari app/parent biasanya tidak terbawa), server alternatif, atau download `dl-*` / MP4 langsung — lihat §7.5.
 
 ### 9.3 Download muncul di dropdown Video server
 
