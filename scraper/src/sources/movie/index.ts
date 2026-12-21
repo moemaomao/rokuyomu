@@ -19,8 +19,10 @@ import { kawanFilm21Source } from '../impl/movie/KawanFilm21';
 import { ngefilm21Source } from '../impl/movie/Ngefilm21';
 import { film21Source } from '../impl/movie/Film21';
 import { rumahfilmSource } from '../impl/movie/RumahFilm';
+import { movies123playSource } from '../impl/movie/Movies123Play';
 
 const movieSources: Record<string, IMovieSource> = {
+	movies123play: movies123playSource,
 	rumahfilm: rumahfilmSource,
 	film21: film21Source,
 	ngefilm21: ngefilm21Source,
