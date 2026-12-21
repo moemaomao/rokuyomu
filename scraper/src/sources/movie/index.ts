@@ -15,8 +15,10 @@ import { moviemania21Source } from '../impl/movie/Moviemania21';
 import { idlix21Source } from '../impl/movie/Idlix21';
 import { rebahinBeautySource } from '../impl/movie/RebahinBeauty';
 import { filmkeren21Source } from '../impl/movie/Filmkeren21';
+import { kawanFilm21Source } from '../impl/movie/KawanFilm21';
 
 const movieSources: Record<string, IMovieSource> = {
+	kawanfilm21: kawanFilm21Source,
 	filmkeren21: filmkeren21Source,
 	rebahinbeauty: rebahinBeautySource,
 	idlix21: idlix21Source,
