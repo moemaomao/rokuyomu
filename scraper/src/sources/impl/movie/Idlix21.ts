@@ -2,7 +2,6 @@
  * IDLIX21 (idlix21.shop) — Movie / TV (MuviPro WordPress)
  *
  * - Latest (mixed movie+series, paling update): /  + /page/{n}/
- *   Homepage UPDATE TERBARU campur movie & series.
  * - Search                       : /?s={q}  + /page/{n}/?s={q}
  * - Detail movie                 : /{slug}/
  * - Detail TV                    : /tv/{slug}/
