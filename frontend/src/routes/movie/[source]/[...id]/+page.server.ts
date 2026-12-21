@@ -55,7 +55,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
 		...movie,
 		type: movie.contentType === 'series' ? 'Series' : 'Movie',
 		description: movie.description || '',
-		genres: movie.genres || [],
+		genres: [...new Set(movie.genres || [])],
 		duration: movie.duration ? `${movie.duration} min` : undefined,
 		totalEpisodes: String(movie.totalEpisodes || episodes.length || 1),
 		score: movie.rating ? String(movie.rating) : undefined,
