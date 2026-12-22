@@ -26,8 +26,12 @@ import { soaptodaySource } from '../impl/movie/SoapToday';
 import { flixhqzSource } from '../impl/movie/FlixHQZ';
 import { cinebySource } from '../impl/movie/Cineby';
 import { cinebyMovieSource } from '../impl/movie/CinebyMovie';
+import { filmzieSource } from '../impl/movie/Filmzie';
+import { fawesomeSource } from '../impl/movie/Fawesome';
 
 const movieSources: Record<string, IMovieSource> = {
+	fawesome: fawesomeSource,
+	filmzie: filmzieSource,
 	cinebyMovie: cinebyMovieSource,
 	cineby: cinebySource,
 	flixhqz: flixhqzSource,

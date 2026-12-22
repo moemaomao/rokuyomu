@@ -148,5 +148,6 @@ export function parseLastAnimeSourceFromCookie(cookieHeader: string | null): str
 }
 
 export function parseLastMovieSourceFromCookie(cookieHeader: string | null): string | null {
+	if (parseCookieValue(cookieHeader, COOKIE_MODE) === 'multi') return null;
 	return parseCookieValue(cookieHeader, COOKIE_LAST_MOVIE);
 }
