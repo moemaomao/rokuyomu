@@ -2,15 +2,19 @@
  * Fmovie (fmovie.win) — Movie & Series
  *
  * Latest  : /home/  (mix Movies + TV Series sections, target 24 titles)
- *           page > 1 → /genre/action/page/{n}/ (paginated listing)
+ *           page > 1 → /genre/action/page/{n}/
  * Search  : /?s={q}&page={n}
- * Detail  : /movie/{slug}/  or  /serie/{id}/{slug}/
- * Episode : /serie/{id}-{season}-{ep}/{slug}/
- * Streams : /play/ page → video.js <source> MP4 (same player as site)
- *           embedUrl points to site play page when no third-party iframe
- * Downloads: site gates download behind /register — omitted unless real hoster links appear
+ * Detail  : /movie/{slug}/  or  /serie/{tmdbId}/{slug}/
+ * Episode : /serie/{tmdbId}-{season}-{ep}/{slug}/
  *
- * Episode badge from SERIE badge / episode list count / 1xN labels.
+ * IMPORTANT:
+ * Site player only serves a short PREVIEW (vidplayz) and fakes duration,
+ * then pauses at ~10s forcing /register. Full playback uses external
+ * TMDB-based embeds (same pattern as other rokuyomu sources).
+ *
+ * Movie slug encoding: {title}-{year}-3{tmdbId}Z  e.g. inception-2010-327205Z → 27205
+ * Series path: /serie/{tmdbId}/{slug}/
+ *
  * Cloudflare may appear → use fetchWithCf.
  */
 
@@ -65,6 +69,50 @@ const BLOCKED_SLUGS = new Set([
 	'filter'
 ]);
 
+const EMBED_SERVERS: Array<{
+	id: string;
+	name: string;
+	movie: (tmdbId: string) => string;
+	tv: (tmdbId: string, season: number, episode: number) => string;
+}> = [
+	{
+		id: 'vidlink',
+		name: 'Server 1 · VidLink',
+		movie: (id) => `https://vidlink.pro/movie/${id}`,
+		tv: (id, s, e) => `https://vidlink.pro/tv/${id}/${s}/${e}`
+	},
+	{
+		id: 'vidfast',
+		name: 'Server 2 · VidFast',
+		movie: (id) => `https://vidfast.vc/movie/${id}?autoPlay=true&sub=en`,
+		tv: (id, s, e) => `https://vidfast.vc/tv/${id}/${s}/${e}?autoPlay=true&sub=en`
+	},
+	{
+		id: 'vidcore',
+		name: 'Server 3 · VidCore',
+		movie: (id) => `https://vidcore.io/movie/${id}?autoPlay=true&sub=en`,
+		tv: (id, s, e) => `https://vidcore.io/tv/${id}/${s}/${e}?autoPlay=true&sub=en`
+	},
+	{
+		id: 'vidsrc',
+		name: 'Server 4 · VidSrc',
+		movie: (id) => `https://vidsrc.pm/embed/movie/${id}`,
+		tv: (id, s, e) => `https://vidsrc.pm/embed/tv/${id}/${s}/${e}`
+	},
+	{
+		id: '2embed',
+		name: 'Server 5 · 2Embed',
+		movie: (id) => `https://www.2embed.cc/embed/${id}`,
+		tv: (id, s, e) => `https://www.2embed.cc/embedtv/${id}&s=${s}&e=${e}`
+	},
+	{
+		id: 'vsembed',
+		name: 'Server 6 · VSEmbed',
+		movie: (id) => `https://vsembed.ru/embed/movie/${id}?autoplay=1&ds_lang=en`,
+		tv: (id, s, e) => `https://vsembed.ru/embed/tv/${id}/${s}/${e}?autoplay=1&ds_lang=en`
+	}
+];
+
 function absUrl(href: string): string {
 	if (!href) return '';
 	if (href.startsWith('http')) return href;
@@ -89,7 +137,6 @@ function cleanId(id: string): string {
 	if (parts[0] === 'movie' && parts[1]) {
 		return `movie/${parts[1]}`;
 	}
-
 	if (parts[0] === 'serie' && parts[1]) {
 		if (parts[2]) return `serie/${parts[1]}/${parts[2]}`;
 		return `serie/${parts[1]}`;
@@ -121,6 +168,41 @@ function slugFromHref(href: string): string {
 	}
 }
 
+function extractTmdbId(id: string): { tmdbId: string; kind: 'movie' | 'tv'; season?: number; episode?: number } | null {
+	const slug = cleanId(id);
+	if (!slug) return null;
+
+	if (slug.startsWith('serie/')) {
+		const rest = slug.slice('serie/'.length);
+		const ep = rest.match(/^(\d+)-(\d+)-(\d+)/);
+		if (ep) {
+			return {
+				tmdbId: ep[1],
+				kind: 'tv',
+				season: parseInt(ep[2], 10),
+				episode: parseInt(ep[3], 10)
+			};
+		}
+		const plain = rest.match(/^(\d+)/);
+		if (plain) return { tmdbId: plain[1], kind: 'tv' };
+		return null;
+	}
+
+	if (slug.startsWith('movie/')) {
+		const name = slug.slice('movie/'.length);
+		const m = name.match(/-3(\d{3,})Z$/i);
+		if (m) return { tmdbId: m[1], kind: 'movie' };
+		const m2 = name.match(/-(\d{4,})Z?$/i);
+		if (m2) {
+			let n = m2[1];
+			if (n.startsWith('3') && n.length >= 5) n = n.slice(1);
+			return { tmdbId: n, kind: 'movie' };
+		}
+	}
+
+	return null;
+}
+
 function imgSrc($img: cheerio.Cheerio<any>): string {
 	return (
 		$img.attr('data-src') ||
@@ -139,7 +221,9 @@ function parseYear(text: string): number | undefined {
 }
 
 function parseRating(text: string): number | undefined {
-	const m = String(text || '').replace(',', '.').match(/(\d+(?:\.\d+)?)/);
+	const m = String(text || '')
+		.replace(',', '.')
+		.match(/(\d+(?:\.\d+)?)/);
 	if (!m) return undefined;
 	const n = parseFloat(m[1]);
 	return n > 0 && n <= 10 ? n : undefined;
@@ -187,16 +271,16 @@ async function loadHtml(url: string): Promise<cheerio.CheerioAPI> {
 			Referer: BASE + '/'
 		}
 	});
-	const html = typeof res === 'string' ? res : await (res as Response).text?.() ?? String(res);
+	const html =
+		typeof res === 'string' ? res : ((await (res as Response).text?.()) ?? String(res));
 	return cheerio.load(html);
 }
 
 function parseCard($: cheerio.CheerioAPI, el: Element): MovieTitle | null {
 	const root = $(el);
-	const link =
-		root.find('a[href*="/movie/"], a[href*="/serie/"]').first().length
-			? root.find('a[href*="/movie/"], a[href*="/serie/"]').first()
-			: root.find('a[href]').first();
+	const link = root.find('a[href*="/movie/"], a[href*="/serie/"]').first().length
+		? root.find('a[href*="/movie/"], a[href*="/serie/"]').first()
+		: root.find('a[href]').first();
 	const href = link.attr('href') || '';
 	if (!href) return null;
 	if (/\/(genre|cast|director|category|page|register)\//i.test(href)) return null;
@@ -227,7 +311,8 @@ function parseCard($: cheerio.CheerioAPI, el: Element): MovieTitle | null {
 	const vote = root.find('.Vote').first().text().trim();
 	const rating = parseRating(vote);
 	const yearText = root.find('.Date, .Year').first().text().trim();
-	const year = parseYear(yearText) || parseYear(title);
+	const fromSlug = id.match(/(19|20)\d{2}/);
+	const year = (fromSlug ? parseInt(fromSlug[0], 10) : undefined) || parseYear(yearText) || parseYear(title);
 	const quality = root.find('.Qlty').first().text().replace(/\s+/g, ' ').trim();
 
 	const badge =
@@ -248,13 +333,13 @@ function parseCard($: cheerio.CheerioAPI, el: Element): MovieTitle | null {
 		cover,
 		year,
 		rating,
-		status: series ? 'ongoing' : 'released'
+		status: series ? 'ongoing' : 'released',
+		contentType: series ? 'series' : 'movie'
 	};
 
 	if (quality) (item as any).quality = quality;
 
 	if (series) {
-		item.contentType = 'series';
 		if (/^\d+x\d+$/i.test(badge)) {
 			item.episodeBadge = badge.toUpperCase();
 		} else {
@@ -309,7 +394,10 @@ function extractMeta($: cheerio.CheerioAPI): Record<string, string> {
 	const meta: Record<string, string> = {};
 
 	const set = (key: string, value: string) => {
-		const k = key.toLowerCase().replace(/[:\s]+$/g, '').trim();
+		const k = key
+			.toLowerCase()
+			.replace(/[:\s]+$/g, '')
+			.trim();
 		const v = value.replace(/\s+/g, ' ').trim();
 		if (!k || !v || v.length > 500) return;
 		meta[k] = v;
@@ -317,11 +405,20 @@ function extractMeta($: cheerio.CheerioAPI): Record<string, string> {
 
 	$('.InfoList li, ul.InfoList li').each((_, el) => {
 		const $li = $(el);
-		const strong = $li.find('strong').first().text().replace(/[:\s]+$/g, '').trim();
+		const strong = $li
+			.find('strong')
+			.first()
+			.text()
+			.replace(/[:\s]+$/g, '')
+			.trim();
 		if (!strong) return;
 		const clone = $li.clone();
 		clone.find('strong').remove();
-		const value = clone.text().replace(/\s+/g, ' ').replace(/^[,:\s]+/, '').trim();
+		const value = clone
+			.text()
+			.replace(/\s+/g, ' ')
+			.replace(/^[,:\s]+/, '')
+			.trim();
 		set(strong, value);
 	});
 
@@ -396,7 +493,7 @@ function extractEpisodes($: cheerio.CheerioAPI): MovieEpisode[] {
 			seen.add(id);
 
 			const text = $a.text().replace(/\s+/g, ' ').trim();
-			const yearLabel = $a.find('.Year').text().trim(); // e.g. 1x3
+			const yearLabel = $a.find('.Year').text().trim();
 			let season: number | undefined;
 			let number: number | undefined;
 
@@ -438,7 +535,7 @@ function extractEpisodes($: cheerio.CheerioAPI): MovieEpisode[] {
 	return episodes;
 }
 
-function extractStreamsFromPlay($: cheerio.CheerioAPI, id: string): MovieStream[] {
+function extractPreviewStreams($: cheerio.CheerioAPI): MovieStream[] {
 	const streams: MovieStream[] = [];
 	const seen = new Set<string>();
 
@@ -446,71 +543,37 @@ function extractStreamsFromPlay($: cheerio.CheerioAPI, id: string): MovieStream[
 		const $s = $(el);
 		const src = ($s.attr('src') || '').trim();
 		if (!src || !/^https?:\/\//i.test(src)) return;
-		const label = ($s.attr('label') || $s.attr('data-quality') || '').trim() || `Source ${i + 1}`;
-		const key = `${src}|${label}`;
-		if (seen.has(key)) return;
-		seen.add(key);
+		if (seen.has(src)) return;
+		seen.add(src);
 		streams.push({
-			serverId: `mp4-${label.replace(/\s+/g, '').toLowerCase() || i + 1}`,
-			serverName: label,
+			serverId: `preview-${i + 1}`,
+			serverName: 'Preview (site trailer)',
 			type: 'sub',
-			quality: label,
+			quality: 'Preview',
 			url: src
-		});
-	});
-
-	const html = $.html();
-	const jsSrcRe =
-		/(?:player\.src\s*\(\s*\{\s*src\s*:\s*|src\s*:\s*)['"](https?:\/\/[^'"]+\.(?:mp4|m3u8)[^'"]*)['"]/gi;
-	let jm: RegExpExecArray | null;
-	while ((jm = jsSrcRe.exec(html))) {
-		const src = jm[1];
-		const key = `${src}|js`;
-		if (seen.has(key) || seen.has(`${src}|`)) continue;
-		let already = false;
-		for (const s of seen) {
-			if (s.startsWith(src + '|')) {
-				already = true;
-				break;
-			}
-		}
-		if (already) continue;
-		seen.add(key);
-		const isHls = /\.m3u8/i.test(src);
-		streams.push({
-			serverId: `mp4-js-${streams.length + 1}`,
-			serverName: isHls ? 'HLS' : 'MP4',
-			type: 'sub',
-			quality: isHls ? 'HLS' : 'HD',
-			url: src
-		});
-	}
-
-	$('iframe[src], iframe[data-src], iframe[data-lazy-src]').each((i, el) => {
-		const $f = $(el);
-		const src = ($f.attr('src') || $f.attr('data-src') || $f.attr('data-lazy-src') || '').trim();
-		if (!src || src.startsWith('about:')) return;
-		if (/google|facebook|twitter|ads|doubleclick|analytics/i.test(src)) return;
-		const url = absUrl(src);
-		try {
-			const host = new URL(url).hostname.replace(/^www\./, '');
-			const baseHost = new URL(BASE).hostname.replace(/^www\./, '');
-			if (host === baseHost || /fmovie\.win$/i.test(host)) return;
-		} catch {
-			return;
-		}
-		if (seen.has(url)) return;
-		seen.add(url);
-		streams.push({
-			serverId: `embed-${i + 1}`,
-			serverName: `Embed ${i + 1}`,
-			type: 'sub',
-			url,
-			embedUrl: url
 		});
 	});
 
 	return streams;
+}
+
+function buildEmbedStreams(
+	tmdbId: string,
+	kind: 'movie' | 'tv',
+	season = 1,
+	episode = 1
+): MovieStream[] {
+	return EMBED_SERVERS.map((s) => {
+		const url =
+			kind === 'tv' ? s.tv(tmdbId, season, episode) : s.movie(tmdbId);
+		return {
+			serverId: s.id,
+			serverName: s.name,
+			type: 'sub' as const,
+			url,
+			embedUrl: url
+		};
+	});
 }
 
 function extractDownloads($: cheerio.CheerioAPI): MovieStream[] {
@@ -531,7 +594,8 @@ function extractDownloads($: cheerio.CheerioAPI): MovieStream[] {
 		seen.add(url);
 		n += 1;
 		const quality =
-			text.match(/\b(360p|480p|720p|1080p|2160p|4k|hd)\b/i)?.[1]?.toUpperCase() || undefined;
+			text.match(/\b(360p|480p|720p|1080p|2160p|4k|hd)\b/i)?.[1]?.toUpperCase() ||
+			undefined;
 		downloads.push({
 			serverId: `dl-${n}`,
 			serverName: text.slice(0, 60) || `Download ${n}`,
@@ -546,7 +610,7 @@ function extractDownloads($: cheerio.CheerioAPI): MovieStream[] {
 
 function isDownloadHost(url: string, text = ''): boolean {
 	const u = `${url} ${text}`.toLowerCase();
-	return /gofile|filedon|acefile|pixeldrain|mediafire|krakenfiles|mega\.nz|zippyshare|racaty|hxfile|upstream|solidfiles|userscloud|dbree|anonfiles|mirrored\.to|mp4upload|buzzheavier|safelinkearn|drive\.google|uptobox|filespayouts|filemoon|dood|buzz|vidplayz|github/i.test(
+	return /gofile|filedon|acefile|pixeldrain|mediafire|krakenfiles|mega\.nz|zippyshare|racaty|hxfile|upstream|solidfiles|userscloud|dbree|anonfiles|mirrored\.to|mp4upload|buzzheavier|safelinkearn|drive\.google|uptobox|filespayouts|filemoon|dood|buzz|github/i.test(
 		u
 	);
 }
@@ -567,15 +631,9 @@ class FmovieMovieSource implements IMovieSource {
 			return collectCards($, PAGE_SIZE);
 		}
 
-		const url =
-			p === 2
-				? `${BASE}/genre/action/page/2/`
-				: `${BASE}/genre/action/page/${p}/`;
+		const url = `${BASE}/genre/action/page/${p}/`;
 		const $ = await loadHtml(url);
-		const items = collectCards($, PAGE_SIZE);
-		if (items.length) return items;
-
-		return [];
+		return collectCards($, PAGE_SIZE);
 	}
 
 	async search(query: string, page = 1): Promise<MovieTitle[]> {
@@ -620,12 +678,19 @@ class FmovieMovieSource implements IMovieSource {
 		const description = extractDescription($);
 		const cover = extractCover($);
 		const genres = meta['genre']
-			? meta['genre'].split(/[,/|]/).map((s) => s.trim()).filter(Boolean)
+			? meta['genre']
+					.split(/[,/|]/)
+					.map((s) => s.trim())
+					.filter(Boolean)
 			: [];
+
+		const fromSlugYear = slug.match(/(19|20)\d{2}/);
 		const year =
+			(fromSlugYear ? parseInt(fromSlugYear[0], 10) : undefined) ||
 			parseYear(meta['year'] || meta['release'] || meta['released'] || '') ||
 			parseYear(h1) ||
 			parseYear($('.Date').first().text());
+
 		const rating =
 			parseRating(meta['rating'] || meta['score'] || '') ||
 			parseRating($('.Vote').first().text());
@@ -636,8 +701,15 @@ class FmovieMovieSource implements IMovieSource {
 		const series = isSeriesId(slug) || isEpisodeId(slug);
 		const episodes = series ? extractEpisodes($) : [];
 
+		const tmdb = extractTmdbId(slug);
 		let streams: MovieStream[] = [];
-		let downloads: MovieStream[] = [];
+
+		if (tmdb?.tmdbId) {
+			const season = tmdb.season ?? 1;
+			const episode = tmdb.episode ?? 1;
+			streams = buildEmbedStreams(tmdb.tmdbId, tmdb.kind, season, episode);
+		}
+
 		try {
 			const playTarget = isEpisodeId(slug)
 				? slug
@@ -645,11 +717,12 @@ class FmovieMovieSource implements IMovieSource {
 					? episodes[0].id
 					: slug;
 			const $play = await loadHtml(playUrl(playTarget));
-			streams = extractStreamsFromPlay($play, playTarget);
-			downloads = extractDownloads($play);
-			if (!downloads.length) downloads = extractDownloads($);
+			const previews = extractPreviewStreams($play);
+			streams = [...streams, ...previews];
+			const downloads = extractDownloads($play);
+			if (downloads.length) streams = [...streams, ...downloads];
 		} catch (err) {
-			console.warn(`[Fmovie] streams load failed for ${slug}:`, err);
+			console.warn(`[Fmovie] preview load failed for ${slug}:`, err);
 		}
 
 		const servers: MovieServer[] = streams.map((s) => ({
@@ -671,7 +744,8 @@ class FmovieMovieSource implements IMovieSource {
 			duration: series ? undefined : duration,
 			rating,
 			servers: servers.length ? servers : undefined,
-			streams: streams.length ? streams : undefined
+			streams: streams.length ? streams : undefined,
+			contentType: series ? 'series' : 'movie'
 		};
 
 		if (meta['also known as'] || meta['original title'] || meta['aka']) {
@@ -701,7 +775,8 @@ class FmovieMovieSource implements IMovieSource {
 				.filter(Boolean);
 		}
 
-		if (series) item.contentType = 'series';
+		if (tmdb?.tmdbId) (item as any).tmdbId = tmdb.tmdbId;
+
 		if (episodes.length) {
 			(item as any).episodes = episodes;
 			(item as any).totalEpisodes = episodes.length;
@@ -711,11 +786,6 @@ class FmovieMovieSource implements IMovieSource {
 		}
 
 		(item as any).url = url;
-		if (downloads.length) {
-			(item as any).downloads = downloads;
-			item.streams = [...(item.streams || []), ...downloads];
-		}
-
 		return item;
 	}
 
@@ -723,25 +793,39 @@ class FmovieMovieSource implements IMovieSource {
 		const slug = cleanId(id);
 		if (!slug) return [];
 
-		if (isEpisodeId(slug) || slug.startsWith('movie/')) {
-			const $ = await loadHtml(playUrl(slug));
-			const embeds = extractStreamsFromPlay($, slug);
-			const downloads = extractDownloads($);
-			return [...embeds, ...downloads];
+		const tmdb = extractTmdbId(slug);
+		const streams: MovieStream[] = [];
+
+		if (tmdb?.tmdbId) {
+			streams.push(
+				...buildEmbedStreams(
+					tmdb.tmdbId,
+					tmdb.kind,
+					tmdb.season ?? 1,
+					tmdb.episode ?? 1
+				)
+			);
 		}
 
-		if (slug.startsWith('serie/')) {
-			const $ = await loadHtml(detailUrl(slug));
-			const episodes = extractEpisodes($);
-			if (episodes.length) {
-				return this.streams(episodes[0].id);
+		if (!tmdb && slug.startsWith('serie/')) {
+			try {
+				const $ = await loadHtml(detailUrl(slug));
+				const episodes = extractEpisodes($);
+				if (episodes[0]) return this.streams(episodes[0].id);
+			} catch {
+				/* ignore */
 			}
-			const $play = await loadHtml(playUrl(slug));
-			return extractStreamsFromPlay($play, slug);
 		}
 
-		const detail = await this.detail(slug);
-		return detail.streams || [];
+		try {
+			const $play = await loadHtml(playUrl(slug));
+			streams.push(...extractPreviewStreams($play));
+			streams.push(...extractDownloads($play));
+		} catch {
+			/* ignore */
+		}
+
+		return streams;
 	}
 }
 

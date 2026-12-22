@@ -670,6 +670,7 @@ function asMovieTitle(item: Anime | AnimeDetails): MovieTitle {
 		sourceId: item.sourceId,
 		kind: 'movie',
 		contentType: 'series',
+		lang: 'id',
 		title: item.title,
 		cover: item.cover || '',
 		description: details?.description,

@@ -235,6 +235,7 @@ function parseListCards($: cheerio.CheerioAPI, limit = PAGE_SIZE): MovieTitle[] 
 		const item: MovieTitle = {
 			id,
 			sourceId: SOURCE_ID,
+			lang: 'id',
 			kind: 'movie',
 			contentType: isSeries ? 'series' : 'movie',
 			title,
@@ -280,6 +281,7 @@ function parseListCards($: cheerio.CheerioAPI, limit = PAGE_SIZE): MovieTitle[] 
 			out.push({
 				id,
 				sourceId: SOURCE_ID,
+				lang: 'id',
 				kind: 'movie',
 				contentType: isSeries ? 'series' : 'movie',
 				title,
@@ -540,6 +542,7 @@ export class RebahinTVSource implements IMovieSource {
 		const item: MovieTitle = {
 			id: path,
 			sourceId: SOURCE_ID,
+			lang: 'id',
 			kind: 'movie',
 			contentType: isSeries ? 'series' : 'movie',
 			title,

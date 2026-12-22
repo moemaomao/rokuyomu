@@ -37,7 +37,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
 					id: episode.id,
 					title: episode.title || `Episode ${episode.number ?? index + 1}`,
 					number: episode.number ?? index + 1,
-					lang: 'id',
+					lang: movie.lang || 'id',
 					thumbnail: movie.cover,
 					date: undefined
 				}))
@@ -46,7 +46,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
 						id: movie.id,
 						title: movie.title,
 						number: 1,
-						lang: 'id',
+						lang: movie.lang || 'id',
 						thumbnail: movie.cover,
 						date: undefined
 					}

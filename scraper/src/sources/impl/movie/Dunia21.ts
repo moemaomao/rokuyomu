@@ -29,6 +29,9 @@ const BASE = 'http://194.156.156.40';
 const SOURCE_ID = 'dunia21';
 const SOURCE_NAME = 'Dunia21';
 const PAGE_SIZE = 24;
+const TMDB_API = 'https://api.themoviedb.org/3';
+const TMDB_KEY = '484366b7235bc8db84aba0f9e3b1bec6';
+const TMDB_POSTER_BASE = 'https://image.tmdb.org/t/p/w500';
 
 const UA =
 	'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
@@ -79,6 +82,89 @@ function absUrl(href: string): string {
 	if (href.startsWith('http')) return href;
 	if (href.startsWith('//')) return `http:${href}`;
 	return `${BASE}${href.startsWith('/') ? '' : '/'}${href}`;
+}
+
+function normalizeCoverUrl(cover?: string): string | undefined {
+	if (!cover) return undefined;
+	try {
+		const url = new URL(cover);
+		if (url.hostname === 'imagetmdb.playsobat.xyz') {
+			return `https://image.tmdb.org${url.pathname}`;
+		}
+		if (url.hostname === 'boks.playsobat.xyz') {
+			const filename = decodeURIComponent(url.pathname.split('/').pop() || '');
+			return filename ? `${TMDB_POSTER_BASE}/${encodeURIComponent(filename)}` : undefined;
+		}
+		if (url.hostname === 'storage.cumapemula.xyz') return undefined;
+		return url.toString();
+	} catch {
+		return undefined;
+	}
+}
+
+function normalizeTitle(title: string): string {
+	return title
+		.normalize('NFD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.replace(/\bseason\s+\d+\b/gi, ' ')
+		.replace(/\b(?:19|20)\d{2}\b/g, ' ')
+		.toLowerCase()
+		.replace(/[^a-z0-9]/g, '');
+}
+
+async function lookupTmdbMetadata(
+	title: string,
+	kind: 'movie' | 'tv',
+	loadEpisodeCount: boolean
+): Promise<{ cover?: string; totalEpisodes?: number }> {
+	const query = title
+		.replace(/\bseason\s+\d+\b/gi, ' ')
+		.replace(/\b(?:19|20)\d{2}\b/g, ' ')
+		.replace(/\(\s*\)/g, ' ')
+		.replace(/\s+/g, ' ')
+		.trim();
+	const expectedTitle = normalizeTitle(title);
+	if (!query || !expectedTitle) return {};
+
+	const searchUrl = new URL(`${TMDB_API}/search/${kind}`);
+	searchUrl.searchParams.set('api_key', TMDB_KEY);
+	searchUrl.searchParams.set('language', 'en-US');
+	searchUrl.searchParams.set('query', query);
+	const searchResponse = await fetch(searchUrl, {
+		headers: { 'User-Agent': UA, Accept: 'application/json' },
+		signal: AbortSignal.timeout(12_000)
+	});
+	if (!searchResponse.ok) throw new Error(`TMDB search ${searchResponse.status}: ${query}`);
+
+	const searchData = await searchResponse.json();
+	const match = (searchData.results || []).find((result: any) =>
+		[result.title, result.name, result.original_title, result.original_name]
+			.filter(Boolean)
+			.some((name: string) => normalizeTitle(name) === expectedTitle)
+	);
+	if (!match) return {};
+
+	const metadata: { cover?: string; totalEpisodes?: number } = {
+		cover: match.poster_path ? `${TMDB_POSTER_BASE}${match.poster_path}` : undefined
+	};
+	if (kind === 'tv' && loadEpisodeCount) {
+		try {
+			const detailUrl = new URL(`${TMDB_API}/tv/${match.id}`);
+			detailUrl.searchParams.set('api_key', TMDB_KEY);
+			detailUrl.searchParams.set('language', 'en-US');
+			const detailResponse = await fetch(detailUrl, {
+				headers: { 'User-Agent': UA, Accept: 'application/json' },
+				signal: AbortSignal.timeout(12_000)
+			});
+			if (!detailResponse.ok) throw new Error(`TMDB series ${detailResponse.status}: ${match.id}`);
+			const details = await detailResponse.json();
+			const count = Number(details.number_of_episodes);
+			if (Number.isFinite(count) && count > 0) metadata.totalEpisodes = count;
+		} catch (error) {
+			console.warn(`[Dunia21] TMDB episode count unavailable for "${title}"`, error);
+		}
+	}
+	return metadata;
 }
 
 function cleanPath(link: string): string {
@@ -211,7 +297,7 @@ function parseListCards($: cheerio.CheerioAPI, limit = PAGE_SIZE): MovieTitle[] 
 		title = title.replace(/^Permalink\s+(ke|to):\s*/i, '').trim();
 		if (!title || title.length < 2) return;
 
-		const cover = absUrl(imgSrc($root.find('img').first()));
+		const cover = normalizeCoverUrl(absUrl(imgSrc($root.find('img').first())));
 
 		const typeLabel = $root.find('.gmr-posttype-item').first().text().trim().toLowerCase();
 		const isSeries =
@@ -250,6 +336,7 @@ function parseListCards($: cheerio.CheerioAPI, limit = PAGE_SIZE): MovieTitle[] 
 			kind: 'movie',
 			contentType: isSeries ? 'series' : 'movie',
 			title,
+			lang: 'id',
 			cover: cover || undefined,
 			genres: genres.length ? genres : undefined,
 			year,
@@ -428,6 +515,47 @@ export class Dunia21Source implements IMovieSource {
 	supportsLatest = true;
 	supportsDownload = false;
 
+	private async enrichBrowseItems(items: MovieTitle[]): Promise<MovieTitle[]> {
+		return Promise.all(
+			items.map(async (item) => {
+				const isSeries = item.contentType === 'series';
+				let cover = normalizeCoverUrl(item.cover);
+				let totalEpisodes = item.totalEpisodes;
+				if (!cover || (isSeries && !totalEpisodes)) {
+					try {
+						const metadata = await lookupTmdbMetadata(
+							item.title,
+							isSeries ? 'tv' : 'movie',
+							isSeries && !totalEpisodes
+						);
+						cover ||= metadata.cover;
+						totalEpisodes ||= metadata.totalEpisodes;
+					} catch (error) {
+						console.warn(`[Dunia21] TMDB metadata unavailable for "${item.title}"`, error);
+					}
+				}
+
+				if (isSeries && !totalEpisodes) {
+					try {
+						const detail = await this.detail(item.id);
+						totalEpisodes = detail.totalEpisodes || detail.episodes?.length;
+						cover ||= normalizeCoverUrl(detail.cover);
+					} catch (error) {
+						console.warn(`[Dunia21] episode count unavailable for "${item.title}"`, error);
+					}
+				}
+
+				return {
+					...item,
+					lang: 'id',
+					cover,
+					totalEpisodes,
+					episodeBadge: isSeries && totalEpisodes ? `Eps ${totalEpisodes}` : item.episodeBadge
+				};
+			})
+		);
+	}
+
 	/**
 	 * Homepage sudah campur movie + series (~30/page).
 	 * Juga merge /tv/ agar series tetap terwakili.
@@ -473,8 +601,10 @@ export class Dunia21Source implements IMovieSource {
 			}
 		}
 
-		if (mixed.length >= Math.min(12, PAGE_SIZE)) return mixed.slice(0, PAGE_SIZE);
-		return mergeTitles([homeItems, tvItems], PAGE_SIZE);
+		if (mixed.length >= Math.min(12, PAGE_SIZE)) {
+			return this.enrichBrowseItems(mixed.slice(0, PAGE_SIZE));
+		}
+		return this.enrichBrowseItems(mergeTitles([homeItems, tvItems], PAGE_SIZE));
 	}
 
 	async search(query: string, page = 1): Promise<MovieTitle[]> {
@@ -488,7 +618,7 @@ export class Dunia21Source implements IMovieSource {
 				: `/page/${p}/?s=${enc}&post_type[]=post&post_type[]=tv`;
 		const html = await fetchHtml(path);
 		const $ = cheerio.load(html);
-		return parseListCards($, PAGE_SIZE);
+		return this.enrichBrowseItems(parseListCards($, PAGE_SIZE));
 	}
 
 	async detail(id: string): Promise<MovieTitle> {
@@ -533,6 +663,7 @@ export class Dunia21Source implements IMovieSource {
 			);
 			if (alt && !/cropped-ikon|logo|icon/i.test(alt)) finalCover = alt;
 		}
+		finalCover = normalizeCoverUrl(finalCover);
 
 		let description =
 			$('meta[property="og:description"]').attr('content') ||
@@ -594,6 +725,20 @@ export class Dunia21Source implements IMovieSource {
 			episodes.length > 0 ||
 			/tv-template|single-tv|single-episode/i.test($('body').attr('class') || '');
 
+		let tmdbMetadata: { cover?: string; totalEpisodes?: number } = {};
+		if (!finalCover || (isSeries && !episodes.length)) {
+			try {
+				tmdbMetadata = await lookupTmdbMetadata(
+					title,
+					isSeries ? 'tv' : 'movie',
+					isSeries && !episodes.length
+				);
+				finalCover ||= tmdbMetadata.cover;
+			} catch (error) {
+				console.warn(`[Dunia21] TMDB metadata unavailable for "${title}"`, error);
+			}
+		}
+
 		let servers: MovieServer[] | undefined;
 		let streams: MovieStream[] | undefined;
 
@@ -609,6 +754,7 @@ export class Dunia21Source implements IMovieSource {
 			kind: 'movie',
 			contentType: isSeries ? 'series' : 'movie',
 			title,
+			lang: 'id',
 			cover: finalCover || undefined,
 			description: description || undefined,
 			genres: genres.length ? genres : undefined,
@@ -616,11 +762,13 @@ export class Dunia21Source implements IMovieSource {
 			rating,
 			duration,
 			status: isSeries ? 'Ongoing' : 'Released',
-			totalEpisodes: episodes.length || undefined,
+			totalEpisodes: episodes.length || tmdbMetadata.totalEpisodes || undefined,
 			episodes: episodes.length ? episodes : undefined,
 			episodeBadge: episodes.length
 				? `Eps ${episodes.length}`
-				: quality || undefined,
+				: tmdbMetadata.totalEpisodes
+					? `Eps ${tmdbMetadata.totalEpisodes}`
+					: quality || undefined,
 			servers,
 			streams
 		};

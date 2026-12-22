@@ -263,9 +263,34 @@ function mapTmdbItem(item: any, forceKind?: MediaKind): MovieTitle | null {
 		rating,
 		status: kind === 'tv' ? 'ongoing' : 'released',
 		contentType: kind === 'tv' ? 'series' : 'movie',
+		lang: 'en',
+		totalEpisodes: kind === 'tv' ? item.number_of_episodes || item.episode_count : undefined,
 		description: item.overview || undefined,
 		genres
 	};
+}
+
+async function attachSeriesEpisodeCounts(items: MovieTitle[]): Promise<MovieTitle[]> {
+	return Promise.all(
+		items.map(async (item) => {
+			const tmdbId =
+				item.contentType === 'series' && !item.totalEpisodes
+					? item.id.match(/^tv\/(\d+)$/)?.[1]
+					: undefined;
+			if (!tmdbId) return item;
+
+			try {
+				const details = await tmdbJson(`/tv/${tmdbId}`);
+				const count = Number(details.number_of_episodes);
+				return Number.isFinite(count) && count > 0
+					? { ...item, totalEpisodes: count }
+					: item;
+			} catch (error) {
+				console.warn(`[${SOURCE_ID}] could not load episode count for tv/${tmdbId}`, error);
+				return item;
+			}
+		})
+	);
 }
 
 function buildPlayerUrl(
@@ -359,7 +384,7 @@ export class Movies123PlaySource implements IMovieSource {
 					if (movies[i]) push(movies[i], 'movie');
 					if (series[i] && merged.length < PAGE_SIZE) push(series[i], 'tv');
 				}
-				return merged.slice(0, PAGE_SIZE);
+				return attachSeriesEpisodeCounts(merged.slice(0, PAGE_SIZE));
 			}
 
 			const data = await tmdbJson(`/movie/now_playing?page=${p}`);
@@ -389,7 +414,7 @@ export class Movies123PlaySource implements IMovieSource {
 				results.push(mapped);
 				if (results.length >= PAGE_SIZE) break;
 			}
-			return results;
+			return attachSeriesEpisodeCounts(results);
 		} catch {
 			return [];
 		}
@@ -402,7 +427,8 @@ export class Movies123PlaySource implements IMovieSource {
 				id: String(id || ''),
 				sourceId: SOURCE_ID,
 				kind: 'movie',
-				title: String(id || '')
+				title: String(id || ''),
+				lang: 'en'
 			};
 		}
 
@@ -421,6 +447,7 @@ export class Movies123PlaySource implements IMovieSource {
 				sourceId: SOURCE_ID,
 				kind: 'movie',
 				title: tmdbId,
+				lang: 'en',
 				contentType: kind === 'tv' ? 'series' : 'movie'
 			};
 		}
@@ -513,6 +540,7 @@ export class Movies123PlaySource implements IMovieSource {
 			duration: kind === 'tv' && !parsed.episode ? undefined : duration,
 			status: kind === 'tv' ? (data.status || 'ongoing') : 'released',
 			contentType: kind === 'tv' ? 'series' : 'movie',
+			lang: 'en',
 			description: data.overview || undefined,
 			genres,
 			servers,

@@ -11,6 +11,7 @@ export interface MovieTitle {
 	genres?: string[];
 	year?: number;
 	status?: string;
+	lang?: string;
 	duration?: number;
 	rating?: number;
 	totalEpisodes?: number | string;

@@ -204,6 +204,7 @@ function parseListCards($: cheerio.CheerioAPI, limit = PAGE_SIZE): MovieTitle[] 
 		out.push({
 			id,
 			sourceId: SOURCE_ID,
+			lang: 'id',
 			kind: 'movie',
 			contentType: kind === 'series' ? 'series' : 'movie',
 			title,
@@ -814,6 +815,7 @@ export class PusatFilm21Source implements IMovieSource {
 		const item: MovieTitle = {
 			id: path,
 			sourceId: SOURCE_ID,
+			lang: 'id',
 			kind: 'movie',
 			contentType: isSeries || isEpisode ? 'series' : 'movie',
 			title,

@@ -181,6 +181,8 @@ function mapResult(item: any): MovieTitle | null {
 		cover: posterUrl(item.poster_path),
 		year: year && year >= 1900 && year <= 2099 ? year : undefined,
 		rating,
+		lang: 'en',
+		totalEpisodes: isTv ? item.number_of_episodes || item.episode_count : undefined,
 		status: isTv ? 'ongoing' : 'released'
 	};
 
@@ -192,6 +194,29 @@ function mapResult(item: any): MovieTitle | null {
 	}
 
 	return out;
+}
+
+async function attachSeriesEpisodeCounts(items: MovieTitle[]): Promise<MovieTitle[]> {
+	return Promise.all(
+		items.map(async (item) => {
+			const tmdbId =
+				item.contentType === 'series' && !item.totalEpisodes
+					? item.id.match(/^tv\/(\d+)$/)?.[1]
+					: undefined;
+			if (!tmdbId) return item;
+
+			try {
+				const details = await tmdbGet<any>(`/tv/${tmdbId}?language=en-US`);
+				const count = Number(details.number_of_episodes);
+				return Number.isFinite(count) && count > 0
+					? { ...item, totalEpisodes: count, episodeBadge: `Eps ${count}` }
+					: item;
+			} catch (error) {
+				console.warn(`[Ww8Fmovies] could not load episode count for tv/${tmdbId}`, error);
+				return item;
+			}
+		})
+	);
 }
 
 function movieStreams(tmdbId: string): MovieStream[] {
@@ -259,7 +284,7 @@ class Ww8FmoviesSource implements IMovieSource {
 			}
 		}
 
-		return merged.slice(0, PAGE_SIZE);
+		return attachSeriesEpisodeCounts(merged.slice(0, PAGE_SIZE));
 	}
 
 	async search(query: string, page = 1): Promise<MovieTitle[]> {
@@ -278,7 +303,7 @@ class Ww8FmoviesSource implements IMovieSource {
 			out.push(item);
 			if (out.length >= PAGE_SIZE) break;
 		}
-		return out;
+		return attachSeriesEpisodeCounts(out);
 	}
 
 	async detail(id: string): Promise<MovieTitle> {
@@ -288,7 +313,8 @@ class Ww8FmoviesSource implements IMovieSource {
 				id: String(id),
 				sourceId: SOURCE_ID,
 				kind: 'movie',
-				title: String(id)
+				title: String(id),
+				lang: 'en'
 			};
 		}
 
@@ -306,6 +332,7 @@ class Ww8FmoviesSource implements IMovieSource {
 				sourceId: SOURCE_ID,
 				kind: 'movie',
 				contentType: 'series',
+				lang: 'en',
 				title: `${title} S${parsed.season}E${parsed.episode}`,
 				cover: posterUrl(show.poster_path),
 				description: show.overview || undefined,
@@ -338,6 +365,7 @@ class Ww8FmoviesSource implements IMovieSource {
 				sourceId: SOURCE_ID,
 				kind: 'movie',
 				contentType: 'movie',
+				lang: 'en',
 				title: data.title || data.original_title || `Movie ${parsed.tmdbId}`,
 				cover: posterUrl(data.poster_path),
 				banner: posterUrl(data.backdrop_path, 'w780'),
@@ -420,6 +448,7 @@ class Ww8FmoviesSource implements IMovieSource {
 			sourceId: SOURCE_ID,
 			kind: 'movie',
 			contentType: 'series',
+			lang: 'en',
 			title: data.name || data.original_name || `TV ${parsed.tmdbId}`,
 			cover: posterUrl(data.poster_path),
 			banner: posterUrl(data.backdrop_path, 'w780'),

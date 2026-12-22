@@ -28,6 +28,7 @@ export function toMovieBrowseManga(
     sourceId: movie.sourceId || fallbackSourceId,
     type: isSeries ? "series" : "movie",
     status: movie.status,
+    lang: movie.lang,
     latestChapter: isSeries ? episodeCount(movie) : undefined,
     year: movie.year,
   };

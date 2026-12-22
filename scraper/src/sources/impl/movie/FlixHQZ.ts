@@ -235,6 +235,7 @@ function parseCard($: cheerio.CheerioAPI, el: Element): MovieTitle | null {
 		title: title.replace(/\s+/g, ' ').trim(),
 		cover,
 		year,
+		lang: 'en',
 		duration: isSeries ? undefined : duration,
 		status: isSeries ? 'ongoing' : 'released'
 	};
@@ -782,6 +783,7 @@ export class FlixHQZMovieSource implements IMovieSource {
 			description,
 			genres: uniqueGenres,
 			year,
+			lang: 'en',
 			status: meta.status || (isSeries ? 'ongoing' : 'released'),
 			duration: isSeries ? undefined : duration,
 			rating,
