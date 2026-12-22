@@ -127,7 +127,6 @@ function parseDurationMinutes(text: string): number | undefined {
 }
 
 async function loadHtml(url: string): Promise<cheerio.CheerioAPI> {
-	// fetchWithCf returns HTML string (not Response)
 	const html = await fetchWithCf(url, {
 		headers: {
 			'User-Agent': UA,

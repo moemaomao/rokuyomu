@@ -1,4 +1,4 @@
-# Tutorial: Menambah Adapter Source (Anime & Movie) di RokuYomu
+# Tutorial: Menambah Adapter Source (Anime & Movie) di Rokuyomu
 
 Panduan praktis menambah source **anime** dan **movie/series**, struktur yang wajib diikuti, dan masalah yang sering muncul — terutama **player iframe / AJAX embed**, **link download**, **sandbox/iklan player pihak ketiga**, dan **Open stream in new tab** — beserta solusinya.
 
@@ -27,7 +27,7 @@ Contoh kasus nyata di dokumen ini: **PusatMovie21** (tema WordPress MuviPro + Ab
 ## 1. Arsitektur singkat
 
 ```
-Browser (RokuYomu frontend)
+Browser (Rokuyomu frontend)
     │
     └─ Scraper source → HTTP ke microservice scraper/
            # Movie
@@ -510,12 +510,12 @@ Player embed pihak ketiga (Abyss, Filemoon, Dood, Streamtape, Hydrax, banyak CDN
 - Sandbox diperketat (tanpa script / same-origin / popups) → biasanya **playback rusak**: layar hitam, spinner terus, atau “player failed to load”.
 - Script iklan dan runtime player sering satu origin atau satu bundle JS — tidak ada cara andal memotong iklan saja tanpa merusak stream di semua hoster.
 
-RokuYomu memprioritaskan **playback yang jalan** daripada ad-block agresif di dalam iframe embed. Opsi praktis jika iklan mengganggu:
+Rokuyomu memprioritaskan **playback yang jalan** daripada ad-block agresif di dalam iframe embed. Opsi praktis jika iklan mengganggu:
 
 1. Utamakan server yang memberi **MP4/HLS langsung** (bisa diputar/diunduh tanpa chrome halaman hoster).
 2. Pakai alur **Download** jika adapter mengembalikan `serverId` `dl-*` atau URL media langsung.
 3. Ganti tab server jika source punya beberapa embed.
-4. **Open stream in new tab** — membuka URL embed/media di tab sendiri biasanya **tidak membawa iklan** dari UI RokuYomu / halaman induk; yang tampil hanya apa yang hoster itu sendiri tampilkan.
+4. **Open stream in new tab** — membuka URL embed/media di tab sendiri biasanya **tidak membawa iklan** dari UI Rokuyomu / halaman induk; yang tampil hanya apa yang hoster itu sendiri tampilkan.
 5. Extension pemblokir di browser kadang membantu; hasilnya bervariasi dan bisa merusak player sama seperti sandbox ketat.
 
 #### Jangan pakai halaman site sendiri sebagai embed

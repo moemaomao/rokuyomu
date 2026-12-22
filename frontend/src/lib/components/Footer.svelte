@@ -8,14 +8,14 @@
 >
 	<div class="mx-auto max-w-2xl space-y-2 px-4">
 		<p>
-			Rokuyomu is a Manga Source Base built to unify manga data and source integrations in one
-			consistent system.
+			Rokuyomu is a Multi-Content Source Base for discovering manga, comics, novels,
+			anime, and movies through unified source integrations.
 		</p>
 		<p class="font-medium {isDarkMode ? 'text-zinc-200' : 'text-zinc-800'}">
-			Rokuyomu — Manga Source Base.
+			Rokuyomu — Multi-Content Source Base.
 		</p>
 		<p class="text-xs {isDarkMode ? 'text-zinc-500' : 'text-zinc-500'}">
-			A unified foundation for manga sources.
+			A unified foundation for anime, movie, comic, manga, and novel sources.
 		</p>
 		<p class="pt-1 text-xs space-x-3">
 	<a

@@ -17,14 +17,14 @@
 	<title>About | Rokuyomu</title>
 	<meta
 		name="description"
-		content="About Rokuyomu — Manga Source Base. How it works, multi-source aggregation, and fan scanlation sources."
+		content="About Rokuyomu — Multi-Content Source Base. How it works, supported content types, and multi-source aggregation."
 	/>
 </svelte:head>
 
 <div class="mx-auto max-w-3xl px-4 py-8 sm:px-6">
 	<h1 class="mb-2 text-2xl font-bold sm:text-3xl">About Rokuyomu</h1>
 	<p class="mb-8 text-sm {isDarkMode ? 'text-zinc-400' : 'text-zinc-500'}">
-		Manga Source Base
+		Multi-Content Source Base
 	</p>
 
 	<div class="space-y-8 text-sm leading-relaxed {isDarkMode ? 'text-zinc-300' : 'text-zinc-700'}">
@@ -33,14 +33,15 @@
 				What is Rokuyomu?
 			</h2>
 			<p>
-				Rokuyomu is a <strong>Manga Source Base</strong> — a single interface that brings together
-				many fan scanlation websites into one place. Instead of jumping between different sites,
-				you can browse, search, and read through a unified experience.
+				Rokuyomu is a <strong>Multi-Content Source Base</strong> — a unified interface for
+				external sources of manga, comics, novels, anime, and movies. Instead of jumping
+				between different websites, you can browse, search, view, read, or watch supported
+				content through one experience.
 			</p>
 			<p class="mt-3">
-				We aggregate publicly available data from fan scanlation sources. We do
-				<strong> not </strong> host official or licensed manga. All titles, covers, and chapters
-				come from external scanlation sites.
+				We aggregate publicly available data from external sources. We do <strong>not</strong>
+				host the original manga, novel, anime, or movie files. Titles, covers, chapters,
+				episodes, and streams come from their respective third-party sources.
 			</p>
 		</section>
 
@@ -51,20 +52,23 @@
 			<ol class="list-decimal space-y-3 pl-5">
 				<li>
 					<strong>Source adapters</strong> — Each supported website has its own adapter that
-					knows how to fetch the latest updates, manga details, and chapter pages from that site.
+					knows how to fetch the latest updates, title details, chapters, episode lists,
+					or stream information from that site.
 				</li>
 				<li>
-					<strong>Aggregation</strong> — When you open the homepage, Rokuyomu can pull the latest
-					updates from one source or from multiple preferred sources you selected in Settings,
-					then merge and sort them by newest first.
+					<strong>Aggregation</strong> — Rokuyomu combines supported content from one source
+					or multiple preferred sources selected in Settings, then presents it in a consistent
+					interface.
 				</li>
 				<li>
-					<strong>Proxy</strong> — Cover images and some resources are loaded through our proxy
-					so they display reliably. We do not store the actual manga files on our servers.
+					<strong>Media proxy</strong> — Cover images and some resources are loaded through
+					our proxy so they display reliably. Playback and reading happen through source
+					resources; downloaded media is stored only when you choose to save it locally.
 				</li>
 				<li>
-					<strong>Local data</strong> — Bookmarks, reading history, preferred sources, and theme
-					are saved in your browser. If you log in, bookmarks and history can sync across devices.
+					<strong>Local data</strong> — Bookmarks, viewing and reading history, downloads,
+					preferred sources, and theme preferences are managed locally or through optional
+					synced browser data.
 				</li>
 			</ol>
 		</section>
@@ -75,20 +79,20 @@
 			</h2>
 			<ul class="list-disc space-y-2 pl-5">
 				<li>
-					<strong>Multi-source homepage</strong> — Choose which sources appear on the home page
-					in Settings. Leave empty to browse one source at a time via the dropdown.
+					<strong>Cross-content browsing</strong> — Explore anime, movies, manga or comics,
+					and novels from a unified homepage and content-specific views.
 				</li>
 				<li>
-					<strong>Source dropdown</strong> — Switch between Indonesian, English, Japanese, and
-					other language sources quickly.
+					<strong>Multi-source discovery</strong> — Choose preferred sources in Settings,
+					switch between available sources, and use deep search to find titles across sources.
 				</li>
 				<li>
-					<strong>Bookmarks & History</strong> — Save titles and track what you’ve read, locally
-					or synced when logged in.
+					<strong>Reading & Watching</strong> — Read comic chapters and novels, watch anime
+					and movies, and keep track of chapters or episodes you have accessed.
 				</li>
 				<li>
-					<strong>Search & filters</strong> — Search by title and filter by type where the source
-					supports it.
+					<strong>Bookmarks, history & downloads</strong> — Save titles, review your history,
+					and download supported content for offline use where the source permits it.
 				</li>
 			</ul>
 		</section>
@@ -99,16 +103,16 @@
 			</h2>
 			<ul class="list-disc space-y-2 pl-5">
 				<li>
-					Content quality and availability depend entirely on the original scanlation sites.
+					Content quality and availability depend entirely on the original third-party sources.
 					If a source is down or changes its structure, some titles may temporarily fail to load.
 				</li>
 				<li>
-					Some sources include R18 / adult content. Please use the site responsibly and according
-					to the laws in your country.
+					Some sources include adult content or media not suitable for all audiences. Please
+					use the site responsibly and according to the laws in your country.
 				</li>
 				<li>
-					Rokuyomu is built for convenience. Support the original creators and official releases
-					whenever possible.
+					Rokuyomu is built for discovery and convenience. Support original creators,
+					publishers, studios, and official releases whenever possible.
 				</li>
 			</ul>
 		</section>
