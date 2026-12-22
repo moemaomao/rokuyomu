@@ -570,7 +570,7 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 	} {
 		const cfg = (key: string) => {
 			const m =
-				js.match(new RegExp(`${key}\\s*:\\s*['"]([^'"]+)['"]`)) ||
+				js.match(new RegExp(`\\b${key}\\s*:\\s*['"]([^'"]+)['"]`)) ||
 				js.match(new RegExp(`${key}\\s*=\\s*['"]([^'"]+)['"]`));
 			return m?.[1] || '';
 		};
@@ -582,6 +582,13 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			pageTokenKey: cfg('MIX_PAGE_TOKEN_KEY') || 'pageToken',
 			streamServerKey: cfg('MIX_STREAM_SERVER_KEY') || 'stream_server'
 		};
+	}
+
+	private randomId(len = 6): string {
+		const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+		let s = '';
+		for (let i = 0; i < len; i++) s += chars[Math.floor(Math.random() * chars.length)];
+		return s;
 	}
 
 	private async cfFetch(
@@ -737,26 +744,38 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 		this.collectDownloadsFromHtml($, pushStream);
 	}
 
-	private async buildStreamPageUrl(
-		episodeUrl: string,
-		html: string,
-		server: string
-	): Promise<string | null> {
+	private async createStreamSession(html: string, episodeUrl: string): Promise<{
+		csrf: string;
+		pageToken: string;
+		assets: {
+			prefixAuthRoute: string;
+			authRouteParam: string;
+			authKey: string;
+			authToken: string;
+			pageTokenKey: string;
+			streamServerKey: string;
+		};
+		authScriptUrl: string;
+		authorization: string;
+	} | null> {
 		const $ = cheerio.load(html);
+
+		const csrf =
+			$('meta[name="csrf-token"]').attr('content')?.trim() ||
+			$('meta[name=csrf-token]').attr('content')?.trim() ||
+			'';
+		if (!csrf) {
+			console.warn('[kuramanime] no csrf-token');
+			return null;
+		}
 
 		let kk =
 			$('[data-kk]').first().attr('data-kk')?.trim() ||
 			(html.match(/data-kk=["']([^"']+)["']/) || [])[1] ||
-			'';
-
-		if (!kk) {
-			const m = html.match(/data-(?:kk|env|config)=["']([^"']+)["']/i);
-			if (m) kk = m[1];
-		}
-		if (!kk) kk = 'app-config-js';
+			'app-config-js';
 
 		let assets = this.cachedMix;
-		if (!assets || !assets.authRouteParam) {
+		if (!assets?.authRouteParam) {
 			try {
 				const jsText = await this.cfFetch(`/assets/js/${kk}.js`, {
 					Accept: '*/*',
@@ -764,9 +783,10 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				});
 				if (jsText && !jsText.trimStart().startsWith('<')) {
 					assets = this.parseMixConfig(jsText);
-					if (assets.authRouteParam || assets.pageTokenKey) {
-						this.cachedMix = assets;
-					}
+					if (assets.authRouteParam) this.cachedMix = assets;
+					else console.warn('[kuramanime] MIX_* empty in', kk);
+				} else {
+					console.warn('[kuramanime] app-config JS blocked/challenged');
 				}
 			} catch (err) {
 				console.warn('[kuramanime] mix config fetch failed', err);
@@ -782,89 +802,68 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			streamServerKey: 'stream_server'
 		};
 
-		let pageToken =
-			$('input#pageToken, input[name="pageToken"]').attr('value')?.trim() || '';
+		if (!assets.authRouteParam) {
+			console.warn('[kuramanime] missing MIX_AUTH_ROUTE_PARAM — cannot get pageToken');
+			return null;
+		}
 
-		if (!pageToken && assets.authRouteParam) {
-			const routes = [
-				`/assets/${assets.authRouteParam}`,
-				assets.prefixAuthRoute
-					? `/${assets.prefixAuthRoute.replace(/^\//, '')}${assets.authRouteParam}`
-					: ''
-			].filter((r) => r.length > 2);
+		const tokenAuthPath =
+			$('input#tokenAuthJs').attr('value')?.trim() ||
+			`/storage/leviathan.js?v=${Date.now()}`;
+		const authScriptUrl = tokenAuthPath.startsWith('http')
+			? tokenAuthPath
+			: this.absUrl(tokenAuthPath);
 
-			for (const route of routes) {
-				try {
-					const tokenText = (
-						await this.cfFetch(route, {
-							Accept: '*/*',
-							Referer: episodeUrl,
-							'X-Requested-With': 'XMLHttpRequest'
-						})
-					).trim();
-					if (tokenText && !tokenText.startsWith('<') && tokenText.length < 800) {
-						pageToken = tokenText;
-						break;
-					}
-				} catch {
-					/* next */
+		const fuckId = assets.authKey ? `${assets.authKey}:${assets.authToken}` : '';
+		const tokenHeaders: Record<string, string> = {
+			'X-Request-ID': this.randomId(),
+			'X-Request-Index': '0',
+			'X-CSRF-TOKEN': csrf,
+			'X-Requested-With': 'XMLHttpRequest',
+			Accept: '*/*',
+			Referer: episodeUrl
+		};
+		if (fuckId) tokenHeaders['X-Fuck-ID'] = fuckId;
+
+		let pageToken = '';
+		const routes = [
+			`/assets/${assets.authRouteParam}`,
+			assets.prefixAuthRoute
+				? `/${String(assets.prefixAuthRoute).replace(/^\//, '')}${assets.authRouteParam}`
+				: ''
+		].filter((r) => r.length > 2);
+
+		for (const route of routes) {
+			try {
+				const tokenText = (await this.cfFetch(route, tokenHeaders)).trim();
+				if (tokenText && !tokenText.startsWith('<') && tokenText.length < 800) {
+					pageToken = tokenText;
+					break;
 				}
+			} catch (err) {
+				console.warn('[kuramanime] pageToken route failed', route, err);
 			}
 		}
 
 		if (!pageToken) {
-			const csrf =
-				$('meta[name="csrf-token"]').attr('content')?.trim() ||
-				$('meta[name=csrf-token"]').attr('content')?.trim() ||
-				'';
-			const tokenAuthPath =
-				$('input#tokenAuthJs').attr('value')?.trim() || `/storage/leviathan.js?v=${Date.now()}`;
-			const authScriptUrl = tokenAuthPath.startsWith('http')
-				? tokenAuthPath
-				: this.absUrl(tokenAuthPath);
-			let authorization = this.FALLBACK_AUTH;
-			try {
-				authorization = await this.resolveAuthorization(authScriptUrl, episodeUrl);
-			} catch {
-				/* use fallback */
-			}
-
-			if (csrf && assets.authRouteParam) {
-				const fuckId = assets.authKey
-					? `${assets.authKey}:${assets.authToken}`
-					: '';
-				const tokenHeaders: Record<string, string> = {
-					'X-CSRF-TOKEN': csrf,
-					'X-Requested-With': 'XMLHttpRequest',
-					Authorization: `Bearer ${authorization}`,
-					Referer: episodeUrl
-				};
-				if (fuckId) {
-					tokenHeaders['X-Fuck-ID'] = fuckId;
-					tokenHeaders['X-Request-ID'] = Math.random().toString(36).slice(2, 8);
-					tokenHeaders['X-Request-Index'] = '0';
-				}
-				try {
-					const tokenText = (
-						await this.cfFetch(`/assets/${assets.authRouteParam}`, tokenHeaders)
-					).trim();
-					if (tokenText && !tokenText.startsWith('<') && tokenText.length < 800) {
-						pageToken = tokenText;
-					}
-				} catch {
-					/* ignore */
-				}
-			}
+			console.warn('[kuramanime] pageToken empty after routes', routes);
+			return null;
 		}
 
-		const pageTokenKey = assets.pageTokenKey || 'pageToken';
-		const streamServerKey = assets.streamServerKey || 'stream_server';
+		let authorization = this.FALLBACK_AUTH;
+		try {
+			authorization = await this.resolveAuthorization(authScriptUrl, episodeUrl);
+		} catch {
+			/* fallback */
+		}
 
-		const u = new URL(episodeUrl);
-		if (pageToken) u.searchParams.set(pageTokenKey, pageToken);
-		u.searchParams.set(streamServerKey, server);
-		u.searchParams.set('page', '1');
-		return u.toString();
+		return {
+			csrf,
+			pageToken,
+			assets,
+			authScriptUrl,
+			authorization
+		};
 	}
 
 	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
@@ -910,6 +909,11 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			this.collectDownloadsFromHtml($, pushStream);
 			if (streams.length > 0) return streams;
 
+			const session = await this.createStreamSession(html, episodeUrl);
+			if (!session) {
+				console.warn('[kuramanime] stream session failed — check CF / MIX config');
+			}
+
 			const servers = $('select#changeServer option, #changeServer option')
 				.map((_, el) => ($(el).attr('value') || '').trim())
 				.get()
@@ -936,32 +940,67 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			}
 			uniqueServers = uniqueServers.slice(0, 6);
 
-			for (const server of uniqueServers) {
-				if (streams.length > 0) break;
-				try {
-					const streamPageUrl = await this.buildStreamPageUrl(episodeUrl, html, server);
-					if (!streamPageUrl) continue;
+			if (session) {
+				const pageTokenKey = session.assets.pageTokenKey || 'pageToken';
+				const streamServerKey = session.assets.streamServerKey || 'stream_server';
 
-					const postHtml = await this.cfFetch(streamPageUrl, {
-						Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-						Referer: episodeUrl,
-						'X-Requested-With': 'XMLHttpRequest'
-					});
+				for (const server of uniqueServers) {
+					if (streams.length > 0) break;
+					try {
+						const u = new URL(episodeUrl);
+						u.searchParams.set(pageTokenKey, session.pageToken);
+						u.searchParams.set(streamServerKey, server);
+						u.searchParams.set('page', '1');
 
-					if (
-						postHtml &&
-						!/just a moment|cf-browser-verification|challenge-platform/i.test(postHtml)
-					) {
-						this.extractPlayerFromHtml(postHtml, pushStream, server);
-						const $p = cheerio.load(postHtml);
-						$p('#player source, video source, source[src]').each((i, el) => {
-							const src = ($p(el).attr('src') || '').trim();
-							const size = ($p(el).attr('size') || '').trim();
-							if (src) pushStream(size ? `${server} ${size}p` : `${server} ${i + 1}`, src);
-						});
+						const postHtml = await this.cfFetch(
+							u.toString(),
+							{
+								Accept: 'text/html, */*; q=0.01',
+								'X-Requested-With': 'XMLHttpRequest',
+								'X-CSRF-TOKEN': session.csrf,
+								Origin: this.baseUrl,
+								Referer: episodeUrl
+							},
+							'POST',
+							new URLSearchParams({
+								authorization: session.authorization
+							}).toString()
+						);
+
+						if (
+							!postHtml ||
+							/just a moment|cf-browser-verification|challenge-platform/i.test(postHtml)
+						) {
+							console.warn('[kuramanime] server POST challenged', server);
+							continue;
+						}
+
+						if (/kuramadrive|archive/i.test(server)) {
+							const $p = cheerio.load(postHtml);
+							$p('#player source, video source, source[src]').each((i, el) => {
+								const src = ($p(el).attr('src') || '').trim();
+								const size = ($p(el).attr('size') || '').trim();
+								if (src) {
+									pushStream(
+										size ? `${server} ${size}p` : `${server} ${i + 1}`,
+										src
+									);
+								}
+							});
+							this.extractPlayerFromHtml(postHtml, pushStream, server);
+						} else {
+							const $p = cheerio.load(postHtml);
+							const iframe =
+								$p('div.iframe-container iframe').attr('src') ||
+								$p('iframe').attr('src') ||
+								$p('iframe').attr('data-src') ||
+								'';
+							if (iframe) pushStream(server, iframe);
+							this.extractPlayerFromHtml(postHtml, pushStream, server);
+						}
+					} catch (err) {
+						console.warn('[kuramanime] server failed', server, err);
 					}
-				} catch (err) {
-					console.warn('[kuramanime] server failed', server, err);
 				}
 			}
 
@@ -969,7 +1008,10 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				for (const server of uniqueServers.slice(0, 3)) {
 					try {
 						const tryUrl = `${episodeUrl.replace(/\/$/, '')}?stream_server=${encodeURIComponent(server)}&page=1`;
-						const more = await this.cfFetch(tryUrl, { Referer: episodeUrl });
+						const more = await this.cfFetch(tryUrl, {
+							Referer: episodeUrl,
+							'X-Requested-With': 'XMLHttpRequest'
+						});
 						if (more && !/just a moment|challenge-platform/i.test(more)) {
 							this.extractPlayerFromHtml(more, pushStream, server);
 						}
@@ -990,5 +1032,6 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 		return streams;
 	}
 }
+
 
 export default KuramanimeSource;
