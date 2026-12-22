@@ -179,7 +179,7 @@ function getScraperBase(): string {
 	return (
 		env.SCRAPER_BASE_URL ||
 		env.SCRAPER_URL ||
-		'https://rokuyomu.vercel.app'
+		'https://rokuyomu-scraper.vercel.app'
 	).replace(/\/$/, '');
 }
 
