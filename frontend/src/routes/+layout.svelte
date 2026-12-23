@@ -146,15 +146,30 @@
 				? 'movie'
 				: historyItem?.contentType === 'anime'
 					? 'anime'
-					: animeSourceIds.has(sourceId.toLowerCase())
-						? 'anime'
-						: movieSourceIds.has(sourceId.toLowerCase())
-							? 'movie'
+					: movieSourceIds.has(sourceId.toLowerCase())
+						? 'movie'
+						: animeSourceIds.has(sourceId.toLowerCase())
+							? 'anime'
 							: 'comic';
 		}
 		if (kind === 'anime') return `/anime/series/${sid}${clean}`;
 		if (kind === 'movie') return `/movie/${sid}${clean}`;
 		return `/series/${sid}${clean}`;
+	}
+
+	async function openBookmark(e: MouseEvent, bm: BookmarkEntry) {
+		e.preventDefault();
+		let kind = bm.contentType;
+		if (!kind) {
+			try {
+				const res = await fetch(`/api/source-kind?source=${encodeURIComponent(bm.sourceId)}`);
+				if (res.ok) {
+					const payload = (await res.json()) as { kind?: BookmarkEntry['contentType'] };
+					kind = payload.kind;
+				}
+			} catch {}
+		}
+		await goto(formatMangaHref(bm.sourceId, bm.mangaId, kind));
 	}
 
 	function navClass(): string {
@@ -901,7 +916,7 @@
 												>
 													<a
 														href={mangaHref}
-														onclick={(e) => handleNavigate(e, mangaHref)}
+														onclick={(e) => openBookmark(e, bm)}
 														class="flex min-w-0 flex-1 items-center gap-3"
 													>
 														<div class="h-14 w-10 shrink-0 overflow-hidden rounded-md bg-zinc-800">

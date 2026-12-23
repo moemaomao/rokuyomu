@@ -6,6 +6,7 @@
 	import { getOfflineBookmarkCoverObjectUrl } from '$lib/utils/cacheCover';
 	import { isNovelSource } from '$lib/utils/sourceKinds';
 	import { getHistory } from '$lib/stores/history';
+	import { goto } from '$app/navigation';
 
 	let bookmarks = $state<BookmarkEntry[]>([]);
 	let refreshing = $state(false);
@@ -75,10 +76,10 @@
 				? 'movie'
 				: historyItem?.contentType === 'anime'
 					? 'anime'
-					: animeSourceIds.has(sourceId.toLowerCase())
-						? 'anime'
-						: movieSourceIds.has(sourceId.toLowerCase())
-							? 'movie'
+					: movieSourceIds.has(sourceId.toLowerCase())
+						? 'movie'
+						: animeSourceIds.has(sourceId.toLowerCase())
+							? 'anime'
 							: isNovelSource(sourceId)
 								? 'novel'
 								: 'comic';
@@ -87,6 +88,20 @@
 		if (kind === 'movie') return `/movie/${sid}${cleanMangaId}`;
 		if (kind === 'novel') return `/series/${sid}${cleanMangaId}`;
 		return `/series/${sid}${cleanMangaId}`;
+	}
+
+	async function openBookmark(e: MouseEvent, bm: BookmarkEntry) {
+		e.preventDefault();
+		if (!bm.contentType) {
+			try {
+				const res = await fetch(`/api/source-kind?source=${encodeURIComponent(bm.sourceId)}`);
+				if (res.ok) {
+					const kind = (await res.json()) as { kind?: BookmarkEntry['contentType'] };
+					if (kind.kind) bm = { ...bm, contentType: kind.kind };
+				}
+			} catch {}
+		}
+		await goto(formatMangaHref(bm.sourceId, bm.mangaId, bm.contentType));
 	}
 
 	function onCoverError(e: Event) {
@@ -156,6 +171,7 @@
 				>
 					<a
 						href={formatMangaHref(bm.sourceId, bm.mangaId, bm.contentType)}
+						onclick={(e) => openBookmark(e, bm)}
 						class="relative aspect-[3/4] w-full overflow-hidden bg-zinc-800"
 					>
 						{#if coverSrc(bm)}
@@ -184,6 +200,7 @@
 					<div class="flex flex-1 flex-col justify-between p-3">
 						<a
 							href={formatMangaHref(bm.sourceId, bm.mangaId, bm.contentType)}
+							onclick={(e) => openBookmark(e, bm)}
 							class="line-clamp-2 text-xs font-semibold hover:text-violet-100"
 						>
 							{bm.mangaTitle}
