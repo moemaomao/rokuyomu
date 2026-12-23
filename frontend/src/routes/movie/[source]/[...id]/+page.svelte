@@ -179,6 +179,34 @@
 	const latestEpisode = $derived(
 		[...data.anime.episodes].sort((left, right) => right.number - left.number)[0] || null
 	);
+	let imdbSearchUrl = $derived(
+		`https://www.imdb.com/find/?q=${encodeURIComponent(String(data.anime.title || '').replace(/\s*\(.*?\)\s*$/g, '').trim())}&s=tt`
+	);
+	let imdbUrl = $state<string | null>(null);
+	let imdbTitle = $state<string | null>(null);
+
+	async function resolveIMDb(title: string) {
+		const cleanTitle = title.replace(/\s*\(.*?\)\s*$/g, '').trim();
+		imdbUrl = null;
+		imdbTitle = null;
+		if (!cleanTitle) return;
+		try {
+			const res = await fetch(`/api/tracker/imdb?q=${encodeURIComponent(cleanTitle)}`);
+			if (!res.ok) throw new Error(String(res.status));
+			const payload = (await res.json()) as { url?: string; title?: string | null };
+			imdbUrl = payload.url || imdbSearchUrl;
+			imdbTitle = payload.title || null;
+		} catch {
+			imdbUrl = imdbSearchUrl;
+		}
+	}
+
+	$effect(() => {
+		const title = String(data.anime.title || '').trim();
+		if (!title) return;
+		const timer = setTimeout(() => resolveIMDb(title), 50);
+		return () => clearTimeout(timer);
+	});
 	const orderedEpisodes = $derived(
 		[...data.anime.episodes].sort((left, right) => left.number - right.number)
 	);
@@ -1097,6 +1125,29 @@
 							</span>
 						</div>
 					{/if}
+					<div class="flex items-start gap-1.5">
+						<ExternalLink class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
+						<span class="flex min-w-0 items-center gap-1.5">
+							<strong class="detail-label">Tracker:</strong>
+							<a
+								href={imdbUrl || imdbSearchUrl}
+								target="_blank"
+								rel="noopener noreferrer"
+								class="tracker-link inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-semibold transition"
+								title={imdbTitle ? `Open on IMDb: ${imdbTitle}` : 'Search on IMDb'}
+							>
+								<img
+									src="https://www.google.com/s2/favicons?domain=imdb.com&sz=32"
+									alt=""
+									width="14"
+									height="14"
+									class="h-3.5 w-3.5 shrink-0 rounded-sm"
+									loading="lazy"
+								/>
+								IMDb
+							</a>
+						</span>
+					</div>
 					<div class="flex items-start gap-1.5">
 						<BookOpen class="detail-icon mt-0.5 h-4 w-4 shrink-0" />
 						<span>
@@ -2082,6 +2133,16 @@
 	.detail-value {
 		color: #f4f4f5;
 	}
+	.tracker-link {
+		background: rgba(255, 255, 255, 0.06);
+		border-color: rgba(255, 255, 255, 0.18);
+		color: #e4e4e7;
+	}
+	.tracker-link:hover {
+		background: rgba(255, 255, 255, 0.12);
+		border-color: rgba(255, 255, 255, 0.28);
+		color: #fff;
+	}
 	.anime-metadata-card {
 		color: #a1a1aa;
 	}
@@ -2378,6 +2439,11 @@
 		color: #3f3f46;
 	}
 	:global(html.light) .detail-value {
+		color: #18181b;
+	}
+	:global(html.light) .tracker-link {
+		background: rgba(0, 0, 0, 0.04);
+		border-color: rgba(0, 0, 0, 0.15);
 		color: #18181b;
 	}
 	:global(html.light) .anime-metadata-card {
