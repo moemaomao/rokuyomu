@@ -8,6 +8,8 @@
     backgroundChapterDownloads,
     dismissBackgroundChapterDownload,
   } from "$lib/stores/backgroundChapterDownloads";
+  import { goto } from "$app/navigation";
+  import { chapterHref } from "$lib/utils/sourceKinds";
 
   let minimized = $state(true);
   let activeDownloads = $derived(
@@ -132,29 +134,48 @@
         {#each $backgroundChapterDownloads as download (download.id)}
           <div class="space-y-1.5">
             <div class="flex items-start gap-2">
-              <div class="min-w-0 flex-1">
-                <p class="truncate text-xs font-medium">
-                  {download.title} · {download.chapterTitle}
-                </p>
-                {#if download.status === "downloading"}
-                  <p class="text-[11px] text-zinc-400">
-                    Downloading {download.progress}%{download.kind === "novel"
-                      ? " · Novel"
-                      : " · Manga"}
+              {#if download.status === "completed"}
+                <button
+                  type="button"
+                  class="min-w-0 flex-1 cursor-pointer text-left"
+                  title="Open offline chapter"
+                  onclick={() =>
+                    goto(
+                      chapterHref(
+                        download.sourceId,
+                        download.chapterId,
+                        download.kind === "novel",
+                      ),
+                    )}
+                >
+                  <p class="truncate text-xs font-medium">
+                    {download.title} · {download.chapterTitle}
                   </p>
-                {:else if download.status === "completed"}
                   <p
                     class="flex items-center gap-1 text-[11px] text-emerald-400"
                   >
                     <Check class="h-3 w-3" /> Saved for offline reading
                   </p>
-                {:else}
-                  <p class="flex items-center gap-1 text-[11px] text-red-400">
-                    <AlertCircle class="h-3 w-3" />
-                    {download.error}
+                </button>
+              {:else}
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-xs font-medium">
+                    {download.title} · {download.chapterTitle}
                   </p>
-                {/if}
-              </div>
+                  {#if download.status === "downloading"}
+                    <p class="text-[11px] text-zinc-400">
+                      Downloading {download.progress}%{download.kind === "novel"
+                        ? " · Novel"
+                        : " · Manga"}
+                    </p>
+                  {:else}
+                    <p class="flex items-center gap-1 text-[11px] text-red-400">
+                      <AlertCircle class="h-3 w-3" />
+                      {download.error}
+                    </p>
+                  {/if}
+                </div>
+              {/if}
               {#if download.status !== "downloading"}
                 <button
                   type="button"

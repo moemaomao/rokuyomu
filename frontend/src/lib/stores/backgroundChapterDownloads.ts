@@ -12,6 +12,8 @@ export interface BackgroundChapterDownload {
   id: string;
   sourceId: string;
   kind: ChapterDownloadKind;
+  mangaId: string;
+  chapterId: string;
   title: string;
   chapterTitle: string;
   progress: number;
@@ -97,6 +99,8 @@ export function startBackgroundMangaDownload(
       id,
       sourceId,
       kind: "manga",
+      mangaId,
+      chapterId,
       title: options.mangaTitle || "Manga",
       chapterTitle: options.chapterTitle || `Chapter ${chapterId}`,
       progress: 0,
@@ -152,6 +156,8 @@ export function startBackgroundNovelDownload(
       id,
       sourceId,
       kind: "novel",
+      mangaId,
+      chapterId,
       title: options.novelTitle || "Novel",
       chapterTitle: options.chapterTitle || `Chapter ${chapterId}`,
       progress: 0,
