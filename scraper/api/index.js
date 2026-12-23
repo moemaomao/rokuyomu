@@ -17363,7 +17363,7 @@ var require_urlencoded = __commonJS({
     function extendedparser(options) {
       var parameterLimit = options.parameterLimit !== void 0 ? options.parameterLimit : 1e3;
       var depth = options.depth !== void 0 ? options.depth : 32;
-      var parse8 = parser("qs");
+      var parse8 = parser2("qs");
       if (isNaN(parameterLimit) || parameterLimit < 1) {
         throw new TypeError("option parameterLimit must be a positive number");
       }
@@ -17421,7 +17421,7 @@ var require_urlencoded = __commonJS({
       } while (index2 !== -1);
       return count;
     }
-    function parser(name) {
+    function parser2(name) {
       var mod = parsers[name];
       if (mod !== void 0) {
         return mod.parse;
@@ -17439,7 +17439,7 @@ var require_urlencoded = __commonJS({
     }
     function simpleparser(options) {
       var parameterLimit = options.parameterLimit !== void 0 ? options.parameterLimit : 1e3;
-      var parse8 = parser("querystring");
+      var parse8 = parser2("querystring");
       if (isNaN(parameterLimit) || parameterLimit < 1) {
         throw new TypeError("option parameterLimit must be a positive number");
       }
@@ -17520,25 +17520,25 @@ var require_body_parser = __commonJS({
       };
     }
     function loadParser(parserName) {
-      var parser = parsers[parserName];
-      if (parser !== void 0) {
-        return parser;
+      var parser2 = parsers[parserName];
+      if (parser2 !== void 0) {
+        return parser2;
       }
       switch (parserName) {
         case "json":
-          parser = require_json();
+          parser2 = require_json();
           break;
         case "raw":
-          parser = require_raw();
+          parser2 = require_raw();
           break;
         case "text":
-          parser = require_text();
+          parser2 = require_text();
           break;
         case "urlencoded":
-          parser = require_urlencoded();
+          parser2 = require_urlencoded();
           break;
       }
-      return parsers[parserName] = parser;
+      return parsers[parserName] = parser2;
     }
   }
 });
@@ -35217,11 +35217,11 @@ var require_client_h1 = __commonJS({
       }
     };
     function onParserTimeout(parserWeakRef) {
-      const parser = parserWeakRef.deref();
-      if (!parser) {
+      const parser2 = parserWeakRef.deref();
+      if (!parser2) {
         return;
       }
-      const { socket, timeoutType, client: client2, paused } = parser;
+      const { socket, timeoutType, client: client2, paused } = parser2;
       if (timeoutType === TIMEOUT_HEADERS) {
         if (!socket[kWriting] || socket.writableNeedDrain || client2[kRunning] > 1) {
           assert(!paused, "cannot be paused while waiting for headers");
@@ -35313,9 +35313,9 @@ var require_client_h1 = __commonJS({
     }
     function onHttpSocketError(err) {
       assert(err.code !== "ERR_TLS_CERT_ALTNAME_INVALID");
-      const parser = this[kParser];
-      if (err.code === "ECONNRESET" && parser.statusCode && !parser.shouldKeepAlive) {
-        const parserErr = parser.finish();
+      const parser2 = this[kParser];
+      if (err.code === "ECONNRESET" && parser2.statusCode && !parser2.shouldKeepAlive) {
+        const parserErr = parser2.finish();
         if (parserErr) {
           this[kError] = parserErr;
           this[kClient][kOnError](parserErr);
@@ -35329,9 +35329,9 @@ var require_client_h1 = __commonJS({
       this[kParser]?.readMore();
     }
     function onHttpSocketEnd() {
-      const parser = this[kParser];
-      if (parser.statusCode && !parser.shouldKeepAlive) {
-        const parserErr = parser.finish();
+      const parser2 = this[kParser];
+      if (parser2.statusCode && !parser2.shouldKeepAlive) {
+        const parserErr = parser2.finish();
         if (parserErr) {
           util.destroy(this, parserErr);
         }
@@ -35340,11 +35340,11 @@ var require_client_h1 = __commonJS({
       util.destroy(this, new SocketError("other side closed", util.getSocketInfo(this)));
     }
     function onHttpSocketClose() {
-      const parser = this[kParser];
+      const parser2 = this[kParser];
       clearIdleSocketValidation(this);
-      if (parser) {
-        if (!this[kError] && parser.statusCode && !parser.shouldKeepAlive) {
-          this[kError] = parser.finish() || this[kError];
+      if (parser2) {
+        if (!this[kError] && parser2.statusCode && !parser2.shouldKeepAlive) {
+          this[kError] = parser2.finish() || this[kError];
         }
         this[kParser].destroy();
         this[kParser] = null;
@@ -52452,13 +52452,13 @@ var require_websocket = __commonJS({
         const webSocketOptions = this.#handler.controller.dispatcher?.webSocketOptions;
         const maxFragments = webSocketOptions?.maxFragments;
         const maxPayloadSize = webSocketOptions?.maxPayloadSize;
-        const parser = new ByteParser(this.#handler, parsedExtensions, {
+        const parser2 = new ByteParser(this.#handler, parsedExtensions, {
           maxFragments,
           maxPayloadSize
         });
-        parser.on("drain", () => this.#handler.onParserDrain());
-        parser.on("error", (err) => this.#handler.onParserError(err));
-        this.#parser = parser;
+        parser2.on("drain", () => this.#handler.onParserDrain());
+        parser2.on("error", (err) => this.#handler.onParserError(err));
+        this.#parser = parser2;
         this.#sendQueue = new SendQueue(response.socket);
         this.#handler.readyState = states.OPEN;
         const extensions = response.headersList.get("sec-websocket-extensions");
@@ -52901,13 +52901,13 @@ var require_websocketstream = __commonJS({
         this.#handler.socket = response.socket;
         const maxFragments = this.#handler.controller.dispatcher?.webSocketOptions?.maxFragments;
         const maxPayloadSize = this.#handler.controller.dispatcher?.webSocketOptions?.maxPayloadSize;
-        const parser = new ByteParser(this.#handler, parsedExtensions, {
+        const parser2 = new ByteParser(this.#handler, parsedExtensions, {
           maxFragments,
           maxPayloadSize
         });
-        parser.on("drain", () => this.#handler.onParserDrain());
-        parser.on("error", (err) => this.#handler.onParserError(err));
-        this.#parser = parser;
+        parser2.on("drain", () => this.#handler.onParserDrain());
+        parser2.on("error", (err) => this.#handler.onParserError(err));
+        this.#parser = parser2;
         this.#handler.readyState = states.OPEN;
         const extensions = parsedExtensions ?? "";
         const protocol = response.headersList.get("sec-websocket-protocol") ?? "";
@@ -87404,8 +87404,8 @@ var DomHandler = class {
     this.options = options !== null && options !== void 0 ? options : defaultOpts2;
     this.elementCB = elementCB !== null && elementCB !== void 0 ? elementCB : null;
   }
-  onparserinit(parser) {
-    this.parser = parser;
+  onparserinit(parser2) {
+    this.parser = parser2;
   }
   // Resets the handler back to starting state
   onreset() {
@@ -92444,13 +92444,13 @@ __export(manipulation_exports, {
 });
 
 // node_modules/.pnpm/cheerio@1.2.0/node_modules/cheerio/dist/esm/parse.js
-function getParse(parser) {
+function getParse(parser2) {
   return function parse8(content, options, isDocument2, context) {
     if (typeof Buffer !== "undefined" && Buffer.isBuffer(content)) {
       content = content.toString();
     }
     if (typeof content === "string") {
-      return parser(content, options, isDocument2, context);
+      return parser2(content, options, isDocument2, context);
     }
     const doc = content;
     if (!Array.isArray(doc) && isDocument(doc)) {
@@ -97966,9 +97966,9 @@ var Parser2 = class {
   }
   // API
   static parse(html3, options) {
-    const parser = new this(options);
-    parser.tokenizer.write(html3, true);
-    return parser.document;
+    const parser2 = new this(options);
+    parser2.tokenizer.write(html3, true);
+    return parser2.document;
   }
   static getFragmentParser(fragmentContext, options) {
     const opts = {
@@ -97977,15 +97977,15 @@ var Parser2 = class {
     };
     fragmentContext !== null && fragmentContext !== void 0 ? fragmentContext : fragmentContext = opts.treeAdapter.createElement(TAG_NAMES.TEMPLATE, NS.HTML, []);
     const documentMock = opts.treeAdapter.createElement("documentmock", NS.HTML, []);
-    const parser = new this(opts, documentMock, fragmentContext);
-    if (parser.fragmentContextID === TAG_ID.TEMPLATE) {
-      parser.tmplInsertionModeStack.unshift(InsertionMode.IN_TEMPLATE);
+    const parser2 = new this(opts, documentMock, fragmentContext);
+    if (parser2.fragmentContextID === TAG_ID.TEMPLATE) {
+      parser2.tmplInsertionModeStack.unshift(InsertionMode.IN_TEMPLATE);
     }
-    parser._initTokenizerForFragmentParsing();
-    parser._insertFakeRootElement();
-    parser._resetInsertionMode();
-    parser._findFormInFragmentContext();
-    return parser;
+    parser2._initTokenizerForFragmentParsing();
+    parser2._insertFakeRootElement();
+    parser2._resetInsertionMode();
+    parser2._findFormInFragmentContext();
+    return parser2;
   }
   getFragment() {
     const rootElement = this.treeAdapter.getFirstChild(this.document);
@@ -101061,9 +101061,9 @@ function parseFragment(fragmentContext, html3, options) {
     html3 = fragmentContext;
     fragmentContext = null;
   }
-  const parser = Parser2.getFragmentParser(fragmentContext, options);
-  parser.tokenizer.write(html3, true);
-  return parser.getFragment();
+  const parser2 = Parser2.getFragmentParser(fragmentContext, options);
+  parser2.tokenizer.write(html3, true);
+  return parser2.getFragment();
 }
 
 // node_modules/.pnpm/parse5-htmlparser2-tree-adapter@7.1.0/node_modules/parse5-htmlparser2-tree-adapter/dist/index.js
@@ -199697,8 +199697,677 @@ var FawesomeMovieSource = class {
 };
 var fawesomeSource = new FawesomeMovieSource();
 
+// src/sources/impl/movie/Tokusatsuindo.ts
+var SOURCE_ID29 = "tokusatsuindo";
+var SOURCE_NAME27 = "Tokusatsuindo";
+var BASE68 = "https://www.tokusatsuindo.com";
+var TARGET_PER_PAGE2 = 24;
+var GROUPED_PAGE_CACHE_TTL_MS = 30 * 60 * 1e3;
+var BLOCKED_SEGMENTS = /* @__PURE__ */ new Set([
+  "",
+  "page",
+  "search",
+  "category",
+  "tag",
+  "author",
+  "wp-admin",
+  "wp-content",
+  "wp-json",
+  "feed",
+  "comments",
+  "sub-indonesia",
+  "movie",
+  "movie-special",
+  "movie-kamen-rider",
+  "kamen-rider",
+  "kamen-rider-2",
+  "ultraman2",
+  "ultraman",
+  "super-sentai",
+  "super-sentai2",
+  "other-tokusatsu",
+  "genre",
+  "year"
+]);
+var TokusatsuindoParser = class extends BaseAnimeSource {
+  id = SOURCE_ID29;
+  name = SOURCE_NAME27;
+  baseUrl = BASE68;
+  groupedPageCaches = /* @__PURE__ */ new Map();
+  headers = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+    "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+    Referer: BASE68 + "/"
+  };
+  // ── helpers ──────────────────────────────────────────────────────────────
+  absUrl(url) {
+    if (!url) return "";
+    if (url.startsWith("http")) return url;
+    if (url.startsWith("//")) return `https:${url}`;
+    return `${this.baseUrl}${url.startsWith("/") ? "" : "/"}${url}`;
+  }
+  cleanId(link) {
+    let id = (link || "").trim();
+    if (id.startsWith("http")) {
+      try {
+        id = new URL(id).pathname;
+      } catch {
+      }
+    }
+    if (!id.startsWith("/")) id = `/${id}`;
+    return id.replace(/\/+$/, "").split("?")[0] || "/";
+  }
+  isBlockedPath(pathname) {
+    const parts = pathname.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+    if (!parts.length) return true;
+    if (parts.length === 1 && BLOCKED_SEGMENTS.has(parts[0].toLowerCase())) return true;
+    if (parts.length === 2 && BLOCKED_SEGMENTS.has(parts[0].toLowerCase()) && !/-episode-|sub-indonesia|movie|vs\b|final/i.test(parts[1])) {
+      return false;
+    }
+    return false;
+  }
+  isSeriesHub(pathname) {
+    const parts = pathname.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+    if (parts.length !== 2) return false;
+    const [a, b] = parts.map((p) => p.toLowerCase());
+    const franchises = [
+      "kamen-rider",
+      "kamen-rider-2",
+      "ultraman2",
+      "ultraman",
+      "super-sentai",
+      "super-sentai2",
+      "other-tokusatsu",
+      "movie"
+    ];
+    if (!franchises.includes(a)) return false;
+    return !/episode|sub-indonesia/i.test(b) || /kamen-rider-|ultraman-|sentai-|garo-|gavan-/i.test(b);
+  }
+  imgSrc($el) {
+    const raw = $el.attr("data-src") || $el.attr("data-lazy-src") || $el.attr("src") || $el.attr("data-full-url") || "";
+    return this.absUrl(raw.trim());
+  }
+  parseEpisodeNumber(text3, path = "") {
+    const fromPath = String(path).match(
+      /episode[_-]?(\d+(?:\.\d+)?)|ep[_-]?(\d+(?:\.\d+)?)/i
+    );
+    if (fromPath) return parseFloat(fromPath[1] || fromPath[2]);
+    const fromText = String(text3).match(
+      /(?:episode|ep\.?|eps\.?)\s*[#:]?\s*(\d+(?:\.\d+)?)/i
+    );
+    if (fromText) return parseFloat(fromText[1]);
+    return 0;
+  }
+  cleanTitle(title) {
+    return title.replace(/&#8211;/g, "\u2013").replace(/&#8217;/g, "'").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
+  }
+  seriesTitleFromEpisode(title) {
+    return this.cleanTitle(title).replace(/\s*episode\s*\d+(?:\.\d+)?.*$/i, "").replace(/\s*ep\.?\s*\d+.*$/i, "").replace(/\s*sub\s*indonesia.*$/i, "").replace(/\s*final\s*$/i, "").trim();
+  }
+  detectStreamType(url) {
+    const u = url.toLowerCase();
+    if (u.includes(".m3u8") || u.includes("/hls")) return "hls";
+    if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return "mp4";
+    if (/gofile\.io|pixeldrain|pndk\.|mediafire|mega\.nz|drive\.google|racaty|zippyshare|solidfiles|krakenfiles|acefile/i.test(
+      u
+    )) {
+      return "download";
+    }
+    return "embed";
+  }
+  decodeBase64Maybe(value) {
+    const raw = (value || "").trim();
+    if (!raw) return "";
+    try {
+      const decoded = Buffer.from(raw, "base64").toString("utf8");
+      if (decoded.includes("<") || decoded.includes("http")) return decoded;
+    } catch {
+    }
+    return raw;
+  }
+  extractIframeSrc(htmlOrIframe) {
+    const m = htmlOrIframe.match(/src=["']([^"']+)["']/i);
+    if (m?.[1]) return m[1].replace(/&amp;/g, "&");
+    if (/^https?:\/\//i.test(htmlOrIframe.trim())) return htmlOrIframe.trim();
+    return "";
+  }
+  // ── card parsing ─────────────────────────────────────────────────────────
+  parseCards($2, limit = TARGET_PER_PAGE2) {
+    const results = [];
+    const seen = /* @__PURE__ */ new Set();
+    $2("article.gmp-card, article.gmp-recommendation-card").each((_, el) => {
+      if (results.length >= limit) return false;
+      const $el = $2(el);
+      const $a = $el.find("a.gmp-card__poster, a.gmp-recommendation-card__poster, h3 a").first();
+      const href = ($a.attr("href") || $el.find('a[href*="tokusatsuindo"]').first().attr("href") || "").trim();
+      if (!href) return;
+      const id = this.cleanId(href);
+      if (seen.has(id)) return;
+      const segs = id.replace(/^\/+|\/+$/g, "").split("/");
+      if (segs.length === 1 && BLOCKED_SEGMENTS.has(segs[0].toLowerCase())) return;
+      seen.add(id);
+      const title = this.cleanTitle(
+        $el.find("h3 a, h3").first().text() || $a.attr("aria-label") || $el.find("img").attr("alt") || ""
+      );
+      if (!title) return;
+      const cover = this.imgSrc($el.find("img").first());
+      const epNum = this.parseEpisodeNumber(title, id);
+      const genres = [];
+      $el.find(".gmp-card__genres a, .gmp-card__meta a").each((__, g) => {
+        const t = $2(g).text().replace(/\s+/g, " ").trim();
+        if (t && !/^sub indonesia$/i.test(t)) genres.push(t);
+      });
+      const item = {
+        id,
+        title,
+        cover,
+        sourceId: SOURCE_ID29,
+        type: /movie|special|vs\b|the movie/i.test(title + id) && !/episode/i.test(title) ? "Movie" : "TV",
+        latestEpisode: epNum || void 0
+      };
+      results.push(item);
+    });
+    return results;
+  }
+  parseMovieCategoryCards(html3) {
+    const $2 = load(html3);
+    const results = [];
+    const seen = /* @__PURE__ */ new Set();
+    $2(".pt-cv-content-item").each((_, el) => {
+      const $el = $2(el);
+      const $a = $el.find(".pt-cv-title a, a.pt-cv-href-thumbnail").first();
+      const href = ($a.attr("href") || "").trim();
+      if (!href) return;
+      const id = this.cleanId(href);
+      if (seen.has(id)) return;
+      seen.add(id);
+      const title = this.cleanTitle($el.find(".pt-cv-title a").first().text());
+      if (!title) return;
+      results.push({
+        id,
+        title,
+        cover: this.imgSrc($el.find("img").first()),
+        sourceId: SOURCE_ID29,
+        type: "Movie"
+      });
+    });
+    return results;
+  }
+  groupEpisodeCards(items) {
+    const groups = /* @__PURE__ */ new Map();
+    const seenIds = /* @__PURE__ */ new Set();
+    const result = [];
+    for (const item of items) {
+      if (item.type !== "TV") {
+        if (seenIds.has(item.id)) continue;
+        seenIds.add(item.id);
+        result.push(item);
+        continue;
+      }
+      const title = this.seriesTitleFromEpisode(item.title);
+      const key = title.toLowerCase().replace(/\s+/g, " ").trim();
+      if (!key) {
+        result.push(item);
+        continue;
+      }
+      const group = groups.get(key);
+      if (!group) {
+        const first2 = { ...item, title };
+        groups.set(key, first2);
+        result.push(first2);
+        continue;
+      }
+      const itemEpisode = Number(item.latestEpisode) || 0;
+      const groupEpisode = Number(group.latestEpisode) || 0;
+      const groupHasSeriesPage = this.isSeriesHub(group.id);
+      const itemHasSeriesPage = this.isSeriesHub(item.id);
+      if (!groupHasSeriesPage && itemHasSeriesPage || !groupHasSeriesPage && !itemHasSeriesPage && itemEpisode > groupEpisode) {
+        group.id = item.id;
+      }
+      if (itemEpisode > groupEpisode) {
+        group.latestEpisode = item.latestEpisode;
+        group.cover = item.cover || group.cover;
+        group.status = item.status || group.status;
+      }
+    }
+    return result;
+  }
+  async getGroupedPage(cacheKey2, page, pathForPage, parsePage) {
+    const now = Date.now();
+    for (const [key, cache2] of this.groupedPageCaches) {
+      if (cache2.expiresAt <= now && !cache2.loading) this.groupedPageCaches.delete(key);
+    }
+    let cache = this.groupedPageCaches.get(cacheKey2);
+    if (!cache || cache.expiresAt <= now && !cache.loading) {
+      cache = {
+        items: [],
+        upstreamPage: 0,
+        exhausted: false,
+        lastPageSignature: "",
+        expiresAt: now + GROUPED_PAGE_CACHE_TTL_MS,
+        loading: null
+      };
+      this.groupedPageCaches.set(cacheKey2, cache);
+    }
+    const requiredCount = page * TARGET_PER_PAGE2;
+    while (cache.items.length < requiredCount && !cache.exhausted) {
+      if (cache.loading) {
+        await cache.loading;
+        continue;
+      }
+      const currentCache = cache;
+      const nextPage = currentCache.upstreamPage + 1;
+      const loadPage = (async () => {
+        const html3 = await this.fetchHtml(pathForPage(nextPage));
+        const items = parsePage(html3);
+        if (!items.length) {
+          currentCache.exhausted = true;
+          return;
+        }
+        const signature = items.map((item) => item.id).join("|");
+        if (signature === currentCache.lastPageSignature) {
+          currentCache.exhausted = true;
+          return;
+        }
+        currentCache.lastPageSignature = signature;
+        currentCache.items = this.groupEpisodeCards([...currentCache.items, ...items]);
+        currentCache.upstreamPage = nextPage;
+      })();
+      currentCache.loading = loadPage;
+      try {
+        await loadPage;
+      } finally {
+        if (currentCache.loading === loadPage) currentCache.loading = null;
+      }
+    }
+    const start = (page - 1) * TARGET_PER_PAGE2;
+    return cache.items.slice(start, start + TARGET_PER_PAGE2);
+  }
+  // ── IAnimeSource ─────────────────────────────────────────────────────────
+  async getLatestAnime(page, _opts) {
+    const p = Math.max(1, page | 0);
+    return this.getGroupedPage(
+      "latest",
+      p,
+      (upstreamPage) => upstreamPage === 1 ? "/movie-special/" : `/movie-special/?_page=${upstreamPage}`,
+      (html3) => this.parseMovieCategoryCards(html3)
+    );
+  }
+  async searchAnime(query, opts) {
+    const q = (query || "").trim();
+    if (!q) return [];
+    const page = Math.max(1, opts?.page ?? 1);
+    const encodedQuery = encodeURIComponent(q);
+    const path = page <= 1 ? `/?s=${encodedQuery}` : `/?s=${encodedQuery}&gmp_page=${page}`;
+    const html3 = await this.fetchHtml(path);
+    return this.groupEpisodeCards(this.parseCards(load(html3), TARGET_PER_PAGE2));
+  }
+  async getAnimeDetails(animeId) {
+    const id = this.cleanId(animeId);
+    const url = this.absUrl(id.endsWith("/") ? id : `${id}/`);
+    const html3 = await this.fetchHtml(id.endsWith("/") ? id : `${id}/`);
+    const $2 = load(html3);
+    const rawTitle = $2("h1").first().text() || $2('meta[property="og:title"]').attr("content") || $2("title").text() || "";
+    const title = this.cleanTitle(rawTitle.replace(/\s*[—|–-]\s*tokusatsuindo\.com.*$/i, ""));
+    const cover = this.imgSrc($2('meta[property="og:image"]').first()) || this.imgSrc($2(".gmp-card__poster img, .gmp-player-gate, article img").first()) || $2('meta[property="og:image"]').attr("content") || "";
+    const description = $2('meta[name="description"]').attr("content")?.trim() || $2(".gmp-post-content, .entry-content, article .gmp-shell p").first().text().replace(/\s+/g, " ").trim() || "";
+    const genres = [];
+    $2('.gmp-card__genres a, a[rel="category tag"], .gmp-post-meta a, .gmp-hero a').each(
+      (_, el) => {
+        const t = $2(el).text().replace(/\s+/g, " ").trim();
+        const href = ($2(el).attr("href") || "").toLowerCase();
+        if (!t || /^sub indonesia$/i.test(t)) return;
+        if (/sub-indonesia|page|feed/.test(href)) return;
+        if (!genres.includes(t)) genres.push(t);
+      }
+    );
+    const episodes = [];
+    const seenEp = /* @__PURE__ */ new Set();
+    const pushEp = (href, epTitle) => {
+      const epId = this.cleanId(href);
+      if (!epId || seenEp.has(epId)) return;
+      if (!/episode|sub-indonesia|movie|special|vs\b|final|spin.?off|hyper.?battle/i.test(
+        epId + epTitle
+      ) && epId.split("/").filter(Boolean).length > 2) {
+        return;
+      }
+      seenEp.add(epId);
+      const num = this.parseEpisodeNumber(epTitle, epId) || episodes.length + 1;
+      episodes.push({
+        id: epId,
+        title: this.cleanTitle(epTitle) || `Episode ${num}`,
+        number: num
+      });
+    };
+    if (this.isSeriesHub(id) || $2("section.gmp-section h2").text().match(/hasil|episode/i)) {
+      $2("article.gmp-card").each((_, el) => {
+        const $el = $2(el);
+        const href = $el.find("a.gmp-card__poster, h3 a").first().attr("href") || "";
+        const epTitle = $el.find("h3 a, h3").first().text();
+        if (href) pushEp(href, epTitle);
+      });
+    }
+    $2(".gmp-recommendation-card, .gmp-recommendations article").each((_, el) => {
+      const $el = $2(el);
+      const href = $el.find("a.gmp-recommendation-card__poster, h3 a").first().attr("href") || "";
+      const epTitle = $el.find("h3 a, h3").first().text();
+      if (href) pushEp(href, epTitle);
+    });
+    if (episodes.length < 3) {
+      let seriesHub = "";
+      $2("a[href]").each((_, el) => {
+        const href = ($2(el).attr("href") || "").trim();
+        const path = this.cleanId(href);
+        if (this.isSeriesHub(path) && path !== id) {
+          const text3 = $2(el).text().toLowerCase();
+          if (path.split("/").filter(Boolean).length === 2) {
+            seriesHub = path;
+            return false;
+          }
+        }
+      });
+      if (seriesHub) {
+        try {
+          const hubHtml = await this.fetchHtml(
+            seriesHub.endsWith("/") ? seriesHub : `${seriesHub}/`
+          );
+          const $h = load(hubHtml);
+          $h("article.gmp-card").each((_, el) => {
+            const $el = $h(el);
+            const href = $el.find("a.gmp-card__poster, h3 a").first().attr("href") || "";
+            const epTitle = $el.find("h3 a, h3").first().text();
+            if (href) pushEp(href, epTitle);
+          });
+        } catch {
+        }
+      }
+    }
+    const hasPlayer = $2("[data-embed]").length > 0 || $2(".gmp-player-panel").length > 0 || $2("#player").length > 0;
+    if (hasPlayer && !seenEp.has(id)) {
+      const num = this.parseEpisodeNumber(title, id) || 1;
+      episodes.unshift({
+        id,
+        title: title || `Episode ${num}`,
+        number: num
+      });
+      seenEp.add(id);
+    }
+    episodes.sort((a, b) => a.number - b.number);
+    const isMovie = /movie|special|the movie/i.test(title + id) && !/episode/i.test(title) || episodes.length <= 1 && !/episode/i.test(title);
+    const details = {
+      id,
+      title: isMovie ? title : this.seriesTitleFromEpisode(title) || title,
+      cover: this.absUrl(cover),
+      sourceId: SOURCE_ID29,
+      type: isMovie ? "Movie" : "TV",
+      description,
+      genres,
+      episodes,
+      totalEpisodes: String(episodes.length || 1)
+    };
+    if (episodes.length) {
+      details.latestEpisode = episodes[episodes.length - 1].number;
+    }
+    return details;
+  }
+  async getEpisodeStreams(episodeId, _options) {
+    const streams = [];
+    const seen = /* @__PURE__ */ new Set();
+    const push = (label, url, forceType, extraHeaders) => {
+      const abs = this.absUrl((url || "").replace(/&amp;/g, "&"));
+      if (!abs || seen.has(abs)) return;
+      if (/chatango|discord\.com|doubleclick|googlesyndication|adservice|popunder/i.test(abs))
+        return;
+      if (/player\.tokusatsuindo\.com\/x\/\?/i.test(abs)) return;
+      seen.add(abs);
+      const type = forceType || this.detectStreamType(abs);
+      const headers = {
+        Referer: "https://player.tokusatsuindo.com/",
+        ...extraHeaders || {}
+      };
+      if (/drive\.google\.com/i.test(abs)) {
+        headers.Referer = "https://www.tokusatsuindo.com/";
+      }
+      streams.push({
+        label: label || "Server",
+        url: abs,
+        type,
+        headers
+      });
+    };
+    try {
+      const id = this.cleanId(episodeId);
+      const path = id.endsWith("/") ? id : `${id}/`;
+      const html3 = await this.fetchHtml(path);
+      const $2 = load(html3);
+      const playerPages = [];
+      $2("[data-embed]").each((_, el) => {
+        const raw = ($2(el).attr("data-embed") || "").trim();
+        if (!raw) return;
+        const decoded = this.decodeBase64Maybe(raw);
+        const src = this.extractIframeSrc(decoded);
+        if (src && /player\.tokusatsuindo\.com/i.test(src)) {
+          playerPages.push(src.replace(/&amp;/g, "&"));
+        } else if (src) {
+          push("Embed", src, "embed");
+        }
+      });
+      $2(".gmp-player-panel iframe, #player iframe").each((_, el) => {
+        const src = ($2(el).attr("src") || $2(el).attr("data-src") || "").trim();
+        if (!src) return;
+        if (/player\.tokusatsuindo\.com\/x\/\?/i.test(src)) {
+          playerPages.push(src.replace(/&amp;/g, "&"));
+        } else if (!/player\.tokusatsuindo\.com/i.test(src)) {
+          push("Embed", src, "embed");
+        }
+      });
+      const uniquePlayers = [...new Set(playerPages)].slice(0, 4);
+      for (let i = 0; i < uniquePlayers.length; i++) {
+        try {
+          await this.expandTokuPlayer(uniquePlayers[i], push, i + 1);
+        } catch (err) {
+          console.warn("[tokusatsuindo] expand player failed", err);
+        }
+      }
+      $2(".gmp-download-links a[href], .gmp-download-area a[href], a.gmp-button[download]").each(
+        (_, el) => {
+          const href = ($2(el).attr("href") || "").trim();
+          if (!href || href.startsWith("#") || /javascript:/i.test(href)) return;
+          const label = $2(el).text().replace(/\s+/g, " ").trim() || "Download";
+          if (/mulai nonton|watch/i.test(label)) return;
+          push(label, href, this.detectStreamType(href));
+        }
+      );
+    } catch (err) {
+      console.warn("[tokusatsuindo] getEpisodeStreams error", err);
+    }
+    const rank = (s) => {
+      if (s.type === "mp4" || s.type === "hls") return 0;
+      if (/drive\.google/i.test(s.url)) return 1;
+      if (s.type === "embed") return 2;
+      return 3;
+    };
+    streams.sort((a, b) => rank(a) - rank(b));
+    return streams;
+  }
+  async expandTokuPlayer(embedUrl, push, playerIndex = 1) {
+    const page = await this.fetchHtml(embedUrl);
+    const $2 = load(page);
+    const nested = ($2("#internalPlayerFrame").attr("data-src") || $2('iframe[data-src*="/p/"]').attr("data-src") || $2('iframe[src*="/p/"]').attr("src") || "").replace(/&amp;/g, "&");
+    const parseJwtPayload = (tokenUrl) => {
+      const m = tokenUrl.match(/[?&]t=([^&]+)/);
+      if (!m?.[1]) return {};
+      try {
+        const payloadPart = m[1].split(".")[0];
+        const pad = payloadPart + "=".repeat((4 - payloadPart.length % 4) % 4);
+        const json = Buffer.from(pad, "base64url").toString("utf8");
+        return JSON.parse(json);
+      } catch {
+        return {};
+      }
+    };
+    const data2 = {
+      ...parseJwtPayload(embedUrl),
+      ...nested ? parseJwtPayload(nested) : {}
+    };
+    for (const key of Object.keys(data2)) {
+      if (/google_drive_url/i.test(key) && data2[key]) {
+        const drive = String(data2[key]);
+        const fileId = (drive.match(/\/file\/d\/([^/]+)/) || [])[1] || (key.includes("1") ? data2["file_id_1"] : data2["file_id_2"]) || data2["file_id"] || "";
+        if (fileId) {
+          push(
+            `Google Drive ${playerIndex}`,
+            `https://drive.google.com/file/d/${fileId}/preview`,
+            "embed"
+          );
+        }
+      }
+      if (/mirror_url/i.test(key) && data2[key] && /^https?:/i.test(String(data2[key]))) {
+        push(`Mirror ${playerIndex}`, String(data2[key]));
+      }
+    }
+    for (const fidKey of ["file_id", "file_id_1", "file_id_2"]) {
+      const fid = data2[fidKey];
+      if (fid && /^[A-Za-z0-9_-]{10,}$/.test(fid)) {
+        push(
+          `Google Drive ${playerIndex}`,
+          `https://drive.google.com/file/d/${fid}/preview`,
+          "embed"
+        );
+      }
+    }
+    if (!nested) return;
+    try {
+      const inner = await this.fetchHtml(nested);
+      const proxyMatch = inner.match(/proxySources\s*=\s*(\[[\s\S]*?\])\s*;/);
+      if (proxyMatch?.[1]) {
+        try {
+          const sources = JSON.parse(proxyMatch[1]);
+          for (const s of sources) {
+            if (s?.url) {
+              push(
+                s.label || `MP4 Source ${playerIndex}`,
+                s.url,
+                "mp4",
+                {
+                  Referer: "https://player.tokusatsuindo.com/",
+                  Origin: "https://player.tokusatsuindo.com"
+                }
+              );
+            }
+          }
+        } catch {
+        }
+      }
+      const $i = load(inner);
+      $i('source#proxySource, source[data-src*="stream.php"], video source').each(
+        (_, el) => {
+          const src = ($i(el).attr("data-src") || $i(el).attr("src") || "").trim();
+          if (src && /stream\.php/i.test(src)) {
+            push(`MP4 Source ${playerIndex}`, src, "mp4", {
+              Referer: "https://player.tokusatsuindo.com/",
+              Origin: "https://player.tokusatsuindo.com"
+            });
+          }
+        }
+      );
+      const streamUrls = inner.match(
+        /https:\/\/player\.tokusatsuindo\.com\/stream\.php\?t=[^"'&\s]+/g
+      );
+      if (streamUrls) {
+        for (const u of [...new Set(streamUrls)]) {
+          push(`MP4 Source ${playerIndex}`, u.replace(/&amp;/g, "&"), "mp4", {
+            Referer: "https://player.tokusatsuindo.com/",
+            Origin: "https://player.tokusatsuindo.com"
+          });
+        }
+      }
+      const drives = inner.match(
+        /https:\/\/drive\.google\.com\/file\/d\/[^/"'\s]+\/(?:preview|view)[^"'&\s]*/g
+      );
+      if (drives) {
+        for (const d of [...new Set(drives)].slice(0, 3)) {
+          const clean = d.replace(/\/view.*/, "/preview");
+          push(`Google Drive ${playerIndex}`, clean, "embed");
+        }
+      }
+    } catch (err) {
+      console.warn("[tokusatsuindo] nested player fetch failed", err);
+    }
+  }
+};
+var parser = new TokusatsuindoParser();
+function toMovieTitle(item) {
+  const latestEpisode = Number(item.latestEpisode) || void 0;
+  return {
+    id: item.id,
+    sourceId: SOURCE_ID29,
+    kind: "movie",
+    contentType: item.type?.toLowerCase() === "tv" ? "series" : "movie",
+    title: item.title,
+    cover: item.cover,
+    year: item.year,
+    status: item.status,
+    lang: "id",
+    episodeBadge: latestEpisode ? `Eps ${latestEpisode}` : void 0
+  };
+}
+var tokusatsuindoSource = {
+  id: SOURCE_ID29,
+  name: SOURCE_NAME27,
+  kind: "movie",
+  supportsSearch: true,
+  supportsLatest: true,
+  supportsDownload: true,
+  async latest(page = 1) {
+    return (await parser.getLatestAnime(page)).map(toMovieTitle);
+  },
+  async search(query, page = 1) {
+    return (await parser.searchAnime(query, { page })).map(toMovieTitle);
+  },
+  async detail(id) {
+    const details = await parser.getAnimeDetails(id);
+    const episodes = details.episodes.map((episode) => ({
+      id: episode.id,
+      episodeId: episode.id,
+      title: episode.title,
+      number: episode.number
+    }));
+    const isSeries = details.type === "TV";
+    const latestEpisode = episodes[episodes.length - 1]?.number;
+    return {
+      id: details.id,
+      sourceId: SOURCE_ID29,
+      kind: "movie",
+      contentType: isSeries ? "series" : "movie",
+      title: details.title,
+      cover: details.cover,
+      description: details.description,
+      genres: details.genres,
+      year: details.year,
+      status: details.status,
+      lang: "id",
+      totalEpisodes: details.totalEpisodes || episodes.length || void 0,
+      episodeBadge: isSeries && latestEpisode ? `Eps ${latestEpisode}` : void 0,
+      episodes: episodes.length ? episodes : void 0
+    };
+  },
+  async streams(id) {
+    return (await parser.getEpisodeStreams(id)).map((stream, index2) => ({
+      serverId: stream.type === "download" ? `dl-${index2 + 1}` : `${SOURCE_ID29}-${index2 + 1}`,
+      serverName: stream.label,
+      type: "sub",
+      url: stream.url,
+      embedUrl: stream.type === "embed" ? stream.url : void 0,
+      headers: stream.headers
+    }));
+  }
+};
+
 // src/sources/movie/index.ts
 var movieSources = {
+  tokusatsuindo: tokusatsuindoSource,
   fawesome: fawesomeSource,
   filmzie: filmzieSource,
   cinebyMovie: cinebyMovieSource,
@@ -200014,6 +200683,7 @@ app.get("/:sourceId/latest", async (req, res) => {
     if (hasMovieSource(sourceId)) {
       const key2 = cacheKey(sourceId, q ? "movie/search" : "movie/latest", {
         page,
+        ...sourceId.toLowerCase() === "tokusatsuindo" ? { catalogVersion: 3 } : {},
         ...q ? { q } : {}
       });
       const cached2 = await getCachedScrape(key2);

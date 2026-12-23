@@ -8,7 +8,9 @@
  * Latest  : Home rows "New Arrivals" + "Fawesome This Week" + "Best Movies"
  *           recipes.php?searchType=mixedcontent&keys={rowId}&startIndex=
  * Search  : recipes.php?searchType=search&keys={q}&max-results=24
- * Detail  : same search/list item (node_id) — fields include stream URLs
+ * Detail  : lookup by node_id via in-memory cache (filled by latest/search)
+ *           fallback: scan home rows — NEVER use search(keys=nodeId) (API ignores
+ *           numeric ids and returns a fixed default list → same film every time)
  * Streams : item.video_url (HLS) + item.video_flv_url (MP4)
  *           Many titles are Widevine DRM (drm=1); non-DRM play as plain HLS.
  *
@@ -19,8 +21,6 @@
 import { fetchWithCf } from '../../../lib/fetchWithCf';
 import type {
 	IMovieSource,
-	MovieEpisode,
-	MovieServer,
 	MovieStream,
 	MovieTitle
 } from '../../types-movie';
@@ -45,6 +45,7 @@ const HOME_ROWS = [
 ];
 
 const UA = 'okhttp/4.9.0';
+const itemCache = new Map<string, FaItem>();
 
 interface FaItem {
 	id?: string;
@@ -99,14 +100,18 @@ function qs(extra: Record<string, string | number | undefined> = {}): string {
 	return new URLSearchParams(params).toString();
 }
 
-async function apiJson(path: string, extra: Record<string, string | number | undefined> = {}): Promise<any> {
-	const url = path.startsWith('http')
-		? path
-		: `${API}${path.startsWith('/') ? path : `/${path}`}${path.includes('?') ? '&' : '?'}${qs(extra)}`;
-
-	let finalUrl = url;
-	if (path.startsWith('http') && !path.includes('auth-token=')) {
-		finalUrl = `${path}${path.includes('?') ? '&' : '?'}${qs(extra)}`;
+async function apiJson(
+	path: string,
+	extra: Record<string, string | number | undefined> = {}
+): Promise<any> {
+	let finalUrl: string;
+	if (path.startsWith('http')) {
+		finalUrl = path.includes('auth-token=')
+			? path
+			: `${path}${path.includes('?') ? '&' : '?'}${qs(extra)}`;
+	} else {
+		const basePath = path.startsWith('/') ? path : `/${path}`;
+		finalUrl = `${API}${basePath}${basePath.includes('?') ? '&' : '?'}${qs(extra)}`;
 	}
 
 	const res = await fetchWithCf(finalUrl, {
@@ -117,7 +122,9 @@ async function apiJson(path: string, extra: Record<string, string | number | und
 		}
 	});
 	const text =
-		typeof res === 'string' ? res : ((await (res as Response).text?.()) ?? String(res));
+		typeof res === 'string'
+			? res
+			: ((await (res as Response).text?.()) ?? String(res));
 	try {
 		return JSON.parse(text);
 	} catch {
@@ -204,10 +211,46 @@ function slugify(title: string): string {
 		.slice(0, 80);
 }
 
+function cacheItems(items: FaItem[]): void {
+	for (const it of items) {
+		const id = nodeId(it);
+		if (!id) continue;
+		if (!isPlayable(it)) continue;
+		const prev = itemCache.get(id);
+		if (prev && prev.video_url && !it.video_url) continue;
+		itemCache.set(id, it);
+	}
+}
+
+function buildStreams(item: FaItem): MovieStream[] {
+	const streams: MovieStream[] = [];
+	const seen = new Set<string>();
+	const drm = Number(item.drm) === 1;
+
+	const push = (url: string | undefined, name: string, quality?: string) => {
+		if (!url || !/^https?:\/\//i.test(url)) return;
+		if (seen.has(url)) return;
+		seen.add(url);
+		const isHls = /\.m3u8(\?|$)/i.test(url) || /\/stream/i.test(url);
+		streams.push({
+			serverId: `fa-${streams.length + 1}`,
+			serverName: drm ? `${name} (DRM)` : name,
+			type: 'sub',
+			quality: quality || (isHls ? 'HLS' : 'MP4'),
+			url
+		});
+	};
+
+	push(item.video_url, drm ? 'HLS · Fawesome' : 'HLS · Fawesome', '720p');
+	push(item.video_flv_url, 'MP4 · Fawesome', 'HD');
+	if (item.trailer_url) push(item.trailer_url, 'Trailer', 'Trailer');
+
+	return streams;
+}
+
 function mapItem(item: FaItem): MovieTitle | null {
 	const id = nodeId(item);
 	if (!id || !item.title) return null;
-	if (!isPlayable(item) && !item.title) return null;
 	if (!isPlayable(item) && !item.video_url && !item.video_flv_url) {
 		if (String(item.actiontype || '').toLowerCase() === 'category') return null;
 		if (String(item.type || '').toLowerCase() === 'listoflist') return null;
@@ -267,32 +310,6 @@ function mapItem(item: FaItem): MovieTitle | null {
 	return out;
 }
 
-function buildStreams(item: FaItem): MovieStream[] {
-	const streams: MovieStream[] = [];
-	const seen = new Set<string>();
-	const drm = Number(item.drm) === 1;
-
-	const push = (url: string | undefined, name: string, quality?: string) => {
-		if (!url || !/^https?:\/\//i.test(url)) return;
-		if (seen.has(url)) return;
-		seen.add(url);
-		const isHls = /\.m3u8(\?|$)/i.test(url) || /\/stream/i.test(url);
-		streams.push({
-			serverId: `fa-${streams.length + 1}`,
-			serverName: drm ? `${name} (DRM)` : name,
-			type: 'sub',
-			quality: quality || (isHls ? 'HLS' : 'MP4'),
-			url
-		});
-	};
-
-	push(item.video_url, drm ? 'HLS · Fawesome' : 'HLS · Fawesome', '720p');
-	push(item.video_flv_url, 'MP4 · Fawesome', 'HD');
-	if (item.trailer_url) push(item.trailer_url, 'Trailer', 'Trailer');
-
-	return streams;
-}
-
 async function fetchMixedRow(keys: string, startIndex = 0, max = 24): Promise<FaItem[]> {
 	const data = await apiJson('/recipes.php', {
 		searchType: 'mixedcontent',
@@ -300,7 +317,9 @@ async function fetchMixedRow(keys: string, startIndex = 0, max = 24): Promise<Fa
 		startIndex,
 		'max-results': max
 	});
-	return asList(data).filter(isPlayable);
+	const items = asList(data).filter(isPlayable);
+	cacheItems(items);
+	return items;
 }
 
 async function fetchSearch(query: string, max = 24): Promise<FaItem[]> {
@@ -309,33 +328,39 @@ async function fetchSearch(query: string, max = 24): Promise<FaItem[]> {
 		keys: query,
 		'max-results': max
 	});
-	return asList(data);
+	const items = asList(data);
+	cacheItems(items.filter(isPlayable));
+	return items;
 }
 
 async function fetchByNodeId(id: string): Promise<FaItem | null> {
-	const data = await apiJson('/recipes.php', {
-		searchType: 'search',
-		keys: id,
-		'max-results': 20
-	});
-	const items = asList(data);
-	const exact = items.find((i) => String(i.node_id) === String(id));
-	if (exact) return exact;
+	const nid = String(id || '').replace(/[^\d]/g, '');
+	if (!nid) return null;
 
-	try {
-		const data2 = await apiJson('/recipes.php', {
-			searchType: 'nodeid',
-			keys: id,
-			'max-results': 5
-		});
-		const items2 = asList(data2);
-		const hit = items2.find((i) => String(i.node_id) === String(id)) || items2[0];
-		if (hit) return hit;
-	} catch {
-		/* ignore */
+	const cached = itemCache.get(nid);
+	if (cached) return cached;
+
+	for (const row of HOME_ROWS) {
+		for (let start = 0; start < 120; start += PAGE_SIZE) {
+			try {
+				const items = await fetchMixedRow(row.keys, start, PAGE_SIZE);
+				if (itemCache.has(nid)) return itemCache.get(nid)!;
+				if (items.length < PAGE_SIZE) break;
+			} catch {
+				break;
+			}
+		}
 	}
 
-	return items[0] || null;
+	return null;
+}
+
+function normalizeId(id: string): string {
+	return String(id || '')
+		.trim()
+		.replace(/^.*fawesome-topics\//, '')
+		.replace(/-.*$/, '')
+		.replace(/[^\d]/g, '');
 }
 
 class FawesomeMovieSource implements IMovieSource {
@@ -351,10 +376,10 @@ class FawesomeMovieSource implements IMovieSource {
 		const startIndex = (p - 1) * PAGE_SIZE;
 		const out: MovieTitle[] = [];
 		const seen = new Set<string>();
-		const row = HOME_ROWS[(p - 1) % HOME_ROWS.length];
-		const extraRows = p === 1 ? HOME_ROWS.slice(0, 3) : [row];
+		const rows =
+			p === 1 ? HOME_ROWS.slice(0, 3) : [HOME_ROWS[(p - 1) % HOME_ROWS.length]];
 
-		for (const r of extraRows) {
+		for (const r of rows) {
 			if (out.length >= PAGE_SIZE) break;
 			try {
 				const items = await fetchMixedRow(
@@ -380,6 +405,11 @@ class FawesomeMovieSource implements IMovieSource {
 	async search(query: string, page = 1): Promise<MovieTitle[]> {
 		const q = String(query || '').trim();
 		if (!q) return [];
+		if (/^\d{5,}$/.test(q)) {
+			const item = await fetchByNodeId(q);
+			const m = item ? mapItem(item) : null;
+			return m ? [m] : [];
+		}
 		const p = Math.max(1, page | 0);
 		const max = Math.min(100, p * PAGE_SIZE);
 		const items = await fetchSearch(q, max);
@@ -396,16 +426,11 @@ class FawesomeMovieSource implements IMovieSource {
 	}
 
 	async detail(id: string): Promise<MovieTitle> {
-		const rawId = String(id || '')
-			.trim()
-			.replace(/^.*fawesome-topics\//, '')
-			.replace(/-.*$/, '')
-			.replace(/[^\d]/g, '');
-
+		const rawId = normalizeId(id);
 		const item = await fetchByNodeId(rawId || id);
 		if (!item) {
 			return {
-				id: String(id),
+				id: rawId || String(id),
 				sourceId: SOURCE_ID,
 				kind: 'movie',
 				title: String(id)
@@ -422,7 +447,6 @@ class FawesomeMovieSource implements IMovieSource {
 			};
 		}
 
-		// Ensure streams present
 		if (!mapped.streams?.length) {
 			const streams = buildStreams(item);
 			mapped.streams = streams.length ? streams : undefined;
@@ -437,11 +461,7 @@ class FawesomeMovieSource implements IMovieSource {
 	}
 
 	async streams(id: string): Promise<MovieStream[]> {
-		const rawId = String(id || '')
-			.trim()
-			.replace(/^.*fawesome-topics\//, '')
-			.replace(/-.*$/, '')
-			.replace(/[^\d]/g, '');
+		const rawId = normalizeId(id);
 		const item = await fetchByNodeId(rawId || id);
 		if (!item) return [];
 		return buildStreams(item);

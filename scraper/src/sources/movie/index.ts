@@ -28,8 +28,10 @@ import { cinebySource } from '../impl/movie/Cineby';
 import { cinebyMovieSource } from '../impl/movie/CinebyMovie';
 import { filmzieSource } from '../impl/movie/Filmzie';
 import { fawesomeSource } from '../impl/movie/Fawesome';
+import { tokusatsuindoSource } from '../impl/movie/Tokusatsuindo';
 
 const movieSources: Record<string, IMovieSource> = {
+	tokusatsuindo: tokusatsuindoSource,
 	fawesome: fawesomeSource,
 	filmzie: filmzieSource,
 	cinebyMovie: cinebyMovieSource,

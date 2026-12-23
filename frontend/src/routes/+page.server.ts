@@ -139,7 +139,8 @@ async function fetchMovieSourceList(
 	kv?: KVNamespace | null
 ): Promise<Manga[]> {
 	const q = query.trim();
-	const cacheKey = `browse:movie:${id}:p${page}:q${q}:t${type}:lim${limit}`;
+	const cacheVersion = id.toLowerCase() === 'tokusatsuindo' ? 'movie-category-v3:' : '';
+	const cacheKey = `browse:movie:${id}:${cacheVersion}p${page}:q${q}:t${type}:lim${limit}`;
 	try {
 		return await getCached(
 			cacheKey,

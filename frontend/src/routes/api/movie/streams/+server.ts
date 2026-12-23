@@ -15,7 +15,8 @@ export const GET: RequestHandler = async ({ url }) => {
 				return {
 					label: `${stream.serverName}${stream.quality ? ` · ${stream.quality}` : ''}`,
 					url: stream.embedUrl || stream.url,
-					type: isDownload ? 'download' : stream.embedUrl ? 'embed' : 'mp4'
+					type: isDownload ? 'download' : stream.embedUrl ? 'embed' : 'mp4',
+					headers: stream.headers
 				};
 			})
 		});

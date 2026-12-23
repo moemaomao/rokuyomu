@@ -43,6 +43,7 @@ export interface MovieStream {
 	quality?: string;
 	url: string;
 	embedUrl?: string;
+	headers?: Record<string, string>;
 }
 
 export interface IMovieSource {

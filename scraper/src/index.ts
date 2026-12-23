@@ -293,6 +293,7 @@ app.get('/:sourceId/latest', async (req, res) => {
     if (hasMovieSource(sourceId)) {
       const key = cacheKey(sourceId, q ? 'movie/search' : 'movie/latest', {
         page,
+        ...(sourceId.toLowerCase() === 'tokusatsuindo' ? { catalogVersion: 3 } : {}),
         ...(q ? { q } : {})
       });
       const cached = await getCachedScrape(key);
