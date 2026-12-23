@@ -2,19 +2,28 @@
  * Kuramanime
  *
  * Active base: https://v21.kuramanime.bet
- * Domain chain (Dec 2026): v20.kuramanime.ing → … → v21.kuramanime.bet
+ * Domain chain (Dec 2026): v20.kuramanime.ing → kuramalink.app → s3.kuramanime.bet → v21.kuramanime.bet
  *
  * Latest  : /  &  /quick/ongoing?order_by=updated&page={n}
  * Search  : /anime?search={q}&order_by=latest&page={n}
  * Detail  : /anime/{id}/{slug}
  * Episode : /anime/{id}/{slug}/episode/{n}
  *
- * Streams flow (critical):
- *   1. Load episode HTML (CF-aware)
- *   2. data-kk → /assets/js/{kk}.js → MIX_AUTH_ROUTE_PARAM / MIX_PAGE_TOKEN_KEY / MIX_STREAM_SERVER_KEY
- *   3. GET /assets/{MIX_AUTH_ROUTE_PARAM} → plain pageToken
- *   4. GET episode?{pageTokenKey}={token}&{streamServerKey}=kuramadrive&page=1
- *   5. Parse #player source / iframe / downloads
+ * Streams (Dec 2026 reality):
+ *   - External servers (filemoon, mega, streamwish, …) still return iframe/embed via
+ *     POST episode?{pageTokenKey}&{streamServerKey}&page=1 + authorization body.
+ *   - kuramadrive / archive no longer put plain <video>/<source> in the POST HTML.
+ *     Playback uses session cookies + POST /misc/drive/retrieve + AWS4 presigned URLs
+ *     that a Worker cannot reliably mint/replay (CF session, HttpOnly cookies, SW).
+ *   - Strategy: prefer embed servers first; for kuramadrive only harvest download
+ *     mirrors / any residual media URL; never treat empty player as success.
+ *
+ * Auth still needed for embed path:
+ *   1. Episode HTML → csrf + data-kk
+ *   2. /assets/js/{kk}.js → MIX_* keys
+ *   3. GET /assets/{MIX_AUTH_ROUTE_PARAM} (+ X-Fuck-ID) → pageToken
+ *   4. leviathan.js → Authorization bearer (fallback static token)
+ *   5. POST episode with pageToken + stream_server + authorization
  *
  * CF: BaseAnimeSource.fetchHtml → fetchWithCf (Byparr + cookie jar)
  */
@@ -866,6 +875,69 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 		};
 	}
 
+	/** True when URL is a third-party embed host that players can resolve client-side. */
+	private isExternalEmbedServer(server: string): boolean {
+		return /^(mega|filemoon|filelions|streamwish|doodstream|vidguard|streamtape|mp4upload|okru|yourupload|lulustream|voe)$/i.test(
+			server.trim()
+		);
+	}
+
+	/** kuramadrive / archive need browser session + presigned AWS — rarely usable from Worker. */
+	private isLocalDriveServer(server: string): boolean {
+		return /kuramadrive|archive/i.test(server);
+	}
+
+	/**
+	 * Harvest residual media from POST HTML: video source, iframe, naked .m3u8/.mp4,
+	 * or AWS4 presigned URLs that still appear in the markup.
+	 */
+	private harvestMediaFromPostHtml(
+		postHtml: string,
+		server: string,
+		pushStream: (label: string, url: string, forceType?: AnimeStreamType) => void
+	): void {
+		const $p = cheerio.load(postHtml);
+
+		$p('#player source, video#player source, video source, source[src], video[src]').each(
+			(i, el) => {
+				const src = ($p(el).attr('src') || '').trim();
+				const size = ($p(el).attr('size') || '').trim();
+				if (!src) return;
+				pushStream(size ? `${server} ${size}p` : `${server} ${i + 1}`, src);
+			}
+		);
+
+		$p(
+			'div.iframe-container iframe, #player iframe, .player iframe, .anime__video__player iframe, iframe[src], iframe[data-src]'
+		).each((_, el) => {
+			const src = ($p(el).attr('src') || $p(el).attr('data-src') || '').trim();
+			if (!src) return;
+			if (/chatango|discord|ads|facebook|twitter|doubleclick|kuramachat/i.test(src)) return;
+			pushStream(server, src, 'embed');
+		});
+
+		const urlMatches = postHtml.match(/https?:\/\/[^\s"'<>\\]+/g) || [];
+		for (const raw of urlMatches) {
+			const u = raw.replace(/\\\//g, '/').replace(/&amp;/g, '&');
+			if (this.isIntroBumper(u)) continue;
+			if (/chatango|discord|doubleclick|googlesyndication|adservice/i.test(u)) continue;
+			if (/\.(m3u8|mp4|mkv|webm)(\?|$)/i.test(u)) {
+				pushStream(`${server} media`, u);
+				continue;
+			}
+			if (/X-Amz-Algorithm=AWS4-HMAC-SHA256/i.test(u) || /X-Amz-Signature=/i.test(u)) {
+				const type: AnimeStreamType = /\.m3u8/i.test(u)
+					? 'hls'
+					: /\.(mp4|mkv|webm)/i.test(u)
+						? 'mp4'
+						: 'download';
+				pushStream(`${server} signed`, u, type);
+			}
+		}
+
+		this.collectDownloadsFromHtml($p, pushStream);
+	}
+
 	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
 		const streams: AnimeStreamSource[] = [];
 		const seen = new Set<string>();
@@ -873,7 +945,11 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 		const pushStream = (label: string, url: string, forceType?: AnimeStreamType) => {
 			const abs = this.absUrl(url);
 			if (!abs || seen.has(abs)) return;
-			if (/chatango|discord\.com|doubleclick|googlesyndication|adservice/i.test(abs)) return;
+			if (
+				/chatango|discord\.com|doubleclick|googlesyndication|adservice|kuramachat/i.test(abs)
+			) {
+				return;
+			}
 			if (this.isIntroBumper(abs)) return;
 			seen.add(abs);
 			const type: AnimeStreamType = forceType || this.detectStreamType(abs);
@@ -884,6 +960,9 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				headers: { Referer: this.baseUrl + '/' }
 			});
 		};
+
+		const playableCount = () =>
+			streams.filter((s) => s.type === 'hls' || s.type === 'mp4' || s.type === 'embed').length;
 
 		try {
 			const path = this.cleanId(episodeId);
@@ -907,11 +986,12 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 
 			this.extractPlayerFromHtml(html, pushStream, 'Embed');
 			this.collectDownloadsFromHtml($, pushStream);
-			if (streams.length > 0) return streams;
 
 			const session = await this.createStreamSession(html, episodeUrl);
 			if (!session) {
-				console.warn('[kuramanime] stream session failed — check CF / MIX config');
+				console.warn(
+					'[kuramanime] stream session failed (csrf/MIX/pageToken) — embed POST skipped'
+				);
 			}
 
 			const servers = $('select#changeServer option, #changeServer option')
@@ -920,14 +1000,15 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				.filter(Boolean);
 
 			const preferredOrder = [
-				'kuramadrive',
-				'mega',
 				'filemoon',
 				'filelions',
+				'mega',
 				'streamwish',
 				'doodstream',
 				'vidguard',
 				'streamtape',
+				'mp4upload',
+				'kuramadrive',
 				'archive',
 				'archive-v2'
 			];
@@ -936,16 +1017,18 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				...servers.filter((s) => !preferredOrder.includes(s))
 			];
 			if (!uniqueServers.length) {
-				uniqueServers = ['kuramadrive', 'mega', 'filemoon'];
+				uniqueServers = ['filemoon', 'mega', 'streamwish', 'kuramadrive'];
 			}
-			uniqueServers = uniqueServers.slice(0, 6);
+
+			uniqueServers = uniqueServers.slice(0, 8);
 
 			if (session) {
 				const pageTokenKey = session.assets.pageTokenKey || 'pageToken';
 				const streamServerKey = session.assets.streamServerKey || 'stream_server';
 
 				for (const server of uniqueServers) {
-					if (streams.length > 0) break;
+					if (playableCount() > 0 && this.isLocalDriveServer(server)) continue;
+
 					try {
 						const u = new URL(episodeUrl);
 						u.searchParams.set(pageTokenKey, session.pageToken);
@@ -975,28 +1058,14 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 							continue;
 						}
 
-						if (/kuramadrive|archive/i.test(server)) {
-							const $p = cheerio.load(postHtml);
-							$p('#player source, video source, source[src]').each((i, el) => {
-								const src = ($p(el).attr('src') || '').trim();
-								const size = ($p(el).attr('size') || '').trim();
-								if (src) {
-									pushStream(
-										size ? `${server} ${size}p` : `${server} ${i + 1}`,
-										src
-									);
-								}
-							});
-							this.extractPlayerFromHtml(postHtml, pushStream, server);
-						} else {
-							const $p = cheerio.load(postHtml);
-							const iframe =
-								$p('div.iframe-container iframe').attr('src') ||
-								$p('iframe').attr('src') ||
-								$p('iframe').attr('data-src') ||
-								'';
-							if (iframe) pushStream(server, iframe);
-							this.extractPlayerFromHtml(postHtml, pushStream, server);
+						const before = streams.length;
+						this.harvestMediaFromPostHtml(postHtml, server, pushStream);
+
+						if (streams.length === before && this.isLocalDriveServer(server)) {
+							console.warn(
+								'[kuramanime] local drive empty (presigned/session required)',
+								server
+							);
 						}
 					} catch (err) {
 						console.warn('[kuramanime] server failed', server, err);
@@ -1004,26 +1073,38 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				}
 			}
 
-			if (streams.length === 0) {
-				for (const server of uniqueServers.slice(0, 3)) {
+			if (playableCount() === 0) {
+				const fallbackServers = uniqueServers
+					.filter((s) => this.isExternalEmbedServer(s))
+					.slice(0, 4);
+				for (const server of fallbackServers) {
 					try {
 						const tryUrl = `${episodeUrl.replace(/\/$/, '')}?stream_server=${encodeURIComponent(server)}&page=1`;
 						const more = await this.cfFetch(tryUrl, {
+							Accept: 'text/html, */*; q=0.01',
 							Referer: episodeUrl,
 							'X-Requested-With': 'XMLHttpRequest'
 						});
 						if (more && !/just a moment|challenge-platform/i.test(more)) {
-							this.extractPlayerFromHtml(more, pushStream, server);
+							this.harvestMediaFromPostHtml(more, server, pushStream);
 						}
-						if (streams.length) break;
-					} catch {
-						/* ignore */
+						if (playableCount() > 0) break;
+					} catch (err) {
+						console.warn('[kuramanime] fallback GET failed', server, err);
 					}
 				}
 			}
 
 			if (streams.length === 0) {
 				this.collectDownloadsFromHtml($, pushStream);
+			}
+
+			if (playableCount() === 0 && streams.length > 0) {
+				console.warn(
+					'[kuramanime] only download/non-playable links; kuramadrive needs browser session'
+				);
+			} else if (streams.length === 0) {
+				console.warn('[kuramanime] streams empty after all strategies');
 			}
 		} catch (err) {
 			console.warn('[kuramanime] getEpisodeStreams error', err);
