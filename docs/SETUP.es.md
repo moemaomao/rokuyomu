@@ -9,7 +9,7 @@ Este repositorio es un monorepo:
 | Carpeta | Función | Runtime |
 |---------|---------|---------|
 | `frontend/` | Interfaz SvelteKit, API Worker, caché KV y páginas de la aplicación | Node.js 20+, pnpm, Cloudflare Workers |
-| `scraper/` | API Express para anime, películas, manga y novelas; caché MongoDB opcional | Node.js 20+, npm |
+| `scraper/` | API Express para anime, películas, manga y novelas; caché MongoDB opcional | Node.js 24+, npm |
 
 El frontend usa el scraper remoto para algunas fuentes y procesa otras directamente en Cloudflare Worker. Para el desarrollo local, ejecuta el scraper o configura el frontend para usar un despliegue activo del scraper.
 
@@ -40,7 +40,7 @@ Estas funciones están disponibles en la aplicación actual. Las fuentes y los f
 
 ### Obligatorios
 
-- [Node.js 20+](https://nodejs.org/) (`node -v`)
+- [Node.js 24+](https://nodejs.org/) (`node -v`)
 - [pnpm 9+](https://pnpm.io/) para el frontend:
   ```bash
   corepack enable

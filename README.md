@@ -141,7 +141,7 @@ rokuyomu/
 
 ## Prerequisites
 
-- **Node.js 20+**
+- **Node.js 24+**
 - **pnpm 9+** (frontend)
 - **npm** (scraper)
 - Cloudflare account + Wrangler (frontend deploy)

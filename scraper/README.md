@@ -260,7 +260,7 @@ Episode stream responses are not cached because stream URLs may expire quickly.
 - Build command: `npm run vercel-build` (or project setting equivalent)  
 - Output: `api/index.js` serverless entry  
 - `wreq-js` and `@wreq-js/*` are externalized in esbuild: native platform bindings must be left in `node_modules` and installed normally by the package manager. Do not add these packages or `@wreq-js/*` to a Vercel ignore list.
-- Use Node.js 20 or newer. Set `USE_WREQ=1` and browser/OS profiles in project environment variables.
+- Use Node.js 24. Set `USE_WREQ=1` and browser/OS profiles in project environment variables.
 - Set env vars in the Vercel project (`BYPARR_URL` only if Byparr is reachable from Vercel — often **not** true for `localhost`; use a public Byparr URL or omit)
 
 ### Render / Koyeb / Fly

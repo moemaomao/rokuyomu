@@ -9,7 +9,7 @@
 | 目录 | 用途 | 运行环境 |
 |------|------|----------|
 | `frontend/` | SvelteKit 界面、Worker API、KV 缓存和应用页面 | Node.js 20+、pnpm、Cloudflare Workers |
-| `scraper/` | 用于 anime、电影、漫画和小说来源的 Express API；MongoDB 缓存可选 | Node.js 20+、npm |
+| `scraper/` | 用于 anime、电影、漫画和小说来源的 Express API；MongoDB 缓存可选 | Node.js 24+、npm |
 
 部分来源由前端通过远程 scraper 处理，其他来源则直接在 Cloudflare Worker 中解析。本地开发时，请运行 scraper，或将前端指向一个正在运行的 scraper 部署。
 
@@ -40,7 +40,7 @@
 
 ### 必需
 
-- [Node.js 20+](https://nodejs.org/)（`node -v`）
+- [Node.js 24+](https://nodejs.org/)（`node -v`）
 - 前端需要 [pnpm 9+](https://pnpm.io/)：
   ```bash
   corepack enable

@@ -9,7 +9,7 @@ Repo ini adalah monorepo:
 | Folder | Fungsi | Runtime |
 |--------|--------|---------|
 | `frontend/` | UI SvelteKit, API Worker, cache KV, dan halaman aplikasi | Node.js 20+, pnpm, Cloudflare Workers |
-| `scraper/` | API Express untuk sumber anime, movie, manga, dan novel; cache MongoDB opsional | Node.js 20+, npm |
+| `scraper/` | API Express untuk sumber anime, movie, manga, dan novel; cache MongoDB opsional | Node.js 24+, npm |
 
 Frontend menggunakan scraper jarak jauh untuk sebagian sumber dan memproses sumber lain langsung di Cloudflare Worker. Karena itu, jalankan scraper saat pengembangan lokal atau arahkan frontend ke deployment scraper yang aktif.
 
@@ -40,7 +40,7 @@ Fitur berikut tersedia di aplikasi saat ini. Sumber dan filter yang muncul dapat
 
 ### Wajib
 
-- [Node.js 20+](https://nodejs.org/) (`node -v`)
+- [Node.js 24+](https://nodejs.org/) (`node -v`)
 - [pnpm 9+](https://pnpm.io/) untuk frontend
   ```bash
   corepack enable

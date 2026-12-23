@@ -3,8 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "build": "esbuild src/index.ts --bundle --platform=node --target=node20 --format=cjs --outfile=api/index.js --external:wreq-js --external:@wreq-js/*",
-    "vercel-build": "esbuild src/index.ts --bundle --platform=node --target=node20 --format=cjs --outfile=api/index.js --external:wreq-js --external:@wreq-js/*"
+    "build": "esbuild src/index.ts --bundle --platform=node --target=node24 --format=cjs --outfile=api/index.js --external:wreq-js --external:@wreq-js/*",
+    "vercel-build": "esbuild src/index.ts --bundle --platform=node --target=node24 --format=cjs --outfile=api/index.js --external:wreq-js --external:@wreq-js/*"
   },
   "dependencies": {
     "cheerio": "^1.1.2",
@@ -24,6 +24,6 @@
     "typescript": "^5.9.3"
   },
   "engines": {
-    "node": ">=20"
+    "node": "24.x"
   }
 }
