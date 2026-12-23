@@ -52,19 +52,24 @@ type HistoryLinkEntry = {
 	sourceId: string;
 	mangaId: string;
 	chapterId: string;
-	contentType?: 'anime';
+	contentType?: 'anime' | 'movie';
 };
 
 export function historyTitleHref(
 	entry: Pick<HistoryLinkEntry, 'sourceId' | 'mangaId' | 'contentType'>
 ): string {
-	const base = entry.contentType === 'anime' ? '/anime/series' : '/series';
+	const base =
+		entry.contentType === 'anime'
+			? '/anime/series'
+			: entry.contentType === 'movie'
+				? '/movie'
+				: '/series';
 	const id = entry.mangaId.startsWith('/') ? entry.mangaId : `/${entry.mangaId}`;
 	return `${base}/${encodeURIComponent(entry.sourceId)}${id}`;
 }
 
 export function historyEntryHref(entry: HistoryLinkEntry): string {
-	if (entry.contentType === 'anime') {
+	if (entry.contentType === 'anime' || entry.contentType === 'movie') {
 		return `${historyTitleHref(entry)}?episode=${encodeURIComponent(entry.chapterId)}`;
 	}
 	return chapterHref(entry.sourceId, entry.chapterId);

@@ -665,7 +665,7 @@
 			chapterTitle: episode.title || `Episode ${episode.number}`,
 			chapterNumber: episode.number,
 			sourceId: data.source,
-			contentType: 'anime'
+			contentType: 'movie'
 		}).catch((error) => {
 			console.error('[anime history]', data.source, episode.id, error);
 		});
@@ -906,7 +906,8 @@
 			mangaSlug: data.anime.id,
 			mangaTitle: data.anime.title,
 			cover: data.anime.cover || '',
-			sourceId: data.source
+			sourceId: data.source,
+			contentType: 'movie'
 		});
 	}
 

@@ -32,7 +32,6 @@ function sha256(bytes: Uint8Array): Uint8Array {
   padded.set(bytes);
   padded[bytes.length] = 0x80;
   const view = new DataView(padded.buffer);
-  // bit length as 64-bit big-endian
   const bitLen = bytes.length * 8;
   view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
   view.setUint32(paddedLen - 4, bitLen >>> 0, false);
@@ -103,7 +102,6 @@ function utf8(s: string): Uint8Array {
   return new TextEncoder().encode(s);
 }
 
-/** HMAC-SHA256 → hex (pure JS) */
 function hmacSha256Hex(keyBytes: Uint8Array, msg: Uint8Array): string {
   const block = new Uint8Array(64);
   const key = keyBytes.length > 64 ? sha256(keyBytes) : keyBytes;
@@ -136,8 +134,6 @@ async function hmacSha256HexAsync(
   const sig = await subtle.sign("HMAC", key, utf8(msgStr) as BufferSource);
   return bytesToHex(new Uint8Array(sig));
 }
-
-// ─── seedrandom (ARC4) — dipakai Canva mode ────────────────────────────────
 
 const RW = 0x100;
 const RM = RW - 1;
@@ -207,8 +203,6 @@ function seedrandom(seed: string): () => number {
   };
 }
 
-// ─── Mulberry32 — dipakai Canva2 ───────────────────────────────────────────
-
 class Mulberry32 {
   private state: number;
   constructor(seed: number) {
@@ -224,8 +218,6 @@ class Mulberry32 {
     return Math.floor(this.nextDouble() * bound);
   }
 }
-
-// ─── shared types ──────────────────────────────────────────────────────────
 
 type Tile = { x: number; y: number; w: number; h: number };
 
@@ -259,10 +251,6 @@ async function loadBitmap(url: string): Promise<ImageBitmap> {
   return createImageBitmap(await res.blob());
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// CANVA2 — grid 8x8, rotate only, seed dari chapterId
-// ═══════════════════════════════════════════════════════════════════════════
-
 const CANVA2_GRID = 8;
 const CANVA2_SALT =
   "6a0248ad1ca4208275aed64d336e81595ecb149422a8e621f70e23b9f01b9c1c";
@@ -274,7 +262,6 @@ function canva2Rng(
 ): Mulberry32 {
   const h1 = bytesToHex(sha256(utf8(chapterId + CANVA2_SALT)));
   const h2 = sha256(utf8(`${h1}:nxn:${CANVA2_GRID}:${width}x${height}`));
-  // first 4 bytes big-endian
   const seed = (h2[0] << 24) | (h2[1] << 16) | (h2[2] << 8) | h2[3];
   return new Mulberry32(seed);
 }
@@ -309,7 +296,6 @@ function descrambleCanva2Pixels(
   const rng = canva2Rng(id, width, height);
   const tiles = buildCanva2Tiles(width, height);
 
-  // group by size
   const classes = new Map<string, number[]>();
   tiles.forEach((t, i) => {
     const k = `${t.w}x${t.h}`;
@@ -323,7 +309,6 @@ function descrambleCanva2Pixels(
 
   for (const [size, members] of classes) {
     const order = members.slice();
-    // Fisher-Yates with Mulberry32 (same as Kotlin downTo 2)
     for (let count = order.length; count >= 2; count--) {
       const j = rng.nextInt(count);
       const i = count - 1;
@@ -345,7 +330,6 @@ function descrambleCanva2Pixels(
     pixels instanceof Uint8ClampedArray
       ? pixels
       : (() => {
-          // if IntArray-style, convert — we always pass ImageData.data
           return pixels as unknown as Uint8ClampedArray;
         })();
 
@@ -445,10 +429,6 @@ export async function descrambleCanva2Blob(
     bmp.close();
   }
 }
-
-// ═══════════════════════════════════════════════════════════════════════════
-// CANVA — variable tiles + rotate/flip, seed = HMAC(chapterId, token)
-// ═══════════════════════════════════════════════════════════════════════════
 
 const TARGET = 222;
 const SEG_MAX = 259;
@@ -595,7 +575,6 @@ function buildCanvaMoves(tiles: Tile[], seed: string): Map<number, Move> {
   return moves;
 }
 
-/** Pixel-level draw matching site canvas transform (incl. off-by-one on negative axis) */
 function drawCanvaTile(
   srcPixels: Uint8ClampedArray,
   width: number,
@@ -671,8 +650,6 @@ function drawCanvaTile(
 }
 
 export function canvaSeed(chapterId: string | number, token: string): string {
-  // Kotlin: chapterId.hmacSha256(token.encodeToByteArray()).toHexString()
-  // = HMAC-SHA256(key=chapterId, message=token) → hex
   return hmacSha256Hex(utf8(String(chapterId)), utf8(token));
 }
 
@@ -694,7 +671,6 @@ function descrambleCanvaPixels(
   const moves = buildCanvaMoves(tiles, seed);
 
   const out = new Uint8ClampedArray(width * height * 4);
-  // fill white-ish like Kotlin WHITE = -1 → opaque white
   for (let i = 0; i < out.length; i += 4) {
     out[i] = 255;
     out[i + 1] = 255;
@@ -768,8 +744,6 @@ export async function descrambleCanvaBlob(
   }
 }
 
-// ─── helpers untuk reader ──────────────────────────────────────────────────
-
 export const SORA_SOURCES = new Set(["soraraw", "mangarsw"]);
 export const CANVA2_QUERY = "sr_canva2";
 export const CANVA2_SOURCES = new Set(["soraraw", "mangarsw"]);
@@ -798,7 +772,6 @@ export type SoraScrambleMeta = {
   token?: string;
 };
 
-/** Parse metadata dari URL page (kalau scraper menandai query) */
 export function parseSoraScrambleTag(url: string): SoraScrambleMeta | null {
   try {
     const u = new URL(url);
@@ -826,7 +799,6 @@ export function parseCanva2Tag(url: string): string | null {
   }
 }
 
-/** Entry point tunggal */
 export async function descrambleSoraUrl(
   url: string,
   meta: SoraScrambleMeta,

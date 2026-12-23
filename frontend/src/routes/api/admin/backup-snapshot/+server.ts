@@ -4,7 +4,8 @@ import { verifyAdminFromRequest } from '$lib/server/verifyAdmin';
 import { getPopularSourceIds } from '$lib/server/refreshSources';
 import {
 	remoteLatest,
-	remoteLatestAnime
+	remoteLatestAnime,
+	remoteLatestMovies
 } from '$lib/server/scraperClient';
 import { getAdminSourceCatalog } from '$lib/server/adminSources';
 import { WORKER_ANIME_SOURCE_IDS } from '$lib/server/workerSources';
@@ -53,6 +54,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		...[...WORKER_ANIME_SOURCE_IDS].map((id) => id.toLowerCase()),
 		...sources.filter((source) => source.kind === 'anime').map((source) => source.id.toLowerCase())
 	]);
+	const movieSourceIds = new Set(
+		sources.filter((source) => source.kind === 'movie').map((source) => source.id.toLowerCase())
+	);
 
 	const results: {
 		sourceId: string;
@@ -63,18 +67,30 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 	for (const sourceId of targets) {
 		try {
-			const list = animeSourceIds.has(sourceId)
-				? (await withTimeout(
-						remoteLatestAnime(sourceId, 1, { type: 'all' }),
-						TIMEOUT_MS
-					)).map((item) => ({
-						...item,
-						latestChapter: item.latestEpisode
+			const list = movieSourceIds.has(sourceId)
+				? (await withTimeout(remoteLatestMovies(sourceId, 1), TIMEOUT_MS)).map((item) => ({
+						id: item.id,
+						title: item.title,
+						cover: item.cover || '',
+						sourceId: item.sourceId || sourceId,
+						type: item.contentType || item.kind,
+						status: item.status,
+						latestChapter: item.episodeBadge,
+						year: item.year,
+						lang: item.lang
 					}))
-				: await withTimeout(
-						remoteLatest(sourceId, 1, { lang: 'all', type: 'all' }),
-						TIMEOUT_MS
-					);
+				: animeSourceIds.has(sourceId)
+					? (await withTimeout(
+							remoteLatestAnime(sourceId, 1, { type: 'all' }),
+							TIMEOUT_MS
+						)).map((item) => ({
+							...item,
+							latestChapter: item.latestEpisode
+						}))
+					: await withTimeout(
+							remoteLatest(sourceId, 1, { lang: 'all', type: 'all' }),
+							TIMEOUT_MS
+						);
 			const arr = (Array.isArray(list) ? list : []).slice(0, LIMIT);
 			const items = listToBackupItems(arr, sourceId);
 			await saveSourceBackup(sourceId, items, kv);

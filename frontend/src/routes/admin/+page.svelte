@@ -31,10 +31,11 @@
 		Info,
 		Server,
 		AlertTriangle,
-		Tv
+		Tv,
+		Clapperboard
 	} from 'lucide-svelte';
 
-	type ContentKind = 'comic' | 'novel' | 'anime';
+	type ContentKind = 'comic' | 'novel' | 'anime' | 'movie';
 	type SourceRow = {
 		id: string;
 		name: string;
@@ -53,6 +54,8 @@
 			disabledIds: string[];
 			notes?: Record<string, string>;
 			animeSourcesError?: string | null;
+			movieSourcesError?: string | null;
+			movieSourcesError?: string | null;
 		};
 	} = $props();
 
@@ -62,8 +65,12 @@
 	let errorMsg = $state('');
 	let successMsg = $state('');
 	let refreshedAnimeSourcesError = $state<string | null>(null);
+	let refreshedMovieSourcesError = $state<string | null>(null);
 	let animeSourcesError = $derived(
 		refreshedAnimeSourcesError ?? data.animeSourcesError ?? ''
+	);
+	let movieSourcesError = $derived(
+		refreshedMovieSourcesError ?? data.movieSourcesError ?? ''
 	);
 	let search = $state('');
 	let filter = $state<'all' | 'enabled' | 'disabled' | 'reported'>('all');
@@ -672,6 +679,7 @@
 			const body = (await res.json()) as ApiListResponse;
 			if (!res.ok) throw new Error(body.error || res.statusText);
 			refreshedAnimeSourcesError = body.animeSourcesError ?? '';
+			refreshedMovieSourcesError = body.movieSourcesError ?? '';
 			sources = (body.sources ?? []).map((s) => ({
 				...s,
 				note: s.note ?? body.notes?.[s.id.toLowerCase()] ?? ''
@@ -1045,7 +1053,7 @@
 		</div>
 
 		<div
-			class="mb-4 flex w-full max-w-sm overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-zinc-700 dark:bg-zinc-900"
+			class="mb-4 flex w-full max-w-md overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-zinc-700 dark:bg-zinc-900"
 		>
 			<button
 				type="button"
@@ -1080,6 +1088,17 @@
 				<Tv class="h-4 w-4" />
 				Anime
 			</button>
+			<button
+				type="button"
+				onclick={() => (selectedKind = 'movie')}
+				class="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition
+					{selectedKind === 'movie'
+					? 'bg-sky-600 text-white shadow'
+					: 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}"
+			>
+				<Clapperboard class="h-4 w-4" />
+				Movie
+			</button>
 		</div>
 
 		{#if selectedKind === 'anime' && animeSourcesError}
@@ -1090,6 +1109,14 @@
 				{animeSourcesError}
 			</div>
 		{/if}
+		{#if selectedKind === 'movie' && movieSourcesError}
+			<div
+				class="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+				role="alert"
+			>
+				{movieSourcesError}
+			</div>
+		{/if}
 
 		<div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
 			<div
@@ -1098,6 +1125,8 @@
 				<div class="text-xs text-zinc-500">
 					{selectedKind === 'anime'
 						? 'Anime'
+						: selectedKind === 'movie'
+							? 'Movie'
 						: selectedKind === 'novel'
 							? 'Novel'
 							: 'Comic'}
@@ -1790,13 +1819,15 @@
 							<div class="text-lg font-semibold text-violet-700 dark:text-violet-300">{bannedUids.length}</div>
 						</div>
 						<div class="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
-							<div class="text-xs text-zinc-500">Comic / Novel / Anime</div>
+							<div class="text-xs text-zinc-500">Comic / Novel / Anime / Movie</div>
 							<div class="text-lg font-semibold">
 								{sources.filter((s) => (s.kind ?? 'comic') === 'comic').length}
 								/
 								{sources.filter((s) => (s.kind ?? 'comic') === 'novel').length}
 								/
 								{sources.filter((s) => s.kind === 'anime').length}
+								/
+								{sources.filter((s) => s.kind === 'movie').length}
 							</div>
 						</div>
 					</div>

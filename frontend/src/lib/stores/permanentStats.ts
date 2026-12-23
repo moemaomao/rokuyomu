@@ -16,8 +16,10 @@ const EMPTY: PermanentStatsDoc = {
 	comicTitles: 0,
 	novelTitles: 0,
 	animeTitles: 0,
+	movieTitles: 0,
 	totalProgress: 0,
 	animeProgress: 0,
+	movieProgress: 0,
 	chaptersReadEver: 0,
 	updatedAt: 0
 };
@@ -50,16 +52,22 @@ function recompute(doc: PermanentStatsDoc): PermanentStatsDoc {
 	let comic = 0;
 	let novel = 0;
 	let anime = 0;
+	let movie = 0;
 	let progress = 0;
 	let animeProgress = 0;
+	let movieProgress = 0;
 	const sources: Record<string, { count: number; isNovel: boolean; isAnime: boolean }> = {};
 
 	for (const meta of Object.values(doc.titles)) {
 		const isAnime = !!meta.isAnime;
-		const isNov = !isAnime && (isNovelSource(meta.sourceId) || !!meta.isNovel);
+		const isMovie = !!meta.isMovie;
+		const isNov = !isAnime && !isMovie && (isNovelSource(meta.sourceId) || !!meta.isNovel);
 		if (isAnime) {
 			anime++;
 			animeProgress += meta.maxChapter || 0;
+		} else if (isMovie) {
+			movie++;
+			movieProgress += meta.maxChapter || 0;
 		} else if (isNov) novel++;
 		else comic++;
 		progress += meta.maxChapter || 0;
@@ -75,8 +83,10 @@ function recompute(doc: PermanentStatsDoc): PermanentStatsDoc {
 		comicTitles: comic,
 		novelTitles: novel,
 		animeTitles: anime,
+		movieTitles: movie,
 		totalProgress: Math.round(progress * 10) / 10,
 		animeProgress: Math.round(animeProgress * 10) / 10,
+		movieProgress: Math.round(movieProgress * 10) / 10,
 		chaptersReadEver: Math.max(0, Number(doc.chaptersReadEver) || 0),
 		sources,
 		updatedAt: Date.now()
@@ -104,6 +114,7 @@ function readDoc(data: any): PermanentStatsDoc {
 				maxChapter: parseChapter(v.maxChapter),
 				isNovel: !!v.isNovel,
 				isAnime: !!v.isAnime,
+				isMovie: !!v.isMovie,
 				sourceId: String(v.sourceId || ''),
 				title: String(v.title || '').slice(0, 120),
 				lastRead: Number(v.lastRead) || 0
@@ -116,8 +127,10 @@ function readDoc(data: any): PermanentStatsDoc {
 		comicTitles: 0,
 		novelTitles: 0,
 		animeTitles: 0,
+		movieTitles: 0,
 		totalProgress: 0,
 		animeProgress: 0,
+		movieProgress: 0,
 		chaptersReadEver: Math.max(0, Number(raw.chaptersReadEver) || 0),
 		updatedAt: Number(raw.updatedAt) || 0
 	};
@@ -244,8 +257,10 @@ async function syncToCloud(docData: PermanentStatsDoc) {
 						comicTitles: docData.comicTitles,
 						novelTitles: docData.novelTitles,
 						animeTitles: docData.animeTitles,
+						movieTitles: docData.movieTitles,
 						totalProgress: docData.totalProgress,
 						animeProgress: docData.animeProgress,
+						movieProgress: docData.movieProgress,
 						chaptersReadEver: docData.chaptersReadEver || 0,
 						sources: docData.sources,
 						updatedAt: docData.updatedAt
@@ -264,7 +279,7 @@ export type RecordReadingOpts = {
 	sourceId: string;
 	chapterNumber?: unknown;
 	mangaTitle?: string;
-	contentType?: 'anime';
+	contentType?: 'anime' | 'movie';
 };
 
 export async function recordPermanentReading(opts: RecordReadingOpts): Promise<PermanentStatsDoc> {
@@ -276,7 +291,8 @@ export async function recordPermanentReading(opts: RecordReadingOpts): Promise<P
 	const ch = parseChapter(opts.chapterNumber);
 	const sourceId = String(opts.sourceId || '').trim() || 'unknown';
 	const isAnime = opts.contentType === 'anime';
-	const isNovel = !isAnime && isNovelSource(sourceId);
+	const isMovie = opts.contentType === 'movie';
+	const isNovel = !isAnime && !isMovie && isNovelSource(sourceId);
 
 	let docData = cache ?? (await loadPermanentStats());
 	const titles = { ...docData.titles };
@@ -288,6 +304,7 @@ export async function recordPermanentReading(opts: RecordReadingOpts): Promise<P
 		maxChapter,
 		isNovel,
 		isAnime,
+		isMovie,
 		sourceId: sourceId || prev?.sourceId || 'unknown',
 		title: (opts.mangaTitle || prev?.title || '').slice(0, 120),
 		lastRead: Date.now()
@@ -310,7 +327,7 @@ export async function bootstrapPermanentFromHistory(
 		sourceId?: string;
 		chapterNumber?: unknown;
 		mangaTitle?: string;
-		contentType?: 'anime';
+		contentType?: 'anime' | 'movie';
 	}[]
 ): Promise<PermanentStatsDoc> {
 	if (!browser || !entries?.length) return getCachedPermanentStats();
@@ -325,7 +342,8 @@ export async function bootstrapPermanentFromHistory(
 		const ch = parseChapter(e.chapterNumber);
 		const sourceId = String(e.sourceId || '').trim() || 'unknown';
 		const isAnime = e.contentType === 'anime';
-		const isNovel = !isAnime && isNovelSource(sourceId);
+		const isMovie = e.contentType === 'movie';
+		const isNovel = !isAnime && !isMovie && isNovelSource(sourceId);
 		const prev = titles[mangaKey];
 		const maxChapter = Math.max(prev?.maxChapter || 0, ch);
 		if (
@@ -341,6 +359,7 @@ export async function bootstrapPermanentFromHistory(
 			maxChapter,
 			isNovel,
 			isAnime,
+			isMovie,
 			sourceId: sourceId || prev?.sourceId || 'unknown',
 			title: (e.mangaTitle || prev?.title || '').slice(0, 120),
 			lastRead: Math.max(prev?.lastRead || 0, Date.now())
@@ -364,18 +383,24 @@ export function permanentStatsView(docData: PermanentStatsDoc) {
 	let comicTitles = 0;
 	let novelTitles = 0;
 	let animeTitles = 0;
+	let movieTitles = 0;
 	let comicProgress = 0;
 	let novelProgress = 0;
 	let animeProgress = 0;
+	let movieProgress = 0;
 
 	for (const m of Object.values(docData.titles || {})) {
 		const anime = !!m.isAnime;
-		const novel = !anime && (isNovelSource(m.sourceId) || !!m.isNovel);
+		const movie = !!m.isMovie;
+		const novel = !anime && !movie && (isNovelSource(m.sourceId) || !!m.isNovel);
 		const ch = Number(m.maxChapter) || 0;
 		const progress = ch > 0 ? ch : 1;
 		if (anime) {
 			animeTitles++;
 			animeProgress += progress;
+		} else if (movie) {
+			movieTitles++;
+			movieProgress += progress;
 		} else if (novel) {
 			novelTitles++;
 			novelProgress += progress;
@@ -388,8 +413,9 @@ export function permanentStatsView(docData: PermanentStatsDoc) {
 	comicProgress = Math.round(comicProgress * 10) / 10;
 	novelProgress = Math.round(novelProgress * 10) / 10;
 	animeProgress = Math.round(animeProgress * 10) / 10;
-	const totalProgress = Math.round((comicProgress + novelProgress + animeProgress) * 10) / 10;
-	const totalTitles = comicTitles + novelTitles + animeTitles;
+	movieProgress = Math.round(movieProgress * 10) / 10;
+	const totalProgress = Math.round((comicProgress + novelProgress + animeProgress + movieProgress) * 10) / 10;
+	const totalTitles = comicTitles + novelTitles + animeTitles + movieTitles;
 
 	// Rebuild source categories from title metadata.
 	const sourceMap = new Map<string, { count: number; isNovel: boolean; isAnime: boolean }>();
@@ -412,10 +438,12 @@ export function permanentStatsView(docData: PermanentStatsDoc) {
 		comicTitles,
 		novelTitles,
 		animeTitles,
+		movieTitles,
 		totalTitles,
 		comicProgress,
 		novelProgress,
 		animeProgress,
+		movieProgress,
 		totalProgress,
 		topSources,
 		sourceCount: sourceMap.size

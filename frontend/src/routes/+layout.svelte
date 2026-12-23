@@ -49,6 +49,7 @@
 	import { loadLifetimeStats, hydrateLifetimeFromLocalStorage } from '$lib/stores/lifetimeXp';
 	import { syncNotificationsOnLogin } from '$lib/stores/notification.svelte';
 	import { setNovelSourceIds } from '$lib/utils/sourceKinds';
+	import { getHistory } from '$lib/stores/history';
 
 	// Icons
 	import {
@@ -125,15 +126,35 @@
 	let bookmarks = $state<BookmarkEntry[]>([]);
 	let isHeaderHidden = $state(false);
 	let notifUnread = $state(0);
+	let animeSourceIds = $state<Set<string>>(new Set());
+	let movieSourceIds = $state<Set<string>>(new Set());
 
 	function loadNotifBadge() {
 		notifUnread = getUnreadCount();
 	}
 
 	// ── Helpers ──────────────────────────────────────────────────────────────
-	function formatMangaHref(sourceId: string, mangaId: string): string {
+	function formatMangaHref(sourceId: string, mangaId: string, contentType?: BookmarkEntry['contentType']): string {
 		const clean = mangaId.startsWith('/') ? mangaId : `/${mangaId}`;
-		return `/series/${sourceId}${clean}`;
+		const sid = encodeURIComponent(sourceId);
+		let kind = contentType;
+		if (!kind) {
+			const historyItem = getHistory().find(
+				(h) => h.sourceId === sourceId && h.mangaId === mangaId
+			);
+			kind = historyItem?.contentType === 'movie'
+				? 'movie'
+				: historyItem?.contentType === 'anime'
+					? 'anime'
+					: animeSourceIds.has(sourceId.toLowerCase())
+						? 'anime'
+						: movieSourceIds.has(sourceId.toLowerCase())
+							? 'movie'
+							: 'comic';
+		}
+		if (kind === 'anime') return `/anime/series/${sid}${clean}`;
+		if (kind === 'movie') return `/movie/${sid}${clean}`;
+		return `/series/${sid}${clean}`;
 	}
 
 	function navClass(): string {
@@ -320,6 +341,17 @@
 	onMount(() => {
 		// Lifetime XP instant hydrate (works before auth resolves)
 		hydrateLifetimeFromLocalStorage();
+		void Promise.all([
+			fetch('/api/anime/sources').then((r) => r.ok ? r.json() : []).catch(() => []),
+			fetch('/api/movie/sources').then((r) => r.ok ? r.json() : []).catch(() => [])
+		]).then(([anime, movie]) => {
+			animeSourceIds = new Set(
+				(Array.isArray(anime) ? anime : []).map((item: { id?: string }) => String(item.id || '').toLowerCase())
+			);
+			movieSourceIds = new Set(
+				(Array.isArray(movie) ? movie : []).map((item: { id?: string }) => String(item.id || '').toLowerCase())
+			);
+		});
 
 		// === PWA ===
 		if ('serviceWorker' in navigator) {
@@ -862,7 +894,7 @@
 									{:else}
 										<div class="max-h-[50vh] overflow-y-auto p-2">
 											{#each bookmarks as bm}
-												{@const mangaHref = formatMangaHref(bm.sourceId, bm.mangaId)}
+												{@const mangaHref = formatMangaHref(bm.sourceId, bm.mangaId, bm.contentType)}
 												<div
 													class="group flex items-center gap-3 rounded-lg p-2 transition
 											{isDarkMode ? 'hover:bg-zinc-800/80' : 'hover:bg-zinc-100'}"

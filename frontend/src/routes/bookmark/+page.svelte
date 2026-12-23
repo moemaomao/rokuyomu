@@ -4,10 +4,14 @@
 	import { Trash2, BookOpen, RefreshCw } from 'lucide-svelte';
 	import { proxyImage } from '$lib/utils/image';
 	import { getOfflineBookmarkCoverObjectUrl } from '$lib/utils/cacheCover';
+	import { isNovelSource } from '$lib/utils/sourceKinds';
+	import { getHistory } from '$lib/stores/history';
 
 	let bookmarks = $state<BookmarkEntry[]>([]);
 	let refreshing = $state(false);
 	let offlineCovers = $state<Record<string, string>>({});
+	let animeSourceIds = $state<Set<string>>(new Set());
+	let movieSourceIds = $state<Set<string>>(new Set());
 
 	function bmKey(bm: BookmarkEntry): string {
 		return `${bm.sourceId}::${bm.mangaId}`;
@@ -59,9 +63,30 @@
 		}
 	}
 
-	function formatMangaHref(sourceId: string, mangaId: string): string {
+	function formatMangaHref(sourceId: string, mangaId: string, contentType?: BookmarkEntry['contentType']): string {
 		const cleanMangaId = mangaId.startsWith('/') ? mangaId : `/${mangaId}`;
-		return `/series/${sourceId}${cleanMangaId}`;
+		const sid = encodeURIComponent(sourceId);
+		let kind = contentType;
+		if (!kind) {
+			const historyItem = getHistory().find(
+				(h) => h.sourceId === sourceId && h.mangaId === mangaId
+			);
+			kind = historyItem?.contentType === 'movie'
+				? 'movie'
+				: historyItem?.contentType === 'anime'
+					? 'anime'
+					: animeSourceIds.has(sourceId.toLowerCase())
+						? 'anime'
+						: movieSourceIds.has(sourceId.toLowerCase())
+							? 'movie'
+							: isNovelSource(sourceId)
+								? 'novel'
+								: 'comic';
+		}
+		if (kind === 'anime') return `/anime/series/${sid}${cleanMangaId}`;
+		if (kind === 'movie') return `/movie/${sid}${cleanMangaId}`;
+		if (kind === 'novel') return `/series/${sid}${cleanMangaId}`;
+		return `/series/${sid}${cleanMangaId}`;
 	}
 
 	function onCoverError(e: Event) {
@@ -79,6 +104,17 @@
 	onMount(() => {
 		loadBookmarks();
 		window.addEventListener('bookmarks-changed', loadBookmarks);
+		void Promise.all([
+			fetch('/api/anime/sources').then((r) => r.ok ? r.json() : []).catch(() => []),
+			fetch('/api/movie/sources').then((r) => r.ok ? r.json() : []).catch(() => [])
+		]).then(([anime, movie]) => {
+			animeSourceIds = new Set(
+				(Array.isArray(anime) ? anime : []).map((item: { id?: string }) => String(item.id || '').toLowerCase())
+			);
+			movieSourceIds = new Set(
+				(Array.isArray(movie) ? movie : []).map((item: { id?: string }) => String(item.id || '').toLowerCase())
+			);
+		});
 		return () => window.removeEventListener('bookmarks-changed', loadBookmarks);
 	});
 </script>
@@ -119,7 +155,7 @@
 					class="group relative flex flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/10 transition hover:border-zinc-700"
 				>
 					<a
-						href={formatMangaHref(bm.sourceId, bm.mangaId)}
+						href={formatMangaHref(bm.sourceId, bm.mangaId, bm.contentType)}
 						class="relative aspect-[3/4] w-full overflow-hidden bg-zinc-800"
 					>
 						{#if coverSrc(bm)}
@@ -147,7 +183,7 @@
 
 					<div class="flex flex-1 flex-col justify-between p-3">
 						<a
-							href={formatMangaHref(bm.sourceId, bm.mangaId)}
+							href={formatMangaHref(bm.sourceId, bm.mangaId, bm.contentType)}
 							class="line-clamp-2 text-xs font-semibold hover:text-violet-100"
 						>
 							{bm.mangaTitle}

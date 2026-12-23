@@ -9,7 +9,7 @@ export async function load({
 	platform?: App.Platform;
 }) {
 	const kv = locals.kv ?? platform?.env?.MIKOROKU_CACHE ?? null;
-	const { sources, animeSourcesError } = await getAdminSourceCatalog();
+	const { sources, animeSourcesError, movieSourcesError } = await getAdminSourceCatalog();
 	const disabled = await getDisabledSourceIds(kv);
 	const notes = await getSourceNotes(kv);
 	const disabledSet = new Set(disabled.map((id) => id.toLowerCase()));
@@ -26,6 +26,7 @@ export async function load({
 		sources: enabledSources,
 		disabledIds: disabled,
 		notes,
-		animeSourcesError
+		animeSourcesError,
+		movieSourcesError
 	};
 }

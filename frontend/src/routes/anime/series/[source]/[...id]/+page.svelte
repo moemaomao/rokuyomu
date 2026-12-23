@@ -902,7 +902,8 @@
 			mangaSlug: data.anime.id,
 			mangaTitle: data.anime.title,
 			cover: data.anime.cover || '',
-			sourceId: data.source
+			sourceId: data.source,
+			contentType: 'anime'
 		});
 	}
 

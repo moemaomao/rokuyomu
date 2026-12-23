@@ -58,23 +58,26 @@
 	let permView = $state<ReturnType<typeof permanentStatsView> | null>(null);
 
 	let animeHistory = $derived(history.filter((h) => h.contentType === 'anime'));
+	let movieHistory = $derived(history.filter((h) => h.contentType === 'movie'));
 	let comicHistory = $derived(
-		history.filter((h) => h.contentType !== 'anime' && !isNovelSource(h.sourceId))
+		history.filter((h) => h.contentType !== 'anime' && h.contentType !== 'movie' && !isNovelSource(h.sourceId))
 	);
 	let novelHistory = $derived(
-		history.filter((h) => h.contentType !== 'anime' && isNovelSource(h.sourceId))
+		history.filter((h) => h.contentType !== 'anime' && h.contentType !== 'movie' && isNovelSource(h.sourceId))
 	);
 
 	let comicTitles = $derived(permView ? permView.comicTitles : comicHistory.length);
 	let novelTitles = $derived(permView ? permView.novelTitles : novelHistory.length);
 	let animeTitles = $derived(permView ? permView.animeTitles : animeHistory.length);
+	let movieTitles = $derived(permView ? permView.movieTitles : movieHistory.length);
 	let totalTitles = $derived(permView ? permView.totalTitles : history.length);
 
 	let comicChapters = $derived(permView ? permView.comicProgress : sumChapterMarkers(comicHistory));
 	let novelChapters = $derived(permView ? permView.novelProgress : sumChapterMarkers(novelHistory));
 	let animeChapters = $derived(permView ? permView.animeProgress : sumChapterMarkers(animeHistory));
+	let movieChapters = $derived(permView ? permView.movieProgress : sumChapterMarkers(movieHistory));
 	let totalChapters = $derived(
-		permView ? permView.totalProgress : comicChapters + novelChapters + animeChapters
+		permView ? permView.totalProgress : comicChapters + novelChapters + animeChapters + movieChapters
 	);
 
 	let sourceMap = $derived.by(() => {
@@ -216,13 +219,16 @@
 		const total = Math.max(1, totalTitles);
 		const comicAngle = (comicTitles / total) * 360;
 		const novelAngle = comicAngle + (novelTitles / total) * 360;
+		const animeAngle = novelAngle + (animeTitles / total) * 360;
 		return {
 			comicPct: Math.round((comicTitles / total) * 100),
 			novelPct: Math.round((novelTitles / total) * 100),
 			animePct: Math.round((animeTitles / total) * 100),
+			moviePct: Math.round((movieTitles / total) * 100),
 			comicPath: comicTitles > 0 ? arcPath(100, 100, 80, 0, comicAngle || 0.1) : '',
 			novelPath: novelTitles > 0 ? arcPath(100, 100, 80, comicAngle, novelAngle) : '',
-			animePath: animeTitles > 0 ? arcPath(100, 100, 80, novelAngle, 360) : ''
+			animePath: animeTitles > 0 ? arcPath(100, 100, 80, novelAngle, animeAngle) : '',
+			moviePath: movieTitles > 0 ? arcPath(100, 100, 80, animeAngle, 360) : ''
 		};
 	});
 
@@ -230,13 +236,16 @@
 		const total = Math.max(1, totalChapters);
 		const comicAngle = (comicChapters / total) * 360;
 		const novelAngle = comicAngle + (novelChapters / total) * 360;
+		const animeAngle = novelAngle + (animeChapters / total) * 360;
 		return {
 			comicPct: Math.round((comicChapters / total) * 100),
 			novelPct: Math.round((novelChapters / total) * 100),
 			animePct: Math.round((animeChapters / total) * 100),
+			moviePct: Math.round((movieChapters / total) * 100),
 			comicPath: comicChapters > 0 ? arcPath(100, 100, 80, 0, comicAngle || 0.1) : '',
 			novelPath: novelChapters > 0 ? arcPath(100, 100, 80, comicAngle, novelAngle) : '',
-			animePath: animeChapters > 0 ? arcPath(100, 100, 80, novelAngle, 360) : ''
+			animePath: animeChapters > 0 ? arcPath(100, 100, 80, novelAngle, animeAngle) : '',
+			moviePath: movieChapters > 0 ? arcPath(100, 100, 80, animeAngle, 360) : ''
 		};
 	});
 
@@ -319,9 +328,9 @@
 			}));
 			if (history.length > 0 && Object.keys(doc.titles || {}).length === 0) {
 				doc = await bootstrapPermanentFromHistory(entries);
-			} else if (animeHistory.length > 0) {
+			} else if (animeHistory.length > 0 || movieHistory.length > 0) {
 				doc = await bootstrapPermanentFromHistory(
-					entries.filter((entry) => entry.contentType === 'anime')
+					entries.filter((entry) => entry.contentType === 'anime' || entry.contentType === 'movie')
 				);
 			}
 			permView = permanentStatsView(doc);
@@ -527,7 +536,7 @@
 			</div>
 		</div>
 
-		<div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-7">
+		<div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-8">
 			{#each [
 				{
 					icon: BookOpen,
@@ -605,6 +614,17 @@
 						? 'bg-gradient-to-br from-cyan-500/20 via-[#141617] to-[#141617]'
 						: 'bg-gradient-to-br from-cyan-50 to-white',
 					glow: 'bg-cyan-400/25'
+				},
+				{
+					icon: Play,
+					label: 'Movies',
+					value: movieTitles,
+					color: 'text-sky-300',
+					border: isDark ? 'border-sky-500/35' : 'border-sky-200',
+					bg: isDark
+						? 'bg-gradient-to-br from-sky-500/20 via-[#141617] to-[#141617]'
+						: 'bg-gradient-to-br from-sky-50 to-white',
+					glow: 'bg-sky-400/25'
 				}
 			] as c (c.label)}
 				<div
@@ -633,7 +653,7 @@
 			<div class="rounded-xl border p-5 {cardSoft}">
 				<h2 class="mb-4 flex items-center gap-2 text-sm font-semibold {textSub}">
 					<PieChart class="h-4 w-4 text-sky-400" />
-					Titles: Comic vs Novel vs Anime
+					Titles: Comic vs Novel vs Anime vs Movie
 				</h2>
 				<div class="flex flex-col items-center gap-4 sm:flex-row sm:justify-center">
 					<svg viewBox="0 0 200 200" class="h-44 w-44 shrink-0">
@@ -651,6 +671,9 @@
 							{/if}
 							{#if titlePie.animePath}
 								<path d={titlePie.animePath} fill="#22d3ee" />
+							{/if}
+							{#if titlePie.moviePath}
+								<path d={titlePie.moviePath} fill="#60a5fa" />
 							{/if}
 							<circle cx="100" cy="100" r="48" fill={pieHole} />
 							<text
@@ -691,6 +714,14 @@
 								<span class="{textMuted}">({titlePie.animePct}%)</span></span
 							>
 						</div>
+						<div class="flex items-center gap-2">
+							<span class="h-3 w-3 shrink-0 rounded-full bg-blue-400"></span>
+							<span class="{textMuted}">Movie</span>
+							<span class="ml-auto font-bold tabular-nums {textMain}"
+								>{movieTitles}
+								<span class="{textMuted}">({titlePie.moviePct}%)</span></span
+							>
+						</div>
 					</div>
 				</div>
 			</div>
@@ -698,7 +729,7 @@
 			<div class="rounded-xl border p-5 {cardSoft}">
 				<h2 class="mb-4 flex items-center gap-2 text-sm font-semibold {textSub}">
 					<PieChart class="h-4 w-4 text-amber-400" />
-					Progress markers: Comic vs Novel vs Anime
+					Progress markers: Comic vs Novel vs Anime vs Movie
 				</h2>
 				<div class="flex flex-col items-center gap-4 sm:flex-row sm:justify-center">
 					<svg viewBox="0 0 200 200" class="h-44 w-44 shrink-0">
@@ -716,6 +747,9 @@
 							{/if}
 							{#if chapterPie.animePath}
 								<path d={chapterPie.animePath} fill="#38bdf8" />
+							{/if}
+							{#if chapterPie.moviePath}
+								<path d={chapterPie.moviePath} fill="#60a5fa" />
 							{/if}
 							<circle cx="100" cy="100" r="48" fill={pieHole} />
 							<text
@@ -754,6 +788,14 @@
 							<span class="ml-auto font-bold tabular-nums {textMain}"
 								>{animeChapters}
 								<span class="{textMuted}">({chapterPie.animePct}%)</span></span
+							>
+						</div>
+						<div class="flex items-center gap-2">
+							<span class="h-3 w-3 shrink-0 rounded-full bg-blue-400"></span>
+							<span class="{textMuted}">Movie progress</span>
+							<span class="ml-auto font-bold tabular-nums {textMain}"
+								>{movieChapters}
+								<span class="{textMuted}">({chapterPie.moviePct}%)</span></span
 							>
 						</div>
 					</div>

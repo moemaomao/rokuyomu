@@ -167,7 +167,8 @@ function lightEntry(entry: BookmarkEntry): BookmarkEntry {
 		mangaTitle: (entry.mangaTitle || '').slice(0, 120),
 		cover: lightCover(entry.cover),
 		sourceId: entry.sourceId,
-		timestamp: entry.timestamp
+		timestamp: entry.timestamp,
+		contentType: entry.contentType
 	};
 }
 

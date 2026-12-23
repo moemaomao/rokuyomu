@@ -778,7 +778,8 @@
 			mangaSlug: manga.id,
 			mangaTitle: manga.title,
 			cover: manga.cover || '',
-			sourceId: source
+			sourceId: source,
+			contentType: isNovel ? 'novel' : 'comic'
 		});
 	}
 

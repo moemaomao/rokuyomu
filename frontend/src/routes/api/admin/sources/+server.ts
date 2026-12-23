@@ -17,7 +17,7 @@ export const GET: RequestHandler = async ({ request, locals, url }) => {
 		return json({ error: auth.message }, { status: auth.status });
 	}
 
-	const { sources: all, animeSourcesError } = await getAdminSourceCatalog(
+	const { sources: all, animeSourcesError, movieSourcesError } = await getAdminSourceCatalog(
 		url.searchParams.get('refresh') === '1'
 	);
 	const disabled = await getDisabledSourceIds(locals.kv);
@@ -37,6 +37,7 @@ export const GET: RequestHandler = async ({ request, locals, url }) => {
 		disabledIds: disabled,
 		notes,
 		animeSourcesError,
+		movieSourcesError,
 		total: sources.length,
 		enabledCount: sources.filter((s) => s.enabled).length,
 		disabledCount: sources.filter((s) => !s.enabled).length

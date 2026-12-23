@@ -1,7 +1,7 @@
 import { getAvailableSourceList } from '$lib/server/sourceCatalog';
-import { remoteAnimeSourceList } from '$lib/server/scraperClient';
+import { remoteAnimeSourceList, remoteMovieSourceList } from '$lib/server/scraperClient';
 
-export type AdminSourceKind = 'comic' | 'novel' | 'anime';
+export type AdminSourceKind = 'comic' | 'novel' | 'anime' | 'movie';
 
 export type AdminSource = {
 	id: string;
@@ -12,6 +12,7 @@ export type AdminSource = {
 type AdminSourceCatalog = {
 	sources: AdminSource[];
 	animeSourcesError: string | null;
+	movieSourcesError: string | null;
 };
 
 const CATALOG_CACHE_MS = 60_000;
@@ -24,6 +25,7 @@ async function loadAdminSourceCatalog(): Promise<AdminSourceCatalog> {
 		kind: source.kind
 	}));
 	let animeSourcesError: string | null = null;
+	let movieSourcesError: string | null = null;
 
 	try {
 		const animeSources = await remoteAnimeSourceList();
@@ -33,7 +35,15 @@ async function loadAdminSourceCatalog(): Promise<AdminSourceCatalog> {
 		animeSourcesError = 'Anime sources could not be loaded. Please try again later.';
 	}
 
-	return { sources, animeSourcesError };
+	try {
+		const movieSources = await remoteMovieSourceList();
+		sources.push(...movieSources.map((source) => ({ ...source, kind: 'movie' as const })));
+	} catch (error) {
+		console.error('[Admin] movie sources failed:', error);
+		movieSourcesError = 'Movie sources could not be loaded. Please try again later.';
+	}
+
+	return { sources, animeSourcesError, movieSourcesError };
 }
 
 export async function getAdminSourceCatalog(force = false): Promise<AdminSourceCatalog> {

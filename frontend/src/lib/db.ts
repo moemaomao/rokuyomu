@@ -7,6 +7,7 @@ export interface BookmarkEntry {
 	cover: string;
 	sourceId: string;
 	timestamp: number;
+	contentType?: 'comic' | 'novel' | 'anime' | 'movie';
 }
 
 export interface ReadingEntry {
@@ -19,7 +20,7 @@ export interface ReadingEntry {
 	chapterNumber: number;
 	sourceId: string;
 	timestamp: number;
-	contentType?: 'anime';
+	contentType?: 'anime' | 'movie';
 	scrollProgress?: number;
 }
 
@@ -51,6 +52,7 @@ export interface PermanentTitleMeta {
 	maxChapter: number;
 	isNovel: boolean;
 	isAnime: boolean;
+	isMovie?: boolean;
 	sourceId: string;
 	title: string;
 	lastRead: number;
@@ -62,8 +64,10 @@ export interface PermanentStatsDoc {
 	comicTitles: number;
 	novelTitles: number;
 	animeTitles: number;
+	movieTitles: number;
 	totalProgress: number;
 	animeProgress: number;
+	movieProgress: number;
 	chaptersReadEver: number;
 	updatedAt: number;
 }
