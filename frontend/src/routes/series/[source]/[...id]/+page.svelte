@@ -9,8 +9,12 @@
 		getReadSets,
 		unmarkChapterRead
 	} from '$lib/utils/readChapters';
-	import { downloadChapter, type DownloadProgress } from '$lib/utils/downloadManga';
-	import { downloadNovelChapterPdf, type NovelDownloadProgress } from '$lib/utils/downloadNovel';
+	import type { DownloadProgress } from '$lib/utils/downloadManga';
+	import type { NovelDownloadProgress } from '$lib/utils/downloadNovel';
+	import {
+		startBackgroundMangaDownload,
+		startBackgroundNovelDownload
+	} from '$lib/stores/backgroundChapterDownloads';
 	import {
 		getOfflineChapterIds,
 		getOfflineChapterRefs,
@@ -18,9 +22,11 @@
 		isLibraryReady,
 		type LibraryChapterRef
 	} from '$lib/stores/download.svelte';
-	import { Bell, BellOff, Bookmark, Check, Share2, WifiOff } from 'lucide-svelte';
+	import { Bell, BellOff, Bookmark, Check, Share2, Trash2, WifiOff } from 'lucide-svelte';
 	import { chapterHref } from '$lib/utils/sourceKinds';
 	import coverNotFound from '$lib/assets/cover not found.jpg';
+	import { deleteOfflineChapter } from '$lib/utils/offlineChapter';
+	import { removeChapterFromLibrary } from '$lib/stores/download.svelte';
 
 	const { data }: { data: PageData } = $props();
 
@@ -58,6 +64,11 @@
 	function isDownloading(chapterId: string): boolean {
 		const s = dlState[chapterId];
 		return !!s && s.phase !== 'idle' && s.phase !== 'done' && s.phase !== 'error';
+	}
+
+	function hasChapterProgress(chapterId: string): boolean {
+		const s = dlState[chapterId];
+		return !!s && s.phase !== 'idle';
 	}
 
 	let offlineIds = $state<Set<string>>(new Set());
@@ -110,6 +121,18 @@
 		void handleDownloadChapter(e, chapter);
 	}
 
+	async function removeOfflineChapter(e: MouseEvent, chapter: any) {
+		e.preventDefault();
+		e.stopPropagation();
+		try {
+			await deleteOfflineChapter(String(source), String(chapter.id), isNovel);
+			await removeChapterFromLibrary(String(source), String(manga?.id || ''), String(chapter.id));
+			await refreshOfflineChapters();
+		} catch (error) {
+			console.error('[remove offline chapter]', source, chapter.id, error);
+		}
+	}
+
 	function dlLabel(chapterId: string): string {
 		const s = dlState[chapterId];
 		if (!s || s.phase === 'idle') return '';
@@ -140,7 +163,7 @@
 		const novel = isNovel;
 		try {
 			if (novel) {
-				await downloadNovelChapterPdf({
+				startBackgroundNovelDownload({
 					source,
 					chapterId: id,
 					chapterTitle: chapter.title || `Chapter ${chapter.number}`,
@@ -160,7 +183,7 @@
 					}
 				});
 			} else {
-				await downloadChapter({
+				startBackgroundMangaDownload({
 					source,
 					chapterId: id,
 					chapterTitle: chapter.title || `Chapter ${chapter.number}`,
@@ -178,9 +201,6 @@
 				});
 			}
 			await refreshOfflineChapters();
-			setTimeout(() => {
-				dlState = { ...dlState, [id]: { phase: 'idle' } };
-			}, 800);
 		} catch (err: any) {
 			console.error('[download chapter]', err);
 			dlState = {
@@ -1682,7 +1702,7 @@
 									href={chapterHref(source, chapter.id, isNovel)}
 									class="detail-chapter-thumb relative aspect-square w-full overflow-hidden rounded-[10px] transition hover:z-[2] hover:scale-105 {isChapterRead(chapter) ? 'chapter-read' : ''}"
 								>
-									{#if isDownloading(chapter.id)}
+									{#if hasChapterProgress(chapter.id)}
 										<div class="absolute inset-x-0 top-0 z-20 h-1 overflow-hidden bg-black/40">
 											<div
 												class="h-full bg-emerald-500 transition-all duration-300 ease-out"
@@ -1710,10 +1730,10 @@
 										class="absolute top-1 right-1 z-10 flex h-6 w-6 items-center justify-center rounded border transition disabled:opacity-50 {isOffline(chapter.id)
 											? 'border-emerald-400/70 bg-emerald-600/35 text-emerald-100 shadow-[0_0_8px_rgba(16,185,129,0.4)]'
 											: 'border-blue-400/55 bg-blue-500/20 text-blue-300 hover:bg-blue-500/40 hover:text-blue-100'}"
-										title={!offlineReady ? "Checking offline…" : isOffline(chapter.id) ? "Read offline" : "Download chapter"}
-										aria-label={isOffline(chapter.id) ? `Read offline ${chapter.title}` : `Download ${chapter.title}`}
+										title={!offlineReady ? "Checking offline…" : isOffline(chapter.id) ? (activeSeriesTab === 'offline' ? "Remove offline chapter" : "Read offline") : "Download chapter"}
+										aria-label={isOffline(chapter.id) ? (activeSeriesTab === 'offline' ? `Remove offline ${chapter.title}` : `Read offline ${chapter.title}`) : `Download ${chapter.title}`}
 										disabled={isDownloading(chapter.id) || !offlineReady}
-										onclick={(e) => onChapterAction(e, chapter)}
+										onclick={(e) => activeSeriesTab === 'offline' && isOffline(chapter.id) ? removeOfflineChapter(e, chapter) : onChapterAction(e, chapter)}
 									>
 										{#if isDownloading(chapter.id)}
 										<span class="text-[8px] font-bold tabular-nums text-amber-300">{dlLabel(String(chapter.id)) || '…'}</span>
@@ -1722,7 +1742,11 @@
 											<path d="M21 12a9 9 0 1 1-6.219-8.56" />
 										</svg>
 									{:else if isOffline(chapter.id)}
-										<WifiOff class="h-3 w-3" />
+										{#if activeSeriesTab === 'offline'}
+											<Trash2 class="h-3 w-3 text-red-500" />
+										{:else}
+											<WifiOff class="h-3 w-3" />
+										{/if}
 									{:else}
 										<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round">
 											<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -1760,7 +1784,7 @@
 						<div class="grid grid-cols-2 gap-2.5 pb-8 md:grid-cols-3 lg:grid-cols-5">
 							{#each chaptersForView as chapter}
 								<div class="relative overflow-hidden rounded-[10px]">
-									{#if isDownloading(chapter.id)}
+									{#if hasChapterProgress(chapter.id)}
 										<div class="absolute inset-x-0 top-0 z-20 h-1 overflow-hidden bg-zinc-800/80">
 											<div
 												class="h-full bg-emerald-500 transition-all duration-300 ease-out"
@@ -1797,10 +1821,10 @@
 										type="button"
 										class="chapter-download-button absolute top-1/2 right-1 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md transition disabled:opacity-70"
 										class:chapter-download-offline={isOffline(chapter.id)}
-										title={!offlineReady ? "Checking offline…" : isOffline(chapter.id) ? "Read offline" : "Download chapter"}
-										aria-label={isOffline(chapter.id) ? `Read offline ${chapter.title}` : `Download ${chapter.title}`}
+										title={!offlineReady ? "Checking offline…" : isOffline(chapter.id) ? (activeSeriesTab === 'offline' ? "Remove offline chapter" : "Read offline") : "Download chapter"}
+										aria-label={isOffline(chapter.id) ? (activeSeriesTab === 'offline' ? `Remove offline ${chapter.title}` : `Read offline ${chapter.title}`) : `Download ${chapter.title}`}
 										disabled={isDownloading(chapter.id) || !offlineReady}
-										onclick={(e) => onChapterAction(e, chapter)}
+										onclick={(e) => activeSeriesTab === 'offline' && isOffline(chapter.id) ? removeOfflineChapter(e, chapter) : onChapterAction(e, chapter)}
 									>
 										{#if isDownloading(chapter.id)}
 										<span class="text-[9px] font-bold tabular-nums text-amber-300">{dlLabel(String(chapter.id)) || '…'}</span>
@@ -1809,7 +1833,11 @@
 											<path d="M21 12a9 9 0 1 1-6.219-8.56" />
 										</svg>
 									{:else if isOffline(chapter.id)}
-										<WifiOff class="h-3.5 w-3.5" />
+										{#if activeSeriesTab === 'offline'}
+											<Trash2 class="h-3.5 w-3.5 text-red-500" />
+										{:else}
+											<WifiOff class="h-3.5 w-3.5" />
+										{/if}
 									{:else}
 										<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round">
 											<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -1825,7 +1853,7 @@
 						<div class="flex flex-col gap-2.5 pb-8">
 							{#each chaptersForView as chapter}
 								<div class="relative overflow-hidden rounded-xl">
-									{#if isDownloading(chapter.id)}
+									{#if hasChapterProgress(chapter.id)}
 										<div class="absolute inset-x-0 top-0 z-20 h-1 overflow-hidden bg-zinc-800/80">
 											<div
 												class="h-full bg-emerald-500 transition-all duration-300 ease-out"
@@ -1873,10 +1901,10 @@
 										class="mr-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition disabled:opacity-50 {isOffline(chapter.id)
 											? 'border-emerald-400/70 bg-emerald-600/35 text-emerald-100 shadow-[0_0_10px_rgba(16,185,129,0.45)]'
 											: 'border-blue-400/55 bg-blue-500/20 text-blue-300 hover:bg-blue-500/40 hover:text-blue-100'}"
-										title={!offlineReady ? "Checking offline…" : isOffline(chapter.id) ? "Read offline" : "Download chapter"}
-										aria-label={isOffline(chapter.id) ? `Read offline ${chapter.title}` : `Download ${chapter.title}`}
+										title={!offlineReady ? "Checking offline…" : isOffline(chapter.id) ? (activeSeriesTab === 'offline' ? "Remove offline chapter" : "Read offline") : "Download chapter"}
+										aria-label={isOffline(chapter.id) ? (activeSeriesTab === 'offline' ? `Remove offline ${chapter.title}` : `Read offline ${chapter.title}`) : `Download ${chapter.title}`}
 										disabled={isDownloading(chapter.id) || !offlineReady}
-										onclick={(e) => onChapterAction(e, chapter)}
+										onclick={(e) => activeSeriesTab === 'offline' && isOffline(chapter.id) ? removeOfflineChapter(e, chapter) : onChapterAction(e, chapter)}
 									>
 										{#if isDownloading(chapter.id)}
 										<span class="text-[10px] font-bold tabular-nums text-amber-300">{dlLabel(String(chapter.id)) || '…'}</span>
@@ -1885,7 +1913,11 @@
 											<path d="M21 12a9 9 0 1 1-6.219-8.56" />
 										</svg>
 									{:else if isOffline(chapter.id)}
-										<WifiOff class="h-4 w-4" />
+										{#if activeSeriesTab === 'offline'}
+											<Trash2 class="h-4 w-4 text-red-500" />
+										{:else}
+											<WifiOff class="h-4 w-4" />
+										{/if}
 									{:else}
 										<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round">
 											<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />

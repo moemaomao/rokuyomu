@@ -1643,7 +1643,7 @@
 											<button
 												type="button"
 												onclick={(event) => removeOfflineEpisode(episode, event)}
-												class="episode-download-button absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md"
+												class="episode-download-button absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-red-500 transition hover:bg-red-500/15 hover:text-red-400"
 												title="Remove offline episode"
 												aria-label="Remove episode {episode.number} from offline storage"
 											>

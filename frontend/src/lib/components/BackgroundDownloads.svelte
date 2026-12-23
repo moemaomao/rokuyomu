@@ -4,6 +4,10 @@
     backgroundEpisodeDownloads,
     dismissBackgroundEpisodeDownload,
   } from "$lib/stores/backgroundEpisodeDownloads";
+  import {
+    backgroundChapterDownloads,
+    dismissBackgroundChapterDownload,
+  } from "$lib/stores/backgroundChapterDownloads";
 
   let minimized = $state(true);
   let activeDownloads = $derived(
@@ -11,25 +15,31 @@
       (download) => download.status === "downloading",
     ),
   );
+  let activeChapterDownloads = $derived(
+    $backgroundChapterDownloads.filter(
+      (download) => download.status === "downloading",
+    ),
+  );
   let averageProgress = $derived(
-    activeDownloads.length
+    (activeDownloads.length + activeChapterDownloads.length)
       ? Math.round(
-          activeDownloads.reduce(
-            (total, download) => total + download.progress,
-            0,
-          ) / activeDownloads.length,
+          [
+            ...activeDownloads,
+            ...activeChapterDownloads,
+          ].reduce((total, download) => total + download.progress, 0) /
+            (activeDownloads.length + activeChapterDownloads.length),
         )
       : 0,
   );
 </script>
 
-{#if $backgroundEpisodeDownloads.length}
+{#if $backgroundEpisodeDownloads.length || $backgroundChapterDownloads.length}
   {#if minimized}
     <button
       type="button"
       class="fixed right-4 bottom-4 z-[120] flex h-12 w-12 items-center justify-center rounded-full shadow-xl"
-      aria-label={`Show downloads (${activeDownloads.length} active)`}
-      title={`Show downloads (${activeDownloads.length} active)`}
+      aria-label={`Show downloads (${activeDownloads.length + activeChapterDownloads.length} active)`}
+      title={`Show downloads (${activeDownloads.length + activeChapterDownloads.length} active)`}
       onclick={() => (minimized = false)}
     >
       <span
@@ -41,11 +51,11 @@
       >
         <Download class="h-5 w-5" />
       </span>
-      {#if activeDownloads.length > 0}
+      {#if activeDownloads.length + activeChapterDownloads.length > 0}
         <span
           class="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-violet-500 px-1 text-[10px] font-bold text-white"
         >
-          {activeDownloads.length}
+          {activeDownloads.length + activeChapterDownloads.length}
         </span>
       {/if}
     </button>
@@ -58,7 +68,8 @@
         <Download class="h-4 w-4 text-violet-400" />
         <strong class="flex-1 text-sm">Downloads</strong>
         <span class="text-xs text-zinc-400"
-          >{$backgroundEpisodeDownloads.length}</span
+          >{$backgroundEpisodeDownloads.length +
+            $backgroundChapterDownloads.length}</span
         >
         <button
           type="button"
@@ -102,6 +113,55 @@
                   class="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white"
                   aria-label="Dismiss download status"
                   onclick={() => dismissBackgroundEpisodeDownload(download.id)}
+                >
+                  <X class="h-3.5 w-3.5" />
+                </button>
+              {/if}
+            </div>
+
+            {#if download.status === "downloading"}
+              <div class="h-1.5 overflow-hidden rounded-full bg-zinc-800">
+                <div
+                  class="h-full rounded-full bg-violet-500 transition-[width]"
+                  style={`width: ${download.progress}%`}
+                ></div>
+              </div>
+            {/if}
+          </div>
+        {/each}
+        {#each $backgroundChapterDownloads as download (download.id)}
+          <div class="space-y-1.5">
+            <div class="flex items-start gap-2">
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-xs font-medium">
+                  {download.title} · {download.chapterTitle}
+                </p>
+                {#if download.status === "downloading"}
+                  <p class="text-[11px] text-zinc-400">
+                    Downloading {download.progress}%{download.kind === "novel"
+                      ? " · Novel"
+                      : " · Manga"}
+                  </p>
+                {:else if download.status === "completed"}
+                  <p
+                    class="flex items-center gap-1 text-[11px] text-emerald-400"
+                  >
+                    <Check class="h-3 w-3" /> Saved for offline reading
+                  </p>
+                {:else}
+                  <p class="flex items-center gap-1 text-[11px] text-red-400">
+                    <AlertCircle class="h-3 w-3" />
+                    {download.error}
+                  </p>
+                {/if}
+              </div>
+              {#if download.status !== "downloading"}
+                <button
+                  type="button"
+                  class="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                  aria-label="Dismiss download status"
+                  onclick={() =>
+                    dismissBackgroundChapterDownload(download.id)}
                 >
                   <X class="h-3.5 w-3.5" />
                 </button>

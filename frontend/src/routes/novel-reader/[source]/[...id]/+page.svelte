@@ -23,14 +23,17 @@
 		Download,
 		BookOpen,
 		ChevronDown,
+		Trash2,
 		WifiOff
 	} from 'lucide-svelte';
-	import { downloadNovelChapterPdf } from '$lib/utils/downloadNovel';
+	import { startBackgroundNovelDownload } from '$lib/stores/backgroundChapterDownloads';
 	import {
 		getOfflineNovelChapter,
-		listOfflineNovelChapters
+		listOfflineNovelChapters,
+		deleteOfflineChapter
 	} from '$lib/utils/offlineChapter';
 import { autoDownloadNovelChapter } from '$lib/utils/autoDownloadOnRead';
+	import { removeChapterFromLibrary } from '$lib/stores/download.svelte';
 	import DownloadFolderOnboarding from '$lib/components/DownloadFolderOnboarding.svelte';
 	import DiskPermissionOverlay from '$lib/components/DiskPermissionOverlay.svelte';
 	import ReaderSettingsPanel from '$lib/components/ReaderSettingsPanel.svelte';
@@ -871,6 +874,25 @@ Nội dung:
 		return false;
 	}
 
+	async function removeOfflineChapter(chapter: Chapter) {
+		const selectedChapterId = String(chapter.id ?? '');
+		if (!selectedChapterId || !source) return;
+		try {
+			await deleteOfflineChapter(String(source), selectedChapterId, true);
+			await removeChapterFromLibrary(
+				String(source),
+				String((novelInfo as { id?: string } | null)?.id || ''),
+				selectedChapterId
+			);
+			downloadedChapterIds = new Set(
+				[...downloadedChapterIds].filter((id) => id !== selectedChapterId)
+			);
+			await refreshOfflineStatus();
+		} catch (error) {
+			console.error('[remove offline novel chapter]', error);
+		}
+	}
+
 	async function downloadChapterFile(chapter: Chapter) {
 		const selectedChapterId = String(chapter.id ?? '');
 		if (isDownloading || !browser || !selectedChapterId || !source) return;
@@ -888,7 +910,7 @@ Nội dung:
 			const mangaId = (novelInfo as { id?: string } | null)?.id || '';
 			const cover = (novelInfo as { cover?: string } | null)?.cover || '';
 
-			await downloadNovelChapterPdf({
+			startBackgroundNovelDownload({
 				source,
 				chapterId: selectedChapterId,
 				chapterTitle: chTitle,
@@ -913,24 +935,18 @@ Nội dung:
 					} else if (p.phase === 'done') {
 						downloadProgress = 100;
 						downloadLabel = p.message || 'Done';
+						isDownloading = false;
 					} else if (p.phase === 'error') {
 						downloadLabel = p.message || 'Failed';
+						isDownloading = false;
 					}
 				}
 			});
-
-			downloadedChapterIds = new Set([...downloadedChapterIds, selectedChapterId]);
-			await refreshOfflineStatus();
-			await new Promise((r) => setTimeout(r, 600));
+			void refreshOfflineStatus();
 		} catch (e) {
 			console.error('[novel download]', e);
 			downloadLabel = e instanceof Error ? e.message : 'Failed';
-			await new Promise((r) => setTimeout(r, 1000));
-		} finally {
 			isDownloading = false;
-			downloadingChapterId = '';
-			downloadProgress = 0;
-			downloadLabel = '';
 		}
 	}
 
@@ -1446,7 +1462,7 @@ onMount(() => {
 										? 'border-zinc-100 bg-zinc-50 text-zinc-400'
 										: 'border-zinc-100'}"
 						>
-							{#if isDownloading && downloadingChapterId === String(chapter.id ?? '')}
+							{#if downloadingChapterId === String(chapter.id ?? '')}
 								<div class="absolute inset-x-0 top-0 z-10 h-1 overflow-hidden bg-zinc-800/80">
 									<div
 										class="h-full bg-emerald-500 transition-all duration-300 ease-out"
@@ -1481,19 +1497,21 @@ onMount(() => {
 										: isDark
 											? 'text-zinc-400 hover:bg-white/10 hover:text-emerald-400'
 											: 'text-zinc-500 hover:bg-zinc-100 hover:text-emerald-600'}"
-								aria-label="{isOfflineChapter(String(chapter.id ?? ''), downloadedChapterIds) ? 'Chapter sudah diunduh offline' : 'Unduh chapter'}: {chapter.title || `Chapter ${chapter.number ?? ''}`}"
+								aria-label="{isOfflineChapter(String(chapter.id ?? ''), downloadedChapterIds) ? 'Hapus chapter offline' : 'Unduh chapter'}: {chapter.title || `Chapter ${chapter.number ?? ''}`}"
 								title={downloadingChapterId === String(chapter.id ?? '')
 									? downloadLabel || 'Downloading…'
 									: isOfflineChapter(String(chapter.id ?? ''), downloadedChapterIds)
-										? 'Sudah offline'
+										? 'Hapus chapter offline'
 										: 'Unduh chapter'}
-								disabled={isDownloading || isOfflineChapter(String(chapter.id ?? ''), downloadedChapterIds)}
-								onclick={() => downloadChapterFile(chapter)}
+								disabled={isDownloading}
+								onclick={() => isOfflineChapter(String(chapter.id ?? ''), downloadedChapterIds)
+									? removeOfflineChapter(chapter)
+									: downloadChapterFile(chapter)}
 							>
 								{#if downloadingChapterId === String(chapter.id ?? '')}
 									<span class="text-[9px] font-semibold tabular-nums">{downloadProgress}%</span>
 								{:else if isOfflineChapter(String(chapter.id ?? ''), downloadedChapterIds)}
-									<WifiOff class="h-4 w-4" />
+									<Trash2 class="h-4 w-4 text-red-500" />
 								{:else}
 									<Download class="h-4 w-4" />
 								{/if}
