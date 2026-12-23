@@ -45,7 +45,7 @@
 		'Hentai'
 	] as const;
 
-	type TypeFilter = 'all' | 'manga' | 'novel';
+	type TypeFilter = 'all' | 'manga' | 'novel' | 'anime' | 'movie';
 
 	const PAGE_SIZE = 72;
 	type CachePayload = DeepSearchCachePayload;
@@ -165,7 +165,7 @@
 					)
 				]
 			: [];
-		if (type === 'manga' || type === 'novel' || type === 'all') {
+		if (type === 'manga' || type === 'novel' || type === 'anime' || type === 'movie' || type === 'all') {
 			typeFilter = type as TypeFilter;
 		}
 	}
@@ -361,6 +361,13 @@
 
 	function mangaHref(m: Manga): string {
 		const id = String(m.id || '').replace(/^\/+/, '');
+		const kind = itemType(m);
+		if (kind === 'anime') {
+			return `/anime/series/${encodeURIComponent(m.sourceId)}/${id}`;
+		}
+		if (kind === 'movie') {
+			return `/movie/${encodeURIComponent(m.sourceId)}/${id}`;
+		}
 		return `/series/${encodeURIComponent(m.sourceId)}/${id}`;
 	}
 
@@ -377,8 +384,10 @@
 		img.style.display = 'none';
 	}
 
-	function itemType(m: Manga): 'novel' | 'manga' {
+	function itemType(m: Manga): 'novel' | 'manga' | 'anime' | 'movie' {
 		const t = String(m.type || '').toLowerCase().trim();
+		if (t === 'anime') return 'anime';
+		if (t === 'movie' || t === 'series') return 'movie';
 		if (t === 'novel' || t === 'light novel' || t === 'ln' || t === 'webnovel') return 'novel';
 		if (isNovelSource(m.sourceId)) return 'novel';
 		return 'manga';
@@ -411,7 +420,7 @@
 			type="search"
 			bind:value={query}
 			oninput={onInput}
-			placeholder="Search manga / novel title..."
+			placeholder="Search manga / novel / anime / movie title..."
 			class="theme-input w-full rounded-xl border border-zinc-300 bg-white py-3 pr-12 pl-4 text-sm text-zinc-900 outline-none transition focus:border-violet-500 dark:border-zinc-700 dark:bg-zinc-900/80 dark:text-zinc-100"
 		/>
 		{#if loading}
@@ -427,7 +436,7 @@
 
 	<!-- Type filter -->
 	<div class="mb-4 flex flex-wrap gap-2">
-		{#each (['all', 'manga', 'novel'] as const) as t}
+		{#each (['all', 'manga', 'novel', 'anime', 'movie'] as const) as t}
 			<button
 				type="button"
 				onclick={() => setType(t)}
@@ -538,7 +547,11 @@
 							class="absolute bottom-2 left-2 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase backdrop-blur-md
 								{kind === 'novel'
 								? 'bg-amber-500/80 text-white dark:bg-amber-500/50 dark:text-amber-50'
-								: 'bg-emerald-600/80 text-white dark:bg-emerald-600/50 dark:text-emerald-50'}"
+									: kind === 'anime'
+										? 'bg-cyan-600/80 text-white dark:bg-cyan-600/50 dark:text-cyan-50'
+										: kind === 'movie'
+											? 'bg-sky-600/80 text-white dark:bg-sky-600/50 dark:text-sky-50'
+											: 'bg-emerald-600/80 text-white dark:bg-emerald-600/50 dark:text-emerald-50'}"
 						>
 							{kind}
 						</span>

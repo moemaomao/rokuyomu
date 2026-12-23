@@ -18,7 +18,14 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import type { Manga } from '$lib/server/sources/types';
 import { getAvailableSourceList } from '$lib/server/sourceCatalog';
-import { remoteLatest, isWorkerSource } from '$lib/server/scraperClient';
+import {
+	remoteLatest,
+	remoteAnimeSourceList,
+	remoteMovieSourceList,
+	remoteSearchAnime,
+	remoteSearchMovies,
+	isWorkerSource
+} from '$lib/server/scraperClient';
 import { readCache } from '$lib/server/cache';
 
 const DEFAULT_LIMIT = 72;
@@ -374,6 +381,10 @@ export const GET: RequestHandler = async ({ url, locals, platform }) => {
 
 	const availableSources = await getAvailableSourceList();
 	const allIds = new Set(availableSources.map((source) => source.id));
+	const animeSources = await remoteAnimeSourceList().catch(() => [] as Array<{ id: string; name: string }>);
+	const movieSources = await remoteMovieSourceList().catch(() => [] as Array<{ id: string; name: string }>);
+	const animeIds = new Set(animeSources.map((source) => source.id.toLowerCase()));
+	const movieIds = new Set(movieSources.map((source) => source.id.toLowerCase()));
 	const novelSourceIds = new Set(
 		availableSources
 			.filter((source) => source.kind === 'novel')
@@ -399,6 +410,10 @@ export const GET: RequestHandler = async ({ url, locals, platform }) => {
 					...workerIds.filter((id) => !novelSourceIds.has(id)).slice(0, 12)
 				])
 			];
+		} else if (typeFilter === 'anime') {
+			sourceIds = [...animeIds];
+		} else if (typeFilter === 'movie') {
+			sourceIds = [...movieIds];
 		} else {
 			sourceIds = [
 				...new Set([
@@ -428,7 +443,56 @@ export const GET: RequestHandler = async ({ url, locals, platform }) => {
 
 	const searchQ = query || (tagsOnly ? tagParts.join(' ') : '');
 	if (searchQ || tagsOnly) {
-		const ids = sourceIds.filter((id) => id !== 'mangadex' || !tagParts.length);
+		if (typeFilter === 'anime' || typeFilter === 'all') {
+			const ids = typeFilter === 'anime' ? [...animeIds] : [...animeIds].slice(0, 8);
+			for (let i = 0; i < ids.length; i += CONCURRENCY) {
+				const batch = ids.slice(i, i + CONCURRENCY);
+				const batchResults = await Promise.all(
+					batch.map(async (id) => {
+						try {
+							const items = await remoteSearchAnime(id, searchQ, { page: 1, type: 'all' });
+							return items.map((item) => ({
+								...item,
+								sourceId: item.sourceId || id,
+								type: 'Anime'
+							})) as Manga[];
+						} catch {
+							return [] as Manga[];
+						}
+					})
+				);
+				lists.push(...batchResults);
+			}
+		}
+		if (typeFilter === 'movie' || typeFilter === 'all') {
+			const ids = typeFilter === 'movie' ? [...movieIds] : [...movieIds].slice(0, 8);
+			for (let i = 0; i < ids.length; i += CONCURRENCY) {
+				const batch = ids.slice(i, i + CONCURRENCY);
+				const batchResults = await Promise.all(
+					batch.map(async (id) => {
+						try {
+							const items = await remoteSearchMovies(id, searchQ, 1);
+							return items.map((item) => ({
+								id: item.id,
+								title: item.title,
+								cover: item.cover || '',
+								sourceId: item.sourceId || id,
+								type: 'Movie',
+								status: item.status,
+								year: item.year,
+								latestChapter: item.episodeBadge
+							})) as Manga[];
+						} catch {
+							return [] as Manga[];
+						}
+					})
+				);
+				lists.push(...batchResults);
+			}
+		}
+		const ids = typeFilter === 'anime' || typeFilter === 'movie'
+			? []
+			: sourceIds.filter((id) => id !== 'mangadex' || !tagParts.length);
 		for (let page = 1; page <= pagesToFetch; page++) {
 			for (let i = 0; i < ids.length; i += CONCURRENCY) {
 				const batch = ids.slice(i, i + CONCURRENCY);
@@ -453,6 +517,9 @@ export const GET: RequestHandler = async ({ url, locals, platform }) => {
 			const kind = resolveKind(m, sid, novelSourceIds);
 			if (typeFilter === 'novel' && kind !== 'novel') continue;
 			if (typeFilter === 'manga' && kind === 'novel') continue;
+			const itemType = String(m.type || '').toLowerCase();
+			if (typeFilter === 'anime' && itemType !== 'anime') continue;
+			if (typeFilter === 'movie' && itemType !== 'movie') continue;
 
 			const genres = getItemGenres(m);
 			const genreScore = scoreGenres(genres, tagParts);
