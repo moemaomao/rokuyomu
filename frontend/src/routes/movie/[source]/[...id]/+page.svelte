@@ -72,6 +72,10 @@
 	const { data }: { data: PageData } = $props();
 	const EPISODE_LOAD_STEP = 30;
 	const VIEW_KEY = 'mikoroku-anime-episode-view';
+	const isMovieTitle = $derived(
+		data.movie?.contentType === 'movie' ||
+			data.anime?.type?.toLowerCase() === 'movie'
+	);
 
 	let selectedEpisode = $state<AnimeEpisode | null>(null);
 	let streams = $state<AnimeStreamSource[]>([]);
@@ -1223,7 +1227,7 @@
 									onclick={() => startEpisode(firstEpisode)}
 									class="min-h-11 px-2 py-2.5 text-sm font-bold"
 								>
-									Start Episode 1
+									{isMovieTitle ? 'Play Now' : 'Start Episode 1'}
 								</button>
 								<span aria-hidden="true"></span>
 								<button
@@ -1568,7 +1572,13 @@
 						</button>
 					</div>
 					<div class="flex flex-wrap items-center justify-between gap-2">
-						<span class="detail-muted text-xs">{episodesForTab.length} episodes available</span>
+						<span class="detail-muted text-xs">
+							{isMovieTitle
+								? episodesForTab.length > 0
+									? 'Movie available'
+									: 'No movie available'
+								: `${episodesForTab.length} episodes available`}
+						</span>
 						<div class="flex items-center gap-2">
 							<button
 								type="button"
@@ -1685,7 +1695,7 @@
 												<span
 													class={`detail-title block truncate whitespace-nowrap ${viewMode === 'list' ? 'text-[12px] md:text-sm' : 'text-[12px]'} leading-tight font-bold`}
 												>
-													Episode {episode.number}
+													{isMovieTitle ? 'Play Now' : `Episode ${episode.number}`}
 												</span>
 												{#if languageFlag}
 													<span
