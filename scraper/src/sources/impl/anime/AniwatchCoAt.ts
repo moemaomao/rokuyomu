@@ -387,7 +387,7 @@ export class AniwatchCoAtSource extends BaseAnimeSource implements IAnimeSource 
 			status,
 			latestEpisode: episodes[0]?.number,
 			description,
-			genres: genres.length ? genres : undefined,
+			genres,
 			studios,
 			totalEpisodes:
 				totalEpisodes ||

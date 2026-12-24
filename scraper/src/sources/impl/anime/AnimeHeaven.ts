@@ -261,7 +261,7 @@ export class AnimeHeavenSource extends BaseAnimeSource implements IAnimeSource {
 			sourceId: this.id,
 			type: 'Anime',
 			description: description || undefined,
-			genres: genres.length ? genres : undefined,
+			genres,
 			totalEpisodes,
 			latestEpisode: episodes[0]?.number,
 			episodes
