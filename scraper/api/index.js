@@ -187103,12 +187103,12 @@ function $codeTitleFallback(code) {
   return code;
 }
 
-// src/sources/impl/anime/Movieffm.ts
+// src/sources/impl/anime/Movieffmanime.ts
 var PER_PAGE45 = 24;
-var MovieffmSource = class extends BaseAnimeSource {
+var MovieffmanimeSource = class extends BaseAnimeSource {
   meta = { flag: "cn", lang: "ZH", isR18: false };
-  id = "movieffm";
-  name = "Movieffm";
+  id = "movieffmanime";
+  name = "Movieffmanime";
   baseUrl = "https://www.mvffm.net";
   constructor() {
     super();
@@ -187464,7 +187464,7 @@ var MovieffmSource = class extends BaseAnimeSource {
 
 // src/sources/anime/index.ts
 var animeSources = {
-  movieffm: new MovieffmSource(),
+  movieffmanime: new MovieffmanimeSource(),
   animeheaven: new AnimeHeavenSource(),
   hanimu: new HanimuSource(),
   animesex: new AnimeSexSource(),
@@ -202955,7 +202955,7 @@ function parseRating16(text3) {
 }
 function parseLatestBadge(text3) {
   const t = (text3 || "").replace(/\s+/g, " ").trim();
-  const m = t.match(/(?:更新至|更新第|第)\s*0*(\d+(?:\.\d+)?)\s*集/i) || t.match(/全\s*0*(\d+(?:\.\d+)?)\s*集/i) || t.match(/(?:共)\s*(\d+)\s*季/i) || t.match(/(?:ep(?:isode)?[.\s#-]*|e)\s*(\d+(?:\.\d+)?)/i);
+  const m = t.match(/(?:更新至|更新第|第)\s*0*(\d+(?:\.\d+)?)\s*集/i) || t.match(/全\s*0*(\d+(?:\.\d+)?)\s*集/i) || t.match(/(?:ep(?:isode)?)[.\s:#-]*(\d+(?:\.\d+)?)/i);
   if (!m) return void 0;
   const n = parseFloat(m[1]);
   if (!Number.isFinite(n) || n <= 0 || n > 2e3) return void 0;
@@ -202966,12 +202966,22 @@ function b64Url(raw) {
     const s = String(raw || "").trim();
     if (!s) return "";
     if (/^https?:\/\//i.test(s)) return s;
-    const decoded = Buffer.from(s, "base64").toString("utf8").trim();
+    let decoded = Buffer.from(s, "base64").toString("utf8").trim();
+    if (/%3A%2F%2F|https?%3A/i.test(decoded)) {
+      try {
+        decoded = decodeURIComponent(decoded);
+      } catch {
+      }
+    }
     if (/^https?:\/\//i.test(decoded)) return decoded;
     return "";
   } catch {
     return "";
   }
+}
+function extractNumericPostId(html3) {
+  const m = html3.match(/postid\s*:\s*(\d+)/) || html3.match(/["']postid["']\s*:\s*(\d+)/) || html3.match(/watch\s*:\s*\{\s*key\s*:\s*(\d+)/) || html3.match(/pkey\s*:\s*["'](\d+)/) || html3.match(/data-post=["'](\d+)["']/) || html3.match(/id=["']post-(\d+)["']/) || html3.match(/class=["'][^"']*postid-(\d+)/);
+  return m?.[1] || "";
 }
 function nameToEp(name) {
   const t = String(name || "").trim();
@@ -202981,9 +202991,68 @@ function nameToEp(name) {
   if (!Number.isFinite(n) || n <= 0 || n > 2e3) return void 0;
   return n;
 }
+function isYoutubeOrTrailer(url) {
+  return /youtube\.com|youtu\.be|youtube-nocookie|trailer|preview|teaser/i.test(
+    url || ""
+  );
+}
 function parseVueVideourls(html3) {
   const m = html3.match(/videourls\s*:\s*(\[\[)/);
-  if (!m || m.index == null) return [];
+  if (!m || m.index == null) {
+    const m2 = html3.match(/videourls\s*:\s*/);
+    if (!m2 || m2.index == null) return [];
+    const start2 = html3.indexOf("[", m2.index + m2[0].length - 1);
+    if (start2 < 0) return [];
+    let depth2 = 0;
+    let end3 = -1;
+    for (let i = start2; i < html3.length; i++) {
+      if (html3[i] === "[") depth2++;
+      else if (html3[i] === "]") {
+        depth2--;
+        if (depth2 === 0) {
+          end3 = i + 1;
+          break;
+        }
+      }
+    }
+    if (end3 < 0) return [];
+    try {
+      const data2 = JSON.parse(html3.slice(start2, end3));
+      if (!Array.isArray(data2) || !data2.length) return [];
+      if (Array.isArray(data2[0])) {
+        return data2.filter((s) => Array.isArray(s));
+      }
+      if (typeof data2[0] === "object" && data2[0] && "url" in data2[0]) {
+        const byEp = /* @__PURE__ */ new Map();
+        for (let i = 0; i < data2.length; i++) {
+          const item = data2[i];
+          const epRaw = Number(item.ep);
+          const ep = Number.isFinite(epRaw) && epRaw > 0 ? epRaw : 0;
+          const entry = {
+            name: String(
+              item.qname || item.name || item.source || (ep > 0 ? ep : i + 1)
+            ).trim(),
+            url: String(item.url || "")
+          };
+          const list = byEp.get(ep) || [];
+          list.push(entry);
+          byEp.set(ep, list);
+        }
+        const keys = [...byEp.keys()].filter((k) => k > 0);
+        if (!keys.length) return [byEp.get(0) || []];
+        const flat = [];
+        for (const ep of keys.sort((a, b) => a - b)) {
+          for (const it of byEp.get(ep) || []) {
+            flat.push({ name: String(ep), url: it.url });
+          }
+        }
+        return [flat];
+      }
+      return [];
+    } catch {
+      return [];
+    }
+  }
   const start = m.index + m[0].length - 2;
   let depth = 0;
   let end2 = -1;
@@ -203009,18 +203078,47 @@ function parseVueVideourls(html3) {
 }
 function episodesFromVue(sources, seriesId2) {
   if (!sources.length) return [];
-  const best = sources.reduce((a, b) => b.length > a.length ? b : a, sources[0]);
   const seen = /* @__PURE__ */ new Set();
   const episodes = [];
-  for (const item of best) {
-    const n = nameToEp(item.name);
-    if (n == null || seen.has(n)) continue;
-    seen.add(n);
+  for (const src of sources) {
+    for (const item of src) {
+      const n = nameToEp(item.name);
+      if (n == null || n <= 0 || seen.has(n)) continue;
+      seen.add(n);
+      episodes.push({
+        id: `${seriesId2}/ep-${n}`,
+        title: `\u7B2C${n}\u96C6`,
+        number: n,
+        episodeId: `${seriesId2}/ep-${n}`
+      });
+    }
+  }
+  if (!episodes.length) {
+    const hasUrl = sources.some((s) => s.some((it) => !!it.url));
+    if (hasUrl) {
+      episodes.push({
+        id: `${seriesId2}/ep-1`,
+        title: "Full",
+        number: 1,
+        episodeId: `${seriesId2}/ep-1`
+      });
+    }
+  }
+  episodes.sort((a, b) => (b.number || 0) - (a.number || 0));
+  return episodes;
+}
+function fillEpisodeRange(episodes, seriesId2, maxEp) {
+  if (!maxEp || maxEp < 1 || maxEp > 500) return episodes;
+  const have = new Set(episodes.map((e) => e.number).filter((n) => n != null));
+  const currentMax = have.size ? Math.max(...have) : 0;
+  const target = Math.max(maxEp, currentMax);
+  for (let i = 1; i <= target; i++) {
+    if (have.has(i)) continue;
     episodes.push({
-      id: `${seriesId2}/ep-${n}`,
-      title: `\u7B2C${n}\u96C6`,
-      number: n,
-      episodeId: `${seriesId2}/ep-${n}`
+      id: `${seriesId2}/ep-${i}`,
+      title: `\u7B2C${i}\u96C6`,
+      number: i,
+      episodeId: `${seriesId2}/ep-${i}`
     });
   }
   episodes.sort((a, b) => (b.number || 0) - (a.number || 0));
@@ -203029,22 +203127,46 @@ function episodesFromVue(sources, seriesId2) {
 function streamsFromVue(sources, epn) {
   const streams = [];
   const seen = /* @__PURE__ */ new Set();
+  let hasNumericEps = false;
+  for (const src of sources) {
+    for (const item of src) {
+      if (nameToEp(item.name) != null) {
+        hasNumericEps = true;
+        break;
+      }
+    }
+    if (hasNumericEps) break;
+  }
   sources.forEach((src, si) => {
     for (const item of src) {
       const n = nameToEp(item.name);
-      if (n == null || n !== epn) continue;
+      if (hasNumericEps) {
+        if (n == null || n !== epn) continue;
+      }
       const url = b64Url(item.url);
-      if (!url || seen.has(url)) continue;
+      if (!url || seen.has(url) || isYoutubeOrTrailer(url)) continue;
       seen.add(url);
+      const isHls = /\.m3u8|\/hls|playlist/i.test(url);
+      const label = hasNumericEps ? `\u6E90${si + 1} \xB7 \u7B2C${epn}\u96C6` : String(item.name || `\u6E90${si + 1}`).slice(0, 40);
       streams.push({
-        serverId: `src${si + 1}`,
-        serverName: `\u6E90${si + 1}`,
+        serverId: `src${si + 1}-${streams.length}`,
+        serverName: label,
         type: "raw",
         quality: "auto",
         url,
-        embedUrl: url
+        embedUrl: url,
+        ...isHls ? {
+          headers: {
+            Referer: BASE69 + "/",
+            "User-Agent": UA30
+          }
+        } : {}
       });
     }
+  });
+  streams.sort((a, b) => {
+    const score = (u) => /\.m3u8/i.test(u) ? 0 : /\.mp4/i.test(u) ? 1 : 2;
+    return score(a.url || "") - score(b.url || "");
   });
   return streams;
 }
@@ -203052,26 +203174,35 @@ async function fetchHtml17(path) {
   const url = path.startsWith("http") ? path : `${BASE69}${path}`;
   return fetchWithCf(url, { headers: { ...HEADERS, Referer: BASE69 + "/" } });
 }
-function parseCard13($el, seen) {
+function parseCard13($el, seen, forceType) {
   const $a = $el.find('a[href*="/drama/"], a[href*="/movies/"], a[href*="/tvshows/"]').first().length ? $el.find('a[href*="/drama/"], a[href*="/movies/"], a[href*="/tvshows/"]').first() : $el.find("a").first();
   const href = ($a.attr("href") || "").trim();
   if (!href) return null;
   const idM = href.match(/\/(?:drama|movies|tvshows|series)\/([^/?#]+)/i);
   if (!idM) return null;
-  const id = cleanId10(idM[1]);
+  let id = cleanId10(idM[1]);
+  const postAttr = $el.attr("id") || $el.find('[id^="post-"]').first().attr("id") || $el.closest("article").attr("id") || "";
+  const postNum = postAttr.match(/post-(\d+)/i)?.[1];
+  if (postNum) id = postNum;
+  const dataPost = $el.attr("data-id") || $el.attr("data-post") || $el.find("[data-post]").first().attr("data-post") || "";
+  if (/^\d+$/.test(dataPost)) id = dataPost;
   if (!id || seen.has(id)) return null;
   seen.add(id);
   const title = $el.find("h2, h3, h4, .title, .entry-title, .movie-title, .data h3").first().text().replace(/\s+/g, " ").trim() || $a.attr("title") || $a.text().replace(/\s+/g, " ").trim() || id;
   if (!title) return null;
   const cover = imgSrc19($el);
-  const fullText = $el.text().replace(/\s+/g, " ").slice(0, 200);
-  const badgeText = $el.find(".status, .episode, .ep, .badge, .ribbon, .quality, .update, .pic-text, .mli-quality, .season").first().text();
-  const latest = parseLatestBadge(badgeText) ?? parseLatestBadge(fullText);
-  const year = parseYear25(fullText);
+  const badgeText = $el.find(".status, .episode, .ep, .badge, .ribbon, .quality, .update, .pic-text").first().text();
+  const latest = parseLatestBadge(badgeText) ?? parseLatestBadge($el.text().slice(0, 120));
+  const year = parseYear25($el.text().slice(0, 200));
   const rating = parseRating16(
-    $el.find(".rating, .imdb, .score, .stars").first().text() || fullText
+    $el.find(".rating, .imdb, .score, .stars").first().text() || ""
   );
-  const isSeries = /\/(?:drama|tvshows|series)\//i.test(href) || /共\s*\d+\s*季|第\s*\d+\s*集|更新至|電視劇|连续剧/i.test(badgeText + fullText);
+  let contentType = forceType || (/\/(?:drama|tvshows|series)\//i.test(href) ? "series" : "movie");
+  if (!forceType && /共\s*\d+\s*季|第\s*\d+\s*集|更新至|全\s*\d+\s*集|電視劇|连续剧/i.test(
+    badgeText + $el.text().slice(0, 120)
+  )) {
+    contentType = "series";
+  }
   const item = {
     id,
     sourceId: SOURCE_ID30,
@@ -203080,39 +203211,19 @@ function parseCard13($el, seen) {
     cover: cover || void 0,
     year,
     rating,
-    contentType: isSeries ? "series" : "movie"
+    contentType
   };
-  if (isSeries && latest != null) {
-    item.totalEpisodes = latest;
-    item.episodeBadge = /共\s*(\d+)\s*季/.test(badgeText) ? badgeText.trim() : `\u7B2C${latest}\u96C6`;
+  if (contentType === "series") {
+    if (latest != null) {
+      item.totalEpisodes = latest;
+      item.episodeBadge = `EP.${latest}`;
+    } else {
+      item.episodeBadge = "SERIES";
+    }
   }
   return item;
 }
-function collectSectionCards($2, headingRe, limit, seen) {
-  const out = [];
-  $2("h1, h2, h3, h4, .section-title, .heading, .title-block").each((_, el) => {
-    if (out.length >= limit) return;
-    const t = $2(el).text().replace(/\s+/g, " ").trim();
-    if (!headingRe.test(t)) return;
-    let $scope = $2(el).parent();
-    for (let i = 0; i < 4 && $scope.length; i++) {
-      const cards = $scope.find(
-        "article, .post, .item, .video-item, .ml-item, .movie-item, .module-item, .TPostMv, li"
-      );
-      if (cards.length >= 3) {
-        cards.each((_2, c) => {
-          if (out.length >= limit) return;
-          const item = parseCard13($2(c), seen);
-          if (item) out.push(item);
-        });
-        break;
-      }
-      $scope = $scope.parent();
-    }
-  });
-  return out;
-}
-function collectAllCards($2, limit = PAGE_SIZE47) {
+function parseCards($2, limit = PAGE_SIZE47, forceType) {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   const selectors = [
@@ -203132,7 +203243,7 @@ function collectAllCards($2, limit = PAGE_SIZE47) {
   for (const sel of selectors) {
     $2(sel).each((_, el) => {
       if (out.length >= limit) return;
-      const item = parseCard13($2(el), seen);
+      const item = parseCard13($2(el), seen, forceType);
       if (item) out.push(item);
     });
     if (out.length >= limit) break;
@@ -203149,47 +203260,20 @@ function collectAllCards($2, limit = PAGE_SIZE47) {
       seen.add(id);
       const title = $a.attr("title") || $a.text().replace(/\s+/g, " ").trim() || id;
       const cover = imgSrc19($a.closest("article, .item, .post, li, div"));
-      out.push({
+      const isSeries = forceType ? forceType === "series" : /\/(?:drama|tvshows)\//i.test(href);
+      const item = {
         id,
         sourceId: SOURCE_ID30,
         kind: "movie",
         title,
         cover: cover || void 0,
-        contentType: /\/(?:drama|tvshows)\//i.test(href) ? "series" : "movie"
-      });
+        contentType: isSeries ? "series" : "movie"
+      };
+      if (isSeries) item.episodeBadge = "SERIES";
+      out.push(item);
     });
   }
   return out.slice(0, limit);
-}
-function interleaveHome($2) {
-  const seen = /* @__PURE__ */ new Set();
-  const half = Math.ceil(PAGE_SIZE47 / 2);
-  const movies = collectSectionCards(
-    $2,
-    /電影|电影|Movies?/i,
-    half,
-    seen
-  );
-  const series = collectSectionCards(
-    $2,
-    /電視劇|电视剧|連續劇|连续剧|TV\s*Shows?|Series/i,
-    half,
-    seen
-  );
-  if (series.length < half) {
-    const more = collectSectionCards($2, /推薦|推荐|連載|连载/i, half - series.length, seen);
-    series.push(...more);
-  }
-  const mixed = [];
-  const max = Math.max(movies.length, series.length);
-  for (let i = 0; i < max && mixed.length < PAGE_SIZE47; i++) {
-    if (i < movies.length) mixed.push(movies[i]);
-    if (i < series.length && mixed.length < PAGE_SIZE47) mixed.push(series[i]);
-  }
-  if (mixed.length < 8) {
-    return collectAllCards($2, PAGE_SIZE47);
-  }
-  return mixed.slice(0, PAGE_SIZE47);
 }
 var MovieffmMovieSource = class {
   id = SOURCE_ID30;
@@ -203199,49 +203283,58 @@ var MovieffmMovieSource = class {
   supportsLatest = true;
   supportsDownload = false;
   meta = { flag: "tw", lang: "ZH", isR18: false };
-  async latest(page = 1) {
-    const p = Math.max(1, Number(page) || 1);
-    if (p <= 1) {
-      const paths = ["/home/", "/", "/movies/", "/tvshows/"];
-      for (const path of paths) {
+  async enrichSeriesBadges(items) {
+    const targets = items.filter(
+      (item) => item.contentType === "series" && !item.totalEpisodes
+    );
+    await Promise.all(
+      targets.map(async (item) => {
         try {
-          const html3 = await fetchHtml17(path);
-          if (!html3 || html3.length < 2e3) continue;
-          if (/Attention Required|Just a moment/i.test(html3)) continue;
-          const $2 = load(html3);
-          const cards = interleaveHome($2);
-          if (cards.length) return cards;
+          const detail = await this.detail(item.id);
+          if (detail.totalEpisodes != null) {
+            item.totalEpisodes = detail.totalEpisodes;
+            item.episodeBadge = `EP.${detail.totalEpisodes}`;
+          }
         } catch {
         }
-      }
-      return [];
-    }
-    const seen = /* @__PURE__ */ new Set();
+      })
+    );
+    return items;
+  }
+  async latest(page = 1) {
+    const p = Math.max(1, Number(page) || 1);
     const half = Math.ceil(PAGE_SIZE47 / 2);
-    const moviePaths = [
-      `/movies/page/${p}/`,
-      `/movies/?paged=${p}`,
-      `/page/${p}/`
-    ];
-    const seriesPaths = [
+    const seen = /* @__PURE__ */ new Set();
+    const movies = [];
+    const series = [];
+    const moviePaths = p <= 1 ? ["/movies/?orderby=modified", "/movies/?orderby=date", "/movies/"] : [`/movies/page/${p}/`, `/movies/?paged=${p}`];
+    const seriesPaths = p <= 1 ? [
+      "/tvshows/?orderby=modified",
+      "/drama/?orderby=modified",
+      "/tvshows/?orderby=date",
+      "/drama/?orderby=date",
+      "/tvshows/",
+      "/drama/"
+    ] : [
       `/tvshows/page/${p}/`,
       `/drama/page/${p}/`,
       `/tvshows/?paged=${p}`,
       `/drama/?paged=${p}`
     ];
-    const movies = [];
-    const series = [];
     for (const path of moviePaths) {
       try {
         const html3 = await fetchHtml17(path);
-        const $2 = load(html3);
-        const cards = collectAllCards($2, half);
+        if (!html3 || html3.length < 2e3) continue;
+        if (/Attention Required|Just a moment/i.test(html3)) continue;
+        const cards = parseCards(load(html3), half + 4, "movie");
         for (const c of cards) {
-          if (!seen.has(c.id)) {
-            seen.add(c.id);
-            c.contentType = "movie";
-            movies.push(c);
-          }
+          if (seen.has(c.id)) continue;
+          seen.add(c.id);
+          c.contentType = "movie";
+          delete c.episodeBadge;
+          delete c.totalEpisodes;
+          movies.push(c);
+          if (movies.length >= half) break;
         }
         if (movies.length >= half) break;
       } catch {
@@ -203250,14 +203343,16 @@ var MovieffmMovieSource = class {
     for (const path of seriesPaths) {
       try {
         const html3 = await fetchHtml17(path);
-        const $2 = load(html3);
-        const cards = collectAllCards($2, half);
+        if (!html3 || html3.length < 2e3) continue;
+        if (/Attention Required|Just a moment/i.test(html3)) continue;
+        const cards = parseCards(load(html3), half + 4, "series");
         for (const c of cards) {
-          if (!seen.has(c.id)) {
-            seen.add(c.id);
-            c.contentType = "series";
-            series.push(c);
-          }
+          if (seen.has(c.id)) continue;
+          seen.add(c.id);
+          c.contentType = "series";
+          if (!c.episodeBadge) c.episodeBadge = "SERIES";
+          series.push(c);
+          if (series.length >= half) break;
         }
         if (series.length >= half) break;
       } catch {
@@ -203269,7 +203364,7 @@ var MovieffmMovieSource = class {
       if (i < movies.length) mixed.push(movies[i]);
       if (i < series.length && mixed.length < PAGE_SIZE47) mixed.push(series[i]);
     }
-    return mixed;
+    return this.enrichSeriesBadges(mixed);
   }
   async search(query, page = 1) {
     const q = String(query || "").trim();
@@ -203283,9 +203378,8 @@ var MovieffmMovieSource = class {
       try {
         const html3 = await fetchHtml17(path);
         if (!html3 || html3.length < 1e3) continue;
-        const $2 = load(html3);
-        const cards = collectAllCards($2, PAGE_SIZE47);
-        if (cards.length) return cards;
+        const cards = parseCards(load(html3), PAGE_SIZE47);
+        if (cards.length) return this.enrichSeriesBadges(cards);
       } catch {
       }
     }
@@ -203321,7 +203415,7 @@ var MovieffmMovieSource = class {
     );
     const description = ($2(
       ".entry-content p, .movie-description, .description, .plot, #info, .synopsys, .wp-content p, .content p"
-    ).first().text() || "").replace(/\s+/g, " ").trim();
+    ).first().text() || $2('meta[name="description"]').attr("content") || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 2e3);
     let status;
     let year;
     let rating;
@@ -203352,29 +203446,44 @@ var MovieffmMovieSource = class {
         if (g && g.length < 20 && !genres.includes(g)) genres.push(g);
       }
     );
-    const vueSources = parseVueVideourls(html3 || "");
-    let episodes = episodesFromVue(vueSources, seriesId2);
-    if (!episodes.length) {
-      const bodySlice = $2("body").text().replace(/\s+/g, " ").slice(0, 3e3);
-      const totalM = bodySlice.match(/全\s*(\d{1,3})\s*集/) || bodySlice.match(/(?:更新至|更新第)\s*0*(\d{1,3})\s*集/);
-      if (totalM) {
-        const n = parseInt(totalM[1], 10);
-        if (n > 0 && n <= 200) {
-          for (let i = 1; i <= n; i++) {
-            episodes.push({
-              id: `${seriesId2}/ep-${i}`,
-              title: `\u7B2C${i}\u96C6`,
-              number: i,
-              episodeId: `${seriesId2}/ep-${i}`
-            });
+    const numericId = extractNumericPostId(html3 || "");
+    if (numericId && numericId !== seriesId2) {
+      try {
+        const htmlNum = await fetchHtml17(`/drama/${numericId}/`);
+        if (htmlNum && htmlNum.length > 2e3 && parseVueVideourls(htmlNum).length) {
+          html3 = htmlNum;
+        } else {
+          const htmlNum2 = await fetchHtml17(`/movies/${numericId}/`);
+          if (htmlNum2 && htmlNum2.length > 2e3 && parseVueVideourls(htmlNum2).length) {
+            html3 = htmlNum2;
           }
-          episodes.sort((a, b) => (b.number || 0) - (a.number || 0));
         }
+      } catch {
       }
     }
-    if (episodes.length > 1) contentType = "series";
-    if (episodes.length === 1 && contentType === "movie") {
+    const vueSources = parseVueVideourls(html3 || "");
+    let episodes = episodesFromVue(vueSources, seriesId2);
+    const bodySlice = $2("body").text().replace(/\s+/g, " ").slice(0, 4e3);
+    let totalFromText = 0;
+    const seasonTotals = [];
+    $2(".se-c .title").each((_, el) => {
+      const text3 = $2(el).text().replace(/\s+/g, " ").trim();
+      const m = text3.match(/全\s*(\d{1,3})\s*集/) || text3.match(/(?:更新至|更新第)\s*0*(\d{1,3})\s*集/);
+      if (m) seasonTotals.push(parseInt(m[1], 10));
+    });
+    if (seasonTotals.length) {
+      totalFromText = seasonTotals.reduce((sum, n) => sum + n, 0);
+    } else {
+      const totalM = bodySlice.match(/全\s*(\d{1,3})\s*集/) || bodySlice.match(/(?:更新至|更新第)\s*0*(\d{1,3})\s*集/) || bodySlice.match(/共\s*(\d{1,3})\s*集/);
+      totalFromText = totalM ? parseInt(totalM[1], 10) : 0;
     }
+    if (totalFromText > 0) {
+      episodes = episodes.filter((episode) => (episode.number || 0) <= totalFromText);
+      episodes = fillEpisodeRange(episodes, seriesId2, totalFromText);
+    }
+    if (/\/drama\/|\/tvshows\//i.test(html3 || "")) contentType = "series";
+    else if (/\/movies\//i.test(html3 || "")) contentType = "movie";
+    else if (episodes.length > 1) contentType = "series";
     const maxEp = episodes.length ? Math.max(...episodes.map((e) => e.number || 0)) : void 0;
     const item = {
       id: seriesId2,
@@ -203389,7 +203498,7 @@ var MovieffmMovieSource = class {
       status,
       contentType,
       totalEpisodes: maxEp,
-      episodeBadge: contentType === "series" && maxEp ? `\u7B2C${maxEp}\u96C6` : void 0
+      episodeBadge: contentType === "series" && maxEp ? `EP.${maxEp}` : void 0
     };
     if (episodes.length) {
       item.episodes = episodes;
@@ -203420,48 +203529,105 @@ var MovieffmMovieSource = class {
   async streams(id) {
     const { id: seriesId2, ep } = episodeParts(id);
     const epn = parseFloat(ep) || 1;
-    const candidates = [
-      `${BASE69}/drama/${seriesId2}/`,
-      `${BASE69}/movies/${seriesId2}/`,
-      `${BASE69}/tvshows/${seriesId2}/`
+    const tryPaths = [
+      `/drama/${seriesId2}/`,
+      `/movies/${seriesId2}/`,
+      `/tvshows/${seriesId2}/`
     ];
-    for (const pageUrl of candidates) {
+    const load2 = async (path) => {
       try {
-        const html3 = await fetchHtml17(pageUrl);
-        if (!html3 || html3.length < 500) continue;
-        if (/Attention Required|Just a moment|you have been blocked/i.test(html3)) continue;
-        const sources = parseVueVideourls(html3);
-        if (!sources.length) continue;
-        let targetEp = epn;
-        if (!/\/ep-\d+/i.test(String(id))) {
-          const all = episodesFromVue(sources, seriesId2);
-          if (all.length === 1) targetEp = all[0].number || 1;
-          else if (all.length > 1) {
-            targetEp = all[0].number || 1;
-          }
+        const html4 = await fetchHtml17(path);
+        if (!html4 || html4.length < 500) return "";
+        if (/Attention Required|Just a moment|you have been blocked/i.test(html4)) {
+          return "";
         }
-        const streams = streamsFromVue(sources, targetEp);
-        if (streams.length) return streams;
-        for (const src of sources) {
-          if (!src.length) continue;
-          const url = b64Url(src[0].url);
-          if (url) {
-            return [
-              {
-                serverId: "src1",
-                serverName: "\u6E901",
-                type: "raw",
-                quality: "auto",
-                url,
-                embedUrl: url
-              }
-            ];
-          }
-        }
+        return html4;
       } catch {
+        return "";
+      }
+    };
+    let html3 = "";
+    for (const path of tryPaths) {
+      html3 = await load2(path);
+      if (html3) break;
+    }
+    if (!html3) return [];
+    let sources = parseVueVideourls(html3);
+    const postId = extractNumericPostId(html3);
+    if ((!sources.length || !/^\d+$/.test(seriesId2)) && postId && postId !== seriesId2) {
+      for (const path of [`/drama/${postId}/`, `/movies/${postId}/`, `/tvshows/${postId}/`]) {
+        const html22 = await load2(path);
+        if (!html22) continue;
+        const s2 = parseVueVideourls(html22);
+        if (s2.length) {
+          html3 = html22;
+          sources = s2;
+          break;
+        }
       }
     }
-    return [];
+    if (!sources.length) {
+      const m = html3.match(/videourl\s*:\s*['"]([A-Za-z0-9+/=]+)['"]/);
+      if (m) {
+        const url = b64Url(m[1]);
+        if (url && !isYoutubeOrTrailer(url)) {
+          return [
+            {
+              serverId: "src1",
+              serverName: "\u6E901",
+              type: "raw",
+              quality: "auto",
+              url,
+              embedUrl: url,
+              headers: { Referer: BASE69 + "/", "User-Agent": UA30 }
+            }
+          ];
+        }
+      }
+      return [];
+    }
+    let targetEp = epn;
+    if (!/\/ep-\d+/i.test(String(id))) {
+      const all = episodesFromVue(sources, seriesId2);
+      if (all.length) targetEp = all[0].number || 1;
+    }
+    let streams = streamsFromVue(sources, targetEp);
+    if (!streams.length) {
+      const best = sources.reduce((a, b) => b.length > a.length ? b : a, sources[0]);
+      const idx = Math.round(targetEp) - 1;
+      if (idx >= 0 && idx < best.length) {
+        const url = b64Url(best[idx].url);
+        if (url && !isYoutubeOrTrailer(url)) {
+          streams = [
+            {
+              serverId: "src-idx",
+              serverName: `\u6E90 \xB7 \u7B2C${targetEp}\u96C6`,
+              type: "raw",
+              quality: "auto",
+              url,
+              embedUrl: url,
+              headers: { Referer: BASE69 + "/", "User-Agent": UA30 }
+            }
+          ];
+          sources.forEach((src, si) => {
+            if (src === best) return;
+            if (idx >= src.length) return;
+            const u = b64Url(src[idx].url);
+            if (!u || isYoutubeOrTrailer(u) || streams.some((s) => s.url === u)) return;
+            streams.push({
+              serverId: `src${si}-idx`,
+              serverName: `\u6E90${si + 1} \xB7 \u7B2C${targetEp}\u96C6`,
+              type: "raw",
+              quality: "auto",
+              url: u,
+              embedUrl: u,
+              headers: { Referer: BASE69 + "/", "User-Agent": UA30 }
+            });
+          });
+        }
+      }
+    }
+    return streams;
   }
 };
 var movieffmSource = new MovieffmMovieSource();

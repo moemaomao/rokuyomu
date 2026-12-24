@@ -107,7 +107,7 @@ function parseLatestBadge(text: string): number | undefined {
 	const m =
 		t.match(/(?:更新至|更新第|第)\s*0*(\d+(?:\.\d+)?)\s*集/i) ||
 		t.match(/全\s*0*(\d+(?:\.\d+)?)\s*集/i) ||
-		t.match(/(?:ep(?:isode)?[.\s#-]*|e)\s*(\d+(?:\.\d+)?)/i);
+		t.match(/(?:ep(?:isode)?)[.\s:#-]*(\d+(?:\.\d+)?)/i);
 	if (!m) return undefined;
 	const n = parseFloat(m[1]);
 	if (!Number.isFinite(n) || n <= 0 || n > 2000) return undefined;
@@ -509,7 +509,9 @@ function parseCards(
 				$a.attr('title') || $a.text().replace(/\s+/g, ' ').trim() || id;
 			const cover = imgSrc($a.closest('article, .item, .post, li, div'));
 			const isSeries =
-				forceType === 'series' || /\/(?:drama|tvshows)\//i.test(href);
+				forceType
+					? forceType === 'series'
+					: /\/(?:drama|tvshows)\//i.test(href);
 			const item: MovieTitle = {
 				id,
 				sourceId: SOURCE_ID,
@@ -537,6 +539,26 @@ export class MovieffmMovieSource implements IMovieSource {
 	supportsDownload = false;
 
 	meta = { flag: 'tw', lang: 'ZH', isR18: false };
+
+	private async enrichSeriesBadges(items: MovieTitle[]): Promise<MovieTitle[]> {
+		const targets = items.filter(
+			(item) => item.contentType === 'series' && !item.totalEpisodes
+		);
+		await Promise.all(
+			targets.map(async (item) => {
+				try {
+					const detail = await this.detail(item.id);
+					if (detail.totalEpisodes != null) {
+						item.totalEpisodes = detail.totalEpisodes;
+						item.episodeBadge = `EP.${detail.totalEpisodes}`;
+					}
+				} catch {
+					// Keep the generic SERIES badge as a fallback.
+				}
+			})
+		);
+		return items;
+	}
 
 	async latest(page = 1): Promise<MovieTitle[]> {
 		const p = Math.max(1, Number(page) || 1);
@@ -614,7 +636,7 @@ export class MovieffmMovieSource implements IMovieSource {
 			if (i < movies.length) mixed.push(movies[i]);
 			if (i < series.length && mixed.length < PAGE_SIZE) mixed.push(series[i]);
 		}
-		return mixed;
+		return this.enrichSeriesBadges(mixed);
 	}
 
 	async search(query: string, page = 1): Promise<MovieTitle[]> {
@@ -632,7 +654,7 @@ export class MovieffmMovieSource implements IMovieSource {
 				const html = await fetchHtml(path);
 				if (!html || html.length < 1000) continue;
 				const cards = parseCards(cheerio.load(html), PAGE_SIZE);
-				if (cards.length) return cards;
+				if (cards.length) return this.enrichSeriesBadges(cards);
 			} catch {
 				/* next */
 			}
@@ -755,18 +777,28 @@ export class MovieffmMovieSource implements IMovieSource {
 
 		let episodes = episodesFromVue(vueSources, seriesId);
 		const bodySlice = $('body').text().replace(/\s+/g, ' ').slice(0, 4000);
-		const totalM =
-			bodySlice.match(/全\s*(\d{1,3})\s*集/) ||
-			bodySlice.match(/(?:更新至|更新第)\s*0*(\d{1,3})\s*集/) ||
-			bodySlice.match(/共\s*(\d{1,3})\s*集/);
-		const totalFromText = totalM ? parseInt(totalM[1], 10) : 0;
+		let totalFromText = 0;
+		const seasonTotals: number[] = [];
+		$('.se-c .title').each((_, el) => {
+			const text = $(el).text().replace(/\s+/g, ' ').trim();
+			const m =
+				text.match(/全\s*(\d{1,3})\s*集/) ||
+				text.match(/(?:更新至|更新第)\s*0*(\d{1,3})\s*集/);
+			if (m) seasonTotals.push(parseInt(m[1], 10));
+		});
+		if (seasonTotals.length) {
+			totalFromText = seasonTotals.reduce((sum, n) => sum + n, 0);
+		} else {
+			const totalM =
+				bodySlice.match(/全\s*(\d{1,3})\s*集/) ||
+				bodySlice.match(/(?:更新至|更新第)\s*0*(\d{1,3})\s*集/) ||
+				bodySlice.match(/共\s*(\d{1,3})\s*集/);
+			totalFromText = totalM ? parseInt(totalM[1], 10) : 0;
+		}
 
-		const vueMax = episodes.length
-			? Math.max(...episodes.map((e) => e.number || 0))
-			: 0;
-		const fillTo = Math.max(totalFromText || 0, vueMax);
-		if (fillTo > 0) {
-			episodes = fillEpisodeRange(episodes, seriesId, fillTo);
+		if (totalFromText > 0) {
+			episodes = episodes.filter((episode) => (episode.number || 0) <= totalFromText);
+			episodes = fillEpisodeRange(episodes, seriesId, totalFromText);
 		}
 
 		if (/\/drama\/|\/tvshows\//i.test(html || '')) contentType = 'series';
