@@ -94,6 +94,7 @@ function mapNovelCard(n: any, sourceId: string): Manga | null {
 }
 
 export class StarlitTalesSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'starlittales';
 	name = 'Starlit Tales';
 	baseUrl = SITE;

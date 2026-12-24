@@ -346,6 +346,7 @@ function parsePlayerMetadata(html: string): PlayerMeta {
 }
 
 export class OkRuMovieSource implements IMovieSource {
+	meta = { flag: 'ru', lang: 'RU', isR18: false };
 	id = SOURCE_ID;
 	name = 'OK.ru';
 	kind = 'movie' as const;

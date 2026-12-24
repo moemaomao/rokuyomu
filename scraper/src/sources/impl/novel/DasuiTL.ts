@@ -167,6 +167,7 @@ type WpPost = {
 };
 
 export class DasuiTLSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'dasuitl';
 	name = 'DasuiTL';
 	baseUrl = BASE;

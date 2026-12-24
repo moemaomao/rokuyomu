@@ -150,6 +150,7 @@ interface BlogEntry {
 }
 
 export class ToastefulSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'toasteful';
 	name = 'Toasteful';
 	baseUrl = 'https://www.toasteful.com';

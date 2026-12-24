@@ -27,6 +27,7 @@ import type {
 const PER_PAGE_TARGET = 24;
 
 export class AnoboySource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'anoboy';
 	name = 'Anoboy';
 	baseUrl = 'https://anoboy.be';

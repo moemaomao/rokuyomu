@@ -95,6 +95,7 @@ function storyIdFromHref(href: string): string | null {
 }
 
 export class FlyOnTheWallsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'flyonthewalls';
 	name = 'Fly on the Walls';
 	baseUrl = BASE;

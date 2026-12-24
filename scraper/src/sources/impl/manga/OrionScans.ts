@@ -17,6 +17,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class OrionScansSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'orionscans';
 	name = 'Orion Scans';
 	baseUrl = 'https://orion-scans.com';

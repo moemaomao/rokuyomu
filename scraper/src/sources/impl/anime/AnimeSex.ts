@@ -28,6 +28,7 @@ import type {
 const PER_PAGE = 24;
 
 export class AnimeSexSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'animesex';
 	name = 'AnimeSex';
 	baseUrl = 'https://animesex.club';

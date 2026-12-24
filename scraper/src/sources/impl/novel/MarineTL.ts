@@ -66,6 +66,7 @@ function shortChapterTitle(number: number, raw?: string): string {
 }
 
 export class MarineTLSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'marinetl';
 	name = 'MarineTL';
 	baseUrl = 'https://marinetl.xyz';

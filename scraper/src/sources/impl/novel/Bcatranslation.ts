@@ -13,6 +13,7 @@
 import { MadaraNovelSource } from '../../family/MadaraNovelSource';
 
 export class BcatranslationSource extends MadaraNovelSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'bcatranslation';
 	name = 'Bcatranslation';
 	baseUrl = 'https://bcatranslation.com';

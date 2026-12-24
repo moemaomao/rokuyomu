@@ -13,6 +13,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Manga, MangaDetails } from '../../types-manga';
 
 export class HentaieraSource extends BaseSource {
+	meta = { flag: 'un', lang: 'Multi', isR18: true };
 	id = 'hentaiera';
 	name = 'HentaiEra';
 	baseUrl = 'https://hentaiera.com';

@@ -6,6 +6,7 @@ import type {
 	AnimeStreamSource
 } from '$lib/server/sources/types-anime';
 import type { MovieStream, MovieTitle } from '$lib/server/sources/types-movie';
+import type { SourceMeta } from '$lib/server/sources/types';
 import {
 	getWorkerAnimeSource,
 	getWorkerSource,
@@ -22,10 +23,10 @@ import {
 
 const MOVIE_SOURCE_LIST_CACHE_MS = 60_000;
 let cachedMovieSourceList: {
-	sources: Array<{ id: string; name: string }>;
+	sources: Array<{ id: string; name: string; meta?: SourceMeta }>;
 	expiresAt: number;
 } | null = null;
-let pendingMovieSourceList: Promise<Array<{ id: string; name: string }>> | null = null;
+let pendingMovieSourceList: Promise<Array<{ id: string; name: string; meta?: SourceMeta }>> | null = null;
 
 function baseUrl(): string {
 	const u =
@@ -113,14 +114,14 @@ async function withWorkerMovieFallback<T>(
 
 // ── Public API ──────────────────────────────────────────────────────────────
 
-export async function remoteSourceList(): Promise<Array<{ id: string; name: string }>> {
+export async function remoteSourceList(): Promise<Array<{ id: string; name: string; meta?: SourceMeta }>> {
 	return scraperFetch('/sources');
 }
 
-export async function remoteAnimeSourceList(): Promise<Array<{ id: string; name: string }>> {
-	let sources: Array<{ id: string; name: string }> = [];
+export async function remoteAnimeSourceList(): Promise<Array<{ id: string; name: string; meta?: SourceMeta }>> {
+	let sources: Array<{ id: string; name: string; meta?: SourceMeta }> = [];
 	try {
-		sources = await scraperFetch<Array<{ id: string; name: string }>>('/anime/sources');
+		sources = await scraperFetch<Array<{ id: string; name: string; meta?: SourceMeta }>>('/anime/sources');
 	} catch (error) {
 		console.warn('[Anime Sources] scraper list unavailable; using worker sources:', error);
 	}
@@ -133,24 +134,24 @@ export async function remoteAnimeSourceList(): Promise<Array<{ id: string; name:
 			workerSourceIds.map(async (id) => {
 				try {
 					const source = await getWorkerAnimeSource(id);
-					return { id, name: source.name };
+					return { id, name: source.name, meta: source.meta };
 				} catch (error) {
 					console.error(`[Anime Sources] worker source ${id} failed to load:`, error);
 					return null;
 				}
 			})
 		)
-	).filter((source): source is { id: string; name: string } => source !== null);
+	).filter((source): source is { id: string; name: string; meta?: SourceMeta } => source !== null);
 	if (sources.length === 0 && workerOnlySources.length === 0) {
 		throw new Error('No anime sources could be loaded from the scraper or worker.');
 	}
 	return [...sources, ...workerOnlySources];
 }
 
-export async function remoteNovelSourceList(): Promise<Array<{ id: string; name: string }>> {
-	let sources: Array<{ id: string; name: string }> = [];
+export async function remoteNovelSourceList(): Promise<Array<{ id: string; name: string; meta?: SourceMeta }>> {
+	let sources: Array<{ id: string; name: string; meta?: SourceMeta }> = [];
 	try {
-		sources = await scraperFetch<Array<{ id: string; name: string }>>('/novel/sources');
+		sources = await scraperFetch<Array<{ id: string; name: string; meta?: SourceMeta }>>('/novel/sources');
 	} catch (error) {
 		console.warn('[Novel Sources] scraper list unavailable; using worker sources:', error);
 	}
@@ -163,14 +164,14 @@ export async function remoteNovelSourceList(): Promise<Array<{ id: string; name:
 				.map(async (id) => {
 					try {
 						const source = await getWorkerSource(id);
-						return { id, name: source.name };
+						return { id, name: source.name, meta: source.meta };
 					} catch (error) {
 						console.error(`[Novel Sources] worker source ${id} failed to load:`, error);
 						return null;
 					}
 				})
 		)
-	).filter((source): source is { id: string; name: string } => source !== null);
+	).filter((source): source is { id: string; name: string; meta?: SourceMeta } => source !== null);
 
 	if (sources.length === 0 && workerOnlySources.length === 0) {
 		throw new Error('No novel sources could be loaded from the scraper or worker.');
@@ -178,17 +179,17 @@ export async function remoteNovelSourceList(): Promise<Array<{ id: string; name:
 	return [...sources, ...workerOnlySources];
 }
 
-export async function remoteMovieSourceList(): Promise<Array<{ id: string; name: string }>> {
+export async function remoteMovieSourceList(): Promise<Array<{ id: string; name: string; meta?: SourceMeta }>> {
 	if (cachedMovieSourceList && cachedMovieSourceList.expiresAt > Date.now()) {
 		return cachedMovieSourceList.sources;
 	}
 	if (pendingMovieSourceList) return pendingMovieSourceList;
 
 	pendingMovieSourceList = (async () => {
-		let sources: Array<{ id: string; name: string }> = [];
+		let sources: Array<{ id: string; name: string; meta?: SourceMeta }> = [];
 		let scraperAvailable = false;
 		try {
-			sources = await scraperFetch<Array<{ id: string; name: string }>>('/movie/sources');
+			sources = await scraperFetch<Array<{ id: string; name: string; meta?: SourceMeta }>>('/movie/sources');
 			if (sources.length === 0) throw new Error('Scraper returned an empty movie source list.');
 			scraperAvailable = true;
 		} catch (error) {

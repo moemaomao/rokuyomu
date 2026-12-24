@@ -28,6 +28,7 @@ import type {
 } from '../../types-anime';
 
 export class KissAnimeSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'kissanime';
 	name = 'KissAnime';
 	baseUrl = 'https://kissanime.org.ro';

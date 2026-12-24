@@ -18,6 +18,7 @@ import { fetchWithCf } from '../../../lib/fetchWithCf';
 const PER_PAGE = 24;
 
 export class DokirawSource extends BaseSource {
+	meta = { flag: 'jp', lang: 'JP', isR18: false };
 	id = 'dokiraw';
 	name = 'Dokiraw';
 	baseUrl = 'https://dokiraw.net';

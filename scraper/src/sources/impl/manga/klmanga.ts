@@ -3,6 +3,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class KlmangaSource extends BaseSource {
+	meta = { flag: 'jp', lang: 'JP', isR18: false };
 	id = 'klmanga';
 	name = 'KLManga';
 	baseUrl = 'https://klmanga.me';

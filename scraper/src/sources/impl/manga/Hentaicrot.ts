@@ -16,6 +16,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class HentaicrotSource extends BaseSource {
+	meta = { flag: 'id', lang: 'ID', isR18: true };
 	id = 'hentaicrot';
 	name = 'HentaiCrot';
 	baseUrl = 'https://hentaicrot.com';

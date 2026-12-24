@@ -12,6 +12,7 @@
 import { MadaraNovelSource } from '../../family/MadaraNovelSource';
 
 export class DuskBlossomsSource extends MadaraNovelSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'duskblossoms';
 	name = 'Dusk Blossoms';
 	baseUrl = 'https://duskblossoms.com';

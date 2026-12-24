@@ -26,6 +26,7 @@ import type {
 } from '../../types-anime';
 
 export class AnimePaheSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'animepahe';
 	name = 'AnimePahe';
 	baseUrl = 'https://animepahe.ch';

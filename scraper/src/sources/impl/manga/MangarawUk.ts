@@ -82,6 +82,7 @@ type ApiChapterDetail = {
 };
 
 export class MangarawUkSource extends BaseSource {
+	meta = { flag: 'jp', lang: 'JP', isR18: false };
 	id = 'mangarawuk';
 	name = 'Mangaraw UK';
 	baseUrl = 'https://mangaraw.co.uk';

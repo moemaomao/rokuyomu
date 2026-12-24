@@ -11,6 +11,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class WelomaSource extends BaseSource {
+	meta = { flag: 'jp', lang: 'JP', isR18: false };
 	id = 'weloma';
 	name = 'WeLoMa';
 	baseUrl = 'https://weloma.net';

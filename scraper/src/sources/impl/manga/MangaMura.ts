@@ -21,6 +21,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class MangaMuraSource extends BaseSource {
+	meta = { flag: 'jp', lang: 'JP', isR18: false };
 	id = 'mangamura';
 	name = 'MangaMura';
 	baseUrl = 'https://mangamura.me';

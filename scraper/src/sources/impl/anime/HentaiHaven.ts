@@ -40,6 +40,7 @@ const insecureAgent = new https.Agent({
 });
 
 export class HentaiHavenSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'hentaihaven';
 	name = 'HentaiHaven';
 	baseUrl = 'https://hentaihaven.xxx';

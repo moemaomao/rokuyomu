@@ -380,6 +380,7 @@ function extractIframeStreams($: cheerio.CheerioAPI, type: 'movie' | 'tv', tmdbI
 }
 
 export class CinebySource implements IMovieSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = SOURCE_ID;
 	name = SOURCE_NAME;
 	kind = 'movie' as const;

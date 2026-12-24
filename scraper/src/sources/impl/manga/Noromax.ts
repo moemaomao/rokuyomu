@@ -13,6 +13,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Manga } from '../../types-manga';
 
 export class NoromaxSource extends ThemesiaSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'noromax';
 	name = 'Noromax';
 	baseUrl = 'https://noromax02.my.id';

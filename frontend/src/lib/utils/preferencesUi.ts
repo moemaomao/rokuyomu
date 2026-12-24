@@ -1,5 +1,5 @@
 import { getPreferences, type AppPreferences, type GridSize } from '$lib/stores/preferences';
-import { getSourceMeta } from '$lib/utils/sourceMeta';
+import { getSourceMeta, type SourceWithMeta } from '$lib/utils/sourceMetadata';
 
 export function currentPrefs(): AppPreferences {
 	return getPreferences();
@@ -21,7 +21,7 @@ export function shouldHideBadge(
 	return Boolean(p.hideBadges?.[kind]);
 }
 
-export function shouldHideR18Source(sourceId: string, prefs?: AppPreferences): boolean {
+export function shouldHideR18Source(sourceId: string | SourceWithMeta, prefs?: AppPreferences): boolean {
 	const p = prefs ?? getPreferences();
 	if (!p.hideR18Sources) return false;
 	try {
@@ -31,7 +31,7 @@ export function shouldHideR18Source(sourceId: string, prefs?: AppPreferences): b
 	}
 }
 
-export function shouldBlurR18Cover(sourceId: string, prefs?: AppPreferences): boolean {
+export function shouldBlurR18Cover(sourceId: string | SourceWithMeta, prefs?: AppPreferences): boolean {
 	const p = prefs ?? getPreferences();
 	if (!p.blurR18Covers) return false;
 	try {
@@ -47,7 +47,7 @@ export function filterSourcesByR18Pref<T extends { id: string }>(
 ): T[] {
 	const p = prefs ?? getPreferences();
 	if (!p.hideR18Sources) return sources;
-	return sources.filter((s) => !shouldHideR18Source(s.id, p));
+	return sources.filter((s) => !shouldHideR18Source(s as T & SourceWithMeta, p));
 }
 
 export function r18CoverClass(sourceId: string, prefs?: AppPreferences): string {

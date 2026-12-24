@@ -62,6 +62,7 @@ function toStreamProxyUrl(
 }
 
 export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'animego';
 	name = 'AnimeGO';
 	baseUrl = 'https://animego.net';

@@ -116,6 +116,7 @@ function escapeHtml(s: string): string {
 }
 
 export class NovelsPyramidSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'novelspyramid';
 	name = 'Novels Pyramid';
 	baseUrl = BASE;

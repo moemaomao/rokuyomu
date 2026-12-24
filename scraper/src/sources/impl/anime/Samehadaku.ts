@@ -26,6 +26,7 @@ import type {
 } from '../../types-anime';
 
 export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'samehadaku';
 	name = 'Samehadaku';
 	baseUrl = 'https://v2.samehadaku.how';

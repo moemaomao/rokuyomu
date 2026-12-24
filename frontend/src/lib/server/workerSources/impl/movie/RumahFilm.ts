@@ -416,6 +416,7 @@ export class RumahFilmMovieSource implements IMovieSource {
 	name = SOURCE_NAME;
 	kind = 'movie' as const;
 	baseUrl = BASE;
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	supportsSearch = true;
 	supportsLatest = true;
 	supportsDownload = false;

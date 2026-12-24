@@ -195,10 +195,11 @@ export function getAllNovelSources(): IMangaSource[] {
 	return Object.values(novelSources);
 }
 
-export function getNovelSourceList(): Array<{ id: string; name: string }> {
+export function getNovelSourceList(): Array<{ id: string; name: string; meta?: import('../types-novel').SourceMeta }> {
 	return Object.values(novelSources).map((s) => ({
 		id: s.id,
-		name: s.name
+		name: s.name,
+		meta: s.meta
 	}));
 }
 

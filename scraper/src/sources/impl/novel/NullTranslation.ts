@@ -366,6 +366,7 @@ function escapeHtml(s: string): string {
 }
 
 export class NullTranslationSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'nulltranslation';
 	name = 'Null Translation';
 	baseUrl = BASE;

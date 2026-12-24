@@ -111,6 +111,7 @@ type NextData = {
 };
 
 export class MangarswSource extends BaseSource {
+	meta = { flag: 'jp', lang: 'JP', isR18: true };
 	id = 'mangarsw';
 	name = 'Mangarsw';
 	baseUrl = 'https://mangarsw.com';

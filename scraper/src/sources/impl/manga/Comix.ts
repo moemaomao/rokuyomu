@@ -22,6 +22,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class ComixSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'comix';
 	name = 'Comix';
 	baseUrl = 'https://comix.to';

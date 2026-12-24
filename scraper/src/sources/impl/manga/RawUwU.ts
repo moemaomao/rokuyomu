@@ -17,6 +17,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class RawUwUSource extends BaseSource {
+	meta = { flag: 'jp', lang: 'JP', isR18: false };
 	id = 'rawuwu';
 	name = 'RawUwU';
 	baseUrl = 'https://rawuwu.net';

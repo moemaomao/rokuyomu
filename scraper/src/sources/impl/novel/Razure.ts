@@ -113,6 +113,7 @@ function escapeHtml(s: string): string {
 }
 
 export class RazureSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'razure';
 	name = 'Razure';
 	baseUrl = BASE;

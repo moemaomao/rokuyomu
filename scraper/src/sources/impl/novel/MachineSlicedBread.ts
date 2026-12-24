@@ -153,6 +153,7 @@ type WpPost = {
 };
 
 export class MachineSlicedBreadSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'machineslicedbread';
 	name = 'Machine Sliced Bread';
 	baseUrl = BASE;

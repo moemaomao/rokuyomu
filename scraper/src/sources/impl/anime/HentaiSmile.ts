@@ -33,6 +33,7 @@ import type {
 const PER_PAGE_TARGET = 24;
 
 export class HentaiSmileSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'hentaismile';
 	name = 'HentaiSmile';
 	baseUrl = 'https://www.hentaismile.com';

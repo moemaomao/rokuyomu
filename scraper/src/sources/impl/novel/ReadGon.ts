@@ -93,6 +93,7 @@ function parseChapterNumber(text: string, href = ''): number {
 }
 
 export class ReadGonSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'readgon';
 	name = 'ReadGon';
 	baseUrl = BASE;

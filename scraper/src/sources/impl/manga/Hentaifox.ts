@@ -16,6 +16,7 @@ import type { Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class HentaifoxSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'hentaifox';
 	name = 'HentaiFox';
 	baseUrl = 'https://hentaifox.com';

@@ -6,6 +6,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
  * MangaCopy / 拷贝漫画 (mangacopy.com)
  */
 export class MangaCopySource extends BaseSource {
+	meta = { flag: 'cn', lang: 'CN', isR18: false };
 	id = 'mangacopy';
 	name = 'MangaCopy';
 	baseUrl = 'https://www.mangacopy.com';

@@ -178,6 +178,7 @@ function escapeHtml(s: string): string {
 }
 
 export class SaiHirotoSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'saihiroto';
 	name = 'SaiHiroto';
 	baseUrl = 'https://saihiroto.blogspot.com';

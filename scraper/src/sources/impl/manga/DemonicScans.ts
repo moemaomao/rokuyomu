@@ -22,6 +22,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class DemonicScansSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'demonicscans';
 	name = 'Demonic Scans';
 	baseUrl = 'https://demonicscans.org';

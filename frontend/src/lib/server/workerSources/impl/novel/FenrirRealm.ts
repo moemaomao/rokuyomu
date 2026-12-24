@@ -186,6 +186,7 @@ type ApiChapter = {
 };
 
 export class FenrirRealmSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'fenrirealm';
 	name = 'Fenrir Realm';
 	baseUrl = BASE;

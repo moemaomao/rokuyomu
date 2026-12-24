@@ -173,6 +173,7 @@ function parseRelativeDate(text: string): string | undefined {
 }
 
 export class FreeWebNovelSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'freewebnovel';
 	name = 'FreeWebNovel';
 	baseUrl = BASE;

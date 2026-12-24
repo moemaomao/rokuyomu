@@ -15,6 +15,7 @@ import { MadaraSource } from '../../family/MadaraSource';
 import type { Manga } from '../../types-manga';
 
 export class SiikomikSource extends MadaraSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'siikomik';
 	name = 'Siikomik';
 	baseUrl = 'https://siikomik.id';

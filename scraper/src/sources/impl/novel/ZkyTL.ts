@@ -204,6 +204,7 @@ function isNovelIndexPath(path: string): boolean {
 }
 
 export class ZkyTLSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'zkytl';
 	name = 'Zky Translates';
 	baseUrl = 'https://zkytl.wordpress.com';

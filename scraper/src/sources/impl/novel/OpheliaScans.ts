@@ -61,6 +61,7 @@ function decodeFlightString(s: string): string {
 }
 
 export class OpheliaScansSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'opheliascans';
 	name = 'OpheliaScans';
 	baseUrl = BASE;

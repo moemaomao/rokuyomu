@@ -104,6 +104,7 @@ function isChapterPath(path: string): boolean {
 }
 
 export class KaysTLsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'kaystls';
 	name = "Kay's Translations";
 	baseUrl = BASE;

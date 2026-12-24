@@ -12,6 +12,7 @@
 import { MadaraNovelSource } from '../../family/MadaraNovelSource';
 
 export class NoiceTranslationsSource extends MadaraNovelSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'noicetranslations';
 	name = 'Noice Translations';
 	baseUrl = 'https://noicetranslations.com';

@@ -25,6 +25,7 @@ import { fetchWithCf } from '../../../lib/fetchWithCf';
 import * as cheerio from 'cheerio';
 
 export class ArtLapsaSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'artlapsa';
 	name = 'Art Lapsa';
 	baseUrl = 'https://artlapsa.com';

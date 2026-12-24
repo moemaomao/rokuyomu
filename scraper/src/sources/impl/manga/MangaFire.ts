@@ -24,6 +24,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class MangaFireSource extends BaseSource {
+	meta = { flag: 'un', lang: 'Multi', isR18: false };
 	id = 'mangafire';
 	name = 'MangaFire';
 	baseUrl = 'https://mangafire.to';

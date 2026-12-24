@@ -97,6 +97,7 @@ function parseRelativeDate(text: string): number | undefined {
 }
 
 export class MzNovelsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'mznovels';
 	name = 'MZ Novels';
 	baseUrl = BASE;

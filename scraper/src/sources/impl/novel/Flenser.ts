@@ -103,6 +103,7 @@ function seriesFolder(seriesId: string): string {
 }
 
 export class FlenserSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true, isGL: true };
 	id = 'flenser';
 	name = 'Flenser';
 	baseUrl = 'https://flenser-tl.nz';

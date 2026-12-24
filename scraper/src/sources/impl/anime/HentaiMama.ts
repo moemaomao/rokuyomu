@@ -32,6 +32,7 @@ import type {
 const PER_PAGE = 24;
 
 export class HentaiMamaSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'hentaimama';
 	name = 'HentaiMama';
 	baseUrl = 'https://hentaimama.io';

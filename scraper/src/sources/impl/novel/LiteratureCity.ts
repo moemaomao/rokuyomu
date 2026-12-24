@@ -200,6 +200,7 @@ function isLockedChapterClass(className: string): boolean {
 }
 
 export class LiteratureCitySource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'literaturecity';
 	name = 'Literature City';
 	baseUrl = 'https://literaturecity.com';

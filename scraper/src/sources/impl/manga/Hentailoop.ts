@@ -16,6 +16,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Manga, MangaDetails } from '../../types-manga';
 
 export class HentailoopSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'hentailoop';
 	name = 'HentaiLoop';
 	baseUrl = 'https://hentailoop.com';

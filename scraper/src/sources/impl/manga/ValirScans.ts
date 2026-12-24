@@ -20,6 +20,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import { fetchWithCf } from '../../../lib/fetchWithCf';
 
 export class ValirScansSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'valirscans';
 	name = 'ValirScans';
 	baseUrl = 'https://valirscans.org';

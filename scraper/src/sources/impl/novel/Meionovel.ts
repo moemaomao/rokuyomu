@@ -13,6 +13,7 @@
 import { MadaraNovelSource } from '../../family/MadaraNovelSource';
 
 export class MeionovelSource extends MadaraNovelSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'meionovel';
 	name = 'MeioNovel';
 	baseUrl = 'https://meionovels.com';

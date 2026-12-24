@@ -20,6 +20,7 @@ import { fetchWithCf } from '../../../lib/fetchWithCf';
 const PER_PAGE = 24;
 
 export class MomongaSource extends BaseSource {
+	meta = { flag: 'jp', lang: 'JP', isR18: true };
 	id = 'momonga';
 	name = 'momon:GA';
 	baseUrl = 'https://momon-ga.la';

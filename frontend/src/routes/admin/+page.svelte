@@ -6,7 +6,7 @@
 	import { auth, db } from '$lib/firebase';
 	import { collection, getDocs, query, orderBy, limit } from 'firebase/firestore';
 	import { isBrokenSource } from '$lib/stores/brokenSources.svelte';
-	import { groupSourcesByLang, LANG_LABELS, getSourceMeta } from '$lib/utils/sourceMeta';
+	import { groupSourcesByLang, LANG_LABELS, getSourceMeta } from '$lib/utils/sourceMetadata';
 	import {
 		Shield,
 		Eye,
@@ -1333,7 +1333,7 @@
 									{#each items as s (s.id)}
 										{@const reports = reportCount(s.id)}
 										{@const broken = hasReport(s.id)}
-										{@const meta = getSourceMeta(s.id)}
+										{@const meta = getSourceMeta(s)}
 										{@const h = healthBadge(healthMap[s.id])}
 										<tr
 											class="bg-white transition hover:bg-zinc-50 dark:bg-zinc-950/40 dark:hover:bg-zinc-900/60

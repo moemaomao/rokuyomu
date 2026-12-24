@@ -18,6 +18,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class HentaiPawSource extends BaseSource {
+	meta = { flag: 'jp', lang: 'JP', isR18: true };
 	id = 'hentaipaw';
 	name = 'HentaiPaw';
 	baseUrl = 'https://ja.hentaipaw.com';

@@ -3,6 +3,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class LuvyaaSource extends BaseSource {
+	meta = { flag: 'id', lang: 'ID', isR18: true };
 	id = 'luvyaa';
 	name = 'Luvyaa';
 	baseUrl = 'https://v5.luvyaa.co';

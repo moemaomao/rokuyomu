@@ -200,6 +200,7 @@ function contentHtmlToParagraphs(html: string): string[] {
 }
 
 export class MilousArchiveSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'milousarchive';
 	name = "Milou's Archive";
 	baseUrl = BASE;

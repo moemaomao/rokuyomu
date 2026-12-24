@@ -29,6 +29,7 @@ import type {
 const PER_PAGE_TARGET = 24;
 
 export class AnimekuSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'animeku';
 	name = 'AnimeKU';
 	baseUrl = 'https://animeku.im';

@@ -123,6 +123,7 @@ function isBlockedHtml(status: number, html: string): boolean {
 }
 
 export class CrimsonScrollsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'crimsonscrolls';
 	name = 'CrimsonScrolls';
 	baseUrl = BASE;

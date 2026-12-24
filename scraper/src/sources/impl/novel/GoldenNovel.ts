@@ -74,6 +74,7 @@ function extractChapterNum(text: string): number | undefined {
 }
 
 export class GoldenNovelSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'goldennovel';
 	name = 'GoldenNovel';
 	baseUrl = 'https://goldennovel.com';

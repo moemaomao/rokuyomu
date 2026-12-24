@@ -13,6 +13,7 @@ import * as cheerio from 'cheerio';
 
 
 export class KomikuSource extends BaseSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'komiku';
 	name = 'Komiku';
 	baseUrl = 'https://komiku.org';

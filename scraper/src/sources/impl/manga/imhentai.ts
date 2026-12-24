@@ -12,6 +12,7 @@ import type { Manga, MangaDetails } from '../../types-manga';
 import https from 'node:https';
 
 export class ImhentaiSource extends BaseSource {
+	meta = { flag: 'un', lang: 'Multi', isR18: true };
 	id = 'imhentai';
 	name = 'ImHentai';
 	baseUrl = 'https://imhentai.to';

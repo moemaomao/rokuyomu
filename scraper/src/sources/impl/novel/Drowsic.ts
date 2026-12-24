@@ -168,6 +168,7 @@ function imgFromEl($: cheerio.CheerioAPI, el: cheerio.Cheerio<any>): string {
 }
 
 export class DrowsicSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'drowsic';
 	name = 'Drowsic';
 	baseUrl = BASE;

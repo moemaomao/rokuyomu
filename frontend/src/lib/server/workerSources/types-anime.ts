@@ -1,3 +1,12 @@
+export type SourceMeta = {
+	flag: 'jp' | 'gb' | 'id' | 'es' | 'cn' | 'ru' | 'un' | 'kr' | 'tw' | 'hk' | 'th' | 'vn' | 'ph' | 'my' | 'sg' | 'in' | 'fr' | 'de' | 'it' | 'pt' | 'br' | 'pl' | 'nl' | 'tr' | 'ua' | 'ar' | 'ir' | string;
+	lang: 'JP' | 'EN' | 'ID' | 'ES' | 'CN' | 'RU' | 'Multi' | 'KR' | 'TW' | 'HK' | 'TH' | 'VN' | 'PH' | 'MY' | 'SG' | 'IN' | 'FR' | 'DE' | 'IT' | 'PT' | 'BR' | 'PL' | 'NL' | 'TR' | 'UA' | 'AR' | 'IR' | 'Other' | string;
+	isR18?: boolean;
+	isGL?: boolean;
+	isBL?: boolean;
+	isError?: boolean;
+};
+
 export interface Anime {
 	id: string;
 	title: string;
@@ -49,6 +58,7 @@ export interface IAnimeSource {
 	id: string;
 	name: string;
 	baseUrl: string;
+	meta?: SourceMeta;
 	getLatestAnime(page: number, opts?: { type?: string }): Promise<Anime[]>;
 	searchAnime(
 		query: string,

@@ -6,6 +6,7 @@ import { ApiJsonSource } from '../../family/ApiJsonSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class Klz9Source extends ApiJsonSource {
+	meta = { flag: 'jp', lang: 'JP', isR18: false };
 	id = 'klz9';
 	name = 'KLZ9';
 	baseUrl = 'https://klz9.com';

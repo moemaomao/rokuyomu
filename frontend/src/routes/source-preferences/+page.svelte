@@ -19,7 +19,7 @@
 		type HomeLayout
 	} from '$lib/stores/preferredSources';
 	import { setMultiMode } from '$lib/stores/impl';
-	import { getSourceMeta, groupSourcesByLang, LANG_LABELS } from '$lib/utils/sourceMeta';
+	import { getSourceMeta, groupSourcesByLang, LANG_LABELS } from '$lib/utils/sourceMetadata';
 	import { isBrokenSource } from '$lib/stores/brokenSources.svelte';
 	import { isNsfwConfirmed, setNsfwConfirmed } from '$lib/utils/nsfw';
 	import type { PageData } from './$types';
@@ -125,7 +125,8 @@
 			saved = false;
 			return;
 		}
-		const meta = getSourceMeta(id);
+		const source = filteredSources.find((item) => item.id === id);
+		const meta = getSourceMeta(source ?? id);
 		if (meta.isR18 && !isNsfwConfirmed()) {
 			pendingR18Id = id;
 			showAgeGate = true;
@@ -361,7 +362,7 @@
 					</h2>
 					<div class="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
 						{#each items as src (src.id)}
-							{@const meta = getSourceMeta(src.id)}
+							{@const meta = getSourceMeta(src)}
 							{@const active = preferred.includes(src.id)}
 							{@const disabled = atLimit && !active}
 							<button

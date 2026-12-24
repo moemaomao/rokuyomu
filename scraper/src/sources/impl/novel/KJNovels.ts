@@ -89,6 +89,7 @@ function extractCover(html: string, $?: any): string {
 }
 
 export class KJNovelsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'kjnovels';
 	name = 'KJNovels';
 	baseUrl = BASE;

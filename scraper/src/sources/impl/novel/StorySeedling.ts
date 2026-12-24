@@ -147,6 +147,7 @@ type SsTocItem = {
 };
 
 export class StorySeedlingSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'storyseedling';
 	name = 'Story Seedling';
 	baseUrl = 'https://storyseedling.com';

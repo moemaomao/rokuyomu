@@ -13,6 +13,7 @@ import type {
 import type { Manga, MangaDetails } from '../../types-manga.js';
 
 export class Noveltoon extends BaseSource implements INovelSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'noveltoon';
 	name = 'Noveltoon';
 	baseUrl = 'https://www.noveltoon.mobi';

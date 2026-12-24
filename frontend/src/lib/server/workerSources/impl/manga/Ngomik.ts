@@ -16,6 +16,7 @@
 import { ThemesiaSource } from '../../family/ThemesiaSource';
 
 export class NgomikSource extends ThemesiaSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'ngomik';
 	name = 'Ngomik';
 	baseUrl = 'https://02.ngomik.cc';

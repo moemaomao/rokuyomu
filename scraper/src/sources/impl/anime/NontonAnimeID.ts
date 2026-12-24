@@ -29,6 +29,7 @@ import type {
 } from '../../types-anime';
 
 export class NontonAnimeIDSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'nontonanimeid';
 	name = 'NontonAnimeID';
 	baseUrl = 'https://s13.nontonanimeid.boats';

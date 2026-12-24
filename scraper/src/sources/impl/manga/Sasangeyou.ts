@@ -13,6 +13,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Manga } from '../../types-manga';
 
 export class SasangeyouSource extends ThemesiaSource {
+	meta = { flag: 'id', lang: 'ID', isR18: true };
 	id = 'sasangeyou';
 	name = 'Sasangeyou';
 	baseUrl = 'https://sasangeyou.net';

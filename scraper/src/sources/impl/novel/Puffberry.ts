@@ -117,6 +117,7 @@ function isChapterPath(id: string): boolean {
 }
 
 export class PuffberrySource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true, isBL: true };
 	id = 'puffberry';
 	name = 'Puffberry';
 	baseUrl = BASE;

@@ -48,6 +48,7 @@ function textToHtml(text: string): string {
 }
 
 export class GenesisStudioSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'genesistudio';
 	name = 'GenesisStudio';
 	baseUrl = BASE;

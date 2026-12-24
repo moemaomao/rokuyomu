@@ -15,6 +15,7 @@
 import { ThemesiaSource } from '../../family/ThemesiaSource';
 
 export class MangasusuSource extends ThemesiaSource {
+	meta = { flag: 'id', lang: 'ID', isR18: true };
 	id = 'mangasusu';
 	name = 'Mangasusu';
 	baseUrl = 'https://mangasusuku.com';

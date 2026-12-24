@@ -117,6 +117,7 @@ function formatDate(iso?: string | null): string | undefined {
 }
 
 export class WordExcerptSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'wordexcerpt';
 	name = 'WordExcerpt';
 	baseUrl = 'https://wordexcerpt.com';

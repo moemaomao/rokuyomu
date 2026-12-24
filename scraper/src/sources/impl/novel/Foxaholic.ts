@@ -15,6 +15,7 @@
 import { MadaraNovelSource } from '../../family/MadaraNovelSource';
 
 export class FoxaholicSource extends MadaraNovelSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'foxaholic';
 	name = 'Foxaholic';
 	baseUrl = 'https://www.foxaholic.com';

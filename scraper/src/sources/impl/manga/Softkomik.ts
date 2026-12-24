@@ -20,6 +20,7 @@ interface SoftkomikPageData {
 }
 
 export class SoftkomikSource extends BaseSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'softkomik';
 	name = 'Softkomik';
 	baseUrl = 'https://softkomik.co';

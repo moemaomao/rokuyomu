@@ -450,6 +450,7 @@ function mapWpPosts(
 }
 
 export class NontonGoMovieSource implements IMovieSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
   id = 'nontongo';
   name = 'NontonGo';
   kind = 'movie' as const;

@@ -215,6 +215,7 @@ function extractChapterHtml(html: string): string {
 }
 
 export class ZeusTranslationsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'zeustranslations';
 	name = 'Zeus Translations';
 	baseUrl = BASE;

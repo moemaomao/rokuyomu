@@ -98,6 +98,7 @@ function mapNovel(n: any, sourceId: string, latestChapter?: number): Manga | nul
 }
 
 export class SekaiTranslationsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'sekaitranslations';
 	name = 'SekaiTranslations';
 	baseUrl = SITE;

@@ -20,6 +20,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class MangaKakalotSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'mangakakalot';
 	name = 'MangaKakalot';
 	baseUrl = 'https://www.mangakakalove.com';

@@ -73,6 +73,7 @@ export class SakuranovelSource extends BaseSource {
 	id = 'sakuranovel';
 	name = 'Sakuranovel';
 	baseUrl = 'https://sakuranovel.id';
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 
 	/**
 	 * Latest list for homepage.

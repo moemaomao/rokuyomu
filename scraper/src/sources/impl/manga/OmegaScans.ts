@@ -12,6 +12,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class OmegaScansSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'omegascans';
 	name = 'Omega Scans';
 	baseUrl = 'https://omegascans.org';

@@ -27,6 +27,7 @@ import type {
 } from '../../types-anime';
 
 export class AnimeindoSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'animeindo';
 	name = 'Animeindo';
 	baseUrl = 'https://anime-indo.lol';

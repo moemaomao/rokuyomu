@@ -14,6 +14,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class MangaBatsComSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'mangabatscom';
 	name = 'MangaBats.com';
 	baseUrl = 'https://www.mangabats.com';

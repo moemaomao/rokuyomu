@@ -151,6 +151,7 @@ function isSeriesPath(path: string): boolean {
 }
 
 export class TigerTranslationsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'tigertranslations';
 	name = 'Tiger Translations';
 	baseUrl = BASE;

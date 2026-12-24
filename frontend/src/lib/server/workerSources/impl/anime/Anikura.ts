@@ -53,6 +53,7 @@ type CardInfo = {
 };
 
 export class AnikuraSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'anikura';
 	name = 'Anikura';
 	baseUrl = 'https://anikura.club';

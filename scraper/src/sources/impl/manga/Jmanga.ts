@@ -12,6 +12,7 @@ import * as cheerio from 'cheerio';
 import { fetchWithCf } from '../../../lib/fetchWithCf';
 
 export class JmangaSource extends BaseSource {
+	meta = { flag: 'jp', lang: 'JP', isR18: false };
 	id = 'jmanga';
 	name = 'JManga';
 	baseUrl = 'https://jmanga.gripe';

@@ -94,6 +94,7 @@ function storyIdFromHref(href: string): string | null {
 }
 
 export class LittlePandaTranslationsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'littlepandatranslations';
 	name = 'Little Panda Translations';
 	baseUrl = BASE;

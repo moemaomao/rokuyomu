@@ -10,6 +10,7 @@ import type { Manga, MangaDetails, Chapter } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class ZonaTmoSource extends BaseSource {
+	meta = { flag: 'es', lang: 'ES', isR18: false };
 	id = 'zonatmo';
 	name = 'ZonaTMO';
 	baseUrl = 'https://zonatmo.org';

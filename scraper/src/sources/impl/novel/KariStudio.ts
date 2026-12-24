@@ -157,6 +157,7 @@ function cleanTitle(raw: string): string {
 }
 
 export class KariStudioSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'karistudio';
 	name = 'Kari Studio';
 	baseUrl = 'https://karistudio.com';

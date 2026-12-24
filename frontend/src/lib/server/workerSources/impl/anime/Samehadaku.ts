@@ -29,6 +29,7 @@ export class SamehadakuSource extends BaseAnimeSource implements IAnimeSource {
 	id = 'samehadaku';
 	name = 'Samehadaku';
 	baseUrl = 'https://v2.samehadaku.how';
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 
 	private absUrl(url: string): string {
 		if (!url) return '';

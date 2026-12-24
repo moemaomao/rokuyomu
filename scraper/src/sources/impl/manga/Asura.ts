@@ -14,6 +14,7 @@ import type { Manga, MangaDetails, Chapter } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class AsuraSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'asura';
 	name = 'Asura Scans';
 	baseUrl = 'https://asurascans.com';

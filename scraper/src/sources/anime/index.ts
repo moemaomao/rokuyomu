@@ -111,6 +111,6 @@ export function getAllAnimeSources(): IAnimeSource[] {
 	return Object.values(animeSources);
 }
 
-export function getAnimeSourceList(): Array<{ id: string; name: string }> {
-	return getAllAnimeSources().map(({ id, name }) => ({ id, name }));
+export function getAnimeSourceList(): Array<{ id: string; name: string; meta?: import('../types-anime').SourceMeta }> {
+	return getAllAnimeSources().map(({ id, name, meta }) => ({ id, name, meta }));
 }

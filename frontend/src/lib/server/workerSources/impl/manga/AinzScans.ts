@@ -9,6 +9,7 @@ export class AinzScansSource extends ApiJsonSource {
 	id = 'ainzscans';
 	name = 'Ainz Scans';
 	baseUrl = 'https://v3.ainzscans01.com';
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	protected apiBase = 'https://v3.ainzscans01.com';
 	protected perPage = 24;
 

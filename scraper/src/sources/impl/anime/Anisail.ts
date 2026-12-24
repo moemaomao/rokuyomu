@@ -23,6 +23,7 @@ import type {
 } from '../../types-anime';
 
 export class AnisailSource extends BaseAnimeSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'anisail';
 	name = 'Anisail';
 	baseUrl = 'https://anisail.com';

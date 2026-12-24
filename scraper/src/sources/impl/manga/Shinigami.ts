@@ -6,6 +6,7 @@ import { ApiJsonSource } from '../../family/ApiJsonSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class ShinigamiSource extends ApiJsonSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'shinigami';
 	name = 'Shinigami';
 	baseUrl = 'https://app.shinigami.asia';

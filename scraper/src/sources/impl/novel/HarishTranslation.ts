@@ -83,6 +83,7 @@ function isChapterPath(path: string): boolean {
 }
 
 export class HarishTranslationSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'harishtranslation';
 	name = 'Harish Translation';
 	baseUrl = BASE;

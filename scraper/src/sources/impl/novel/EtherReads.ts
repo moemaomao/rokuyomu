@@ -20,6 +20,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Manga } from '../../types-manga';
 
 export class EtherReadsSource extends ThemesiaSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'etherreads';
 	name = 'EtherReads';
 	baseUrl = 'https://etherreads.com';

@@ -87,6 +87,7 @@ function normalizeStatus(raw: string): string {
 }
 
 export class SkyNovelVaultSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'skynovelvault';
 	name = 'SkyNovel Vault';
 	baseUrl = BASE;

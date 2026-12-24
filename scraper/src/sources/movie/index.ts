@@ -83,6 +83,6 @@ export function getAllMovieSources(): IMovieSource[] {
 	return Object.values(movieSources);
 }
 
-export function getMovieSourceList(): Array<{ id: string; name: string }> {
-	return getAllMovieSources().map(({ id, name }) => ({ id, name }));
+export function getMovieSourceList(): Array<{ id: string; name: string; meta?: import('../types-movie').SourceMeta }> {
+	return getAllMovieSources().map(({ id, name, meta }) => ({ id, name, meta }));
 }

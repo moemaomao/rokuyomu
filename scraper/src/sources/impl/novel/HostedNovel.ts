@@ -79,6 +79,7 @@ function isChapterPath(path: string): boolean {
 }
 
 export class HostedNovelSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'hostednovel';
 	name = 'Hosted Novel';
 	baseUrl = 'https://hostednovel.com';

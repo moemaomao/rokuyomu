@@ -76,6 +76,7 @@ function pickTitle(t: any): string {
 }
 
 export class AniwaveCxSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'aniwavecx';
 	name = 'Aniwave.cx';
 	baseUrl = DEFAULT_BASE;

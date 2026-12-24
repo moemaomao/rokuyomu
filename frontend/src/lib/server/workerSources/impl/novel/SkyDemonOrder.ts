@@ -129,6 +129,7 @@ function shortChapterTitle(num: number, raw?: string): string {
 }
 
 export class SkyDemonOrderSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'skydemonorder';
 	name = 'Sky Demon Order';
 	baseUrl = BASE;

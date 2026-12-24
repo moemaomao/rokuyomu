@@ -19,6 +19,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class PixHentaiSource extends BaseSource {
+	meta = { flag: 'id', lang: 'ID', isR18: true };
 	id = 'pixhentai';
 	name = 'PixHentai';
 	baseUrl = 'https://pixhentai.com';

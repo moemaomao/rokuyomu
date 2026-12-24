@@ -84,6 +84,7 @@ type ApiEpisode = {
 };
 
 export class ReanimeSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'reanime';
 	name = 'Reanime';
 	baseUrl = 'https://reanime.cz';

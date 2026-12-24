@@ -85,6 +85,7 @@ type ServerRow = {
 };
 
 export class KaaSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'kaa';
 	name = 'KickAssAnime';
 	baseUrl = 'https://kaa.lt';

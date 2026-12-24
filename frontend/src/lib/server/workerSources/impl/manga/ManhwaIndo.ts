@@ -21,6 +21,7 @@ type AgcChapter = {
 };
 
 export class ManhwaIndoSource extends ThemesiaSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'manhwaindo';
 	name = 'ManhwaIndo';
 	baseUrl = 'https://www.manhwaindo.my';

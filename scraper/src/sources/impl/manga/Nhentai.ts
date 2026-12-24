@@ -12,6 +12,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Manga, MangaDetails } from '../../types-manga';
 
 export class NhentaiSource extends BaseSource {
+	meta = { flag: 'un', lang: 'Multi', isR18: true };
 	id = 'nhentai';
 	name = 'nhentai.net';
 	baseUrl = 'https://nhentai.net';

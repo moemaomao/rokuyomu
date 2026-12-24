@@ -71,6 +71,7 @@ function isChapterPath(path: string): boolean {
 }
 
 export class MochiStarSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'mochistar';
 	name = 'MochiStar';
 	baseUrl = BASE;

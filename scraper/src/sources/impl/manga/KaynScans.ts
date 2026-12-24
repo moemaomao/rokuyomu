@@ -16,6 +16,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class KaynScansSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'kaynscans';
 	name = 'Kayn Scans';
 	baseUrl = 'https://kaynscans.com';

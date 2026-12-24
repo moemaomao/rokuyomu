@@ -15,6 +15,7 @@ import { MadaraSource } from '../../family/MadaraSource';
 import type { Manga } from '../../types-manga';
 
 export class MgkomikSource extends MadaraSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'mgkomik';
 	name = 'MGKomik';
 	baseUrl = 'https://web1.mgkomik.cc';

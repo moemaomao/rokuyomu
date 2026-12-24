@@ -41,6 +41,7 @@ import type {
 } from '../../types-anime';
 
 export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'kuramanime';
 	name = 'Kuramanime';
 	baseUrl = 'https://v21.kuramanime.bet';

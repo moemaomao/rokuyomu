@@ -151,6 +151,7 @@ function seriesPathFromLink(link: string, slug?: string): string {
 }
 
 export class DragonholicSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true, isBL: true };
 	id = 'dragonholic';
 	name = 'Dragonholic';
 	baseUrl = 'https://dragonholictranslations.com';

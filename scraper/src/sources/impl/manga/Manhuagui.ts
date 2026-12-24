@@ -21,6 +21,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class ManhuaguiSource extends BaseSource {
+	meta = { flag: 'cn', lang: 'CN', isR18: false };
 	id = 'manhuagui';
 	name = 'Manhuagui';
 	baseUrl = 'https://www.manhuagui.com';

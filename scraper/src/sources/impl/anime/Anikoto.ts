@@ -30,6 +30,7 @@ import type {
 const PER_PAGE_TARGET = 24;
 
 export class AnikotoSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'anikoto';
 	name = 'Anikoto';
 	baseUrl = 'https://anikoto.cz';

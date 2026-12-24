@@ -29,6 +29,7 @@ import type {
 const PER_PAGE_TARGET = 24;
 
 export class AnichinSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'anichin';
 	name = 'Anichin';
 	baseUrl = 'https://anichin.moe';

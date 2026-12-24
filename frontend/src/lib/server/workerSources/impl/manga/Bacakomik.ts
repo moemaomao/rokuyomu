@@ -15,6 +15,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class BacaKomikSource extends BaseSource {
+	meta = { flag: 'id', lang: 'ID', isR18: true };
 	id = 'bacakomik';
 	name = 'BacaKomik';
 	baseUrl = 'https://bacakomik.pics';

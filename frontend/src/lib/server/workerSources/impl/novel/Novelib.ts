@@ -72,6 +72,7 @@ function shortChapterTitle(number: number, raw?: string): string {
 }
 
 export class NovelibSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'novelib';
 	name = 'Novelib';
 	baseUrl = 'https://novelib.com';

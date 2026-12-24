@@ -91,6 +91,7 @@ function rscField(html: string, key: string): string {
 }
 
 export class NightjarReadsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'nightjarreads';
 	name = 'NightjarReads';
 	baseUrl = BASE;

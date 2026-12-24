@@ -12,6 +12,7 @@
 import { MadaraSource } from '../../family/MadaraSource';
 
 export class KSGroupScansSource extends MadaraSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'ksgroupscans';
 	name = 'KS Group Scans';
 	baseUrl = 'https://ksgroupscans.com';

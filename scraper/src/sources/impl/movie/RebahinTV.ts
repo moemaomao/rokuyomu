@@ -377,6 +377,7 @@ function mergeTitles(primary: MovieTitle[], secondary: MovieTitle[], limit = PAG
 // ── source ─────────────────────────────────────────────────────────────────
 
 export class RebahinTVSource implements IMovieSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = SOURCE_ID;
 	name = SOURCE_NAME;
 	kind = 'movie' as const;

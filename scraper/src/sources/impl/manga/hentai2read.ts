@@ -2,6 +2,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Manga, MangaDetails } from '../../types-manga';
 
 export class Hentai2readSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
     id = 'hentai2read';
     name = 'Hentai2Read';
     baseUrl = 'https://hentai2read.com';

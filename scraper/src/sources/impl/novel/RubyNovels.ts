@@ -115,6 +115,7 @@ function isPremiumHtml(html: string): boolean {
 const SKIP_AUTHOR = /^(ruby|ruby\s*novels?|atlas\s*haven|atlas|wahab|red\s*rose|admin|martin)$/i;
 
 export class RubyNovelsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'rubynovels';
 	name = 'Ruby Novels';
 	baseUrl = 'https://rubynovels.com';

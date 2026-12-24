@@ -15,6 +15,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Manga } from '../../types-manga';
 
 export class MadaraScansSource extends ThemesiaSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'madarascans';
 	name = 'MadaraScans';
 	baseUrl = 'https://madarascans.org';

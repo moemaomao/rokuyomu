@@ -98,6 +98,7 @@ function parseChapterNumber(text: string): number {
 }
 
 export class XianhuaTalesSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'xianhuatales';
 	name = 'XianhuaTales';
 	baseUrl = BASE;

@@ -16,6 +16,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Manga } from '../../types-manga';
 
 export class TransweaverSource extends ThemesiaSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true, isBL: true };
 	id = 'transweaver';
 	name = 'Transweaver';
 	baseUrl = 'https://transweaver.com';

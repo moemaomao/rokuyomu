@@ -34,6 +34,7 @@ const PER_PAGE_TARGET = 24;
 const DEFAULT_BASE = 'https://aniwave.so';
 
 export class AniwaveSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'aniwave';
 	name = 'Aniwave';
 	baseUrl = DEFAULT_BASE;

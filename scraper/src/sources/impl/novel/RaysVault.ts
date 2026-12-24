@@ -95,6 +95,7 @@ function slugFromSeriesPath(path: string): string {
 }
 
 export class RaysVaultSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'raysvault';
 	name = "Ray's Vault";
 	baseUrl = BASE;

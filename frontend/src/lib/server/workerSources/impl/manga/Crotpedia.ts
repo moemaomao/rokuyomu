@@ -3,6 +3,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class CrotpediaSource extends BaseSource {
+	meta = { flag: 'id', lang: 'ID', isR18: true };
 	id = 'crotpedia';
 	name = 'CrotPedia';
 	baseUrl = 'https://crotpedia.net';

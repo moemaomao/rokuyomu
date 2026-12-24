@@ -119,6 +119,7 @@ type ApiChapterRow = {
 };
 
 export class WeTriedTLsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'wetriedtls';
 	name = 'We Tried TLs';
 	baseUrl = SITE;

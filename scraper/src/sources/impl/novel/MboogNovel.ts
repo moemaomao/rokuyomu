@@ -154,6 +154,7 @@ function textToHtml(text: string): string {
 }
 
 export class MboogNovelSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'mboognovel';
 	name = 'MboogNovel';
 	baseUrl = BASE;

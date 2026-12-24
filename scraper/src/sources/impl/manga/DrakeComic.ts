@@ -20,6 +20,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import { fetchWithCf } from '../../../lib/fetchWithCf';
 
 export class DrakeComicSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'drakecomic';
 	name = 'DrakeComic';
 	baseUrl = 'https://drakecomic.net';

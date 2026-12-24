@@ -6,7 +6,7 @@
 	import { onMount } from 'svelte';
 	import { ChevronLeft, ChevronRight, Loader2, ArrowRight } from 'lucide-svelte';
 	import BrowseHeader from '$lib/components/BrowseHeader.svelte';
-	import { getSourceMeta } from '$lib/utils/sourceMeta';
+	import { getSourceMeta } from '$lib/utils/sourceMetadata';
 	import { isNsfwConfirmed, setNsfwConfirmed } from '$lib/utils/nsfw';
 	import { getLastSourceForKind, setImpl, type ContentKind } from '$lib/stores/impl';
 	import { browser } from '$app/environment';
@@ -63,6 +63,16 @@
 	let novelSources = $derived(pageData.novelSources ?? []);
 	let searchQueryOverride = $state<string | null>(null);
 	let searchQuery = $derived(searchQueryOverride ?? pageData.searchQuery);
+	function sourceWithMeta(id: string) {
+		const clean = id.toLowerCase();
+		return (
+			sources.find((source) => source.id.toLowerCase() === clean) ??
+			animeSources.find((source) => source.id.toLowerCase() === clean) ??
+			movieSources.find((source) => source.id.toLowerCase() === clean) ??
+			novelSources.find((source) => source.id.toLowerCase() === clean) ??
+			clean
+		);
+	}
 	let isMultiOverride = $state<boolean | null>(null);
 	let isMulti = $derived(isMultiOverride ?? (pageData.isMulti ?? false));
 	let preferredSources = $derived(pageData.preferredSources ?? []);
@@ -409,7 +419,7 @@
 
 	function checkR18Gate() {
 		const src = currentSource || '';
-		if (src && getSourceMeta(src).isR18 && !isNsfwConfirmed()) {
+		if (src && getSourceMeta(sourceWithMeta(src)).isR18 && !isNsfwConfirmed()) {
 			nsfwBlocked = true;
 			showAgeGate = true;
 		} else {
@@ -880,7 +890,7 @@
 
 	function cardLanguageFlag(manga: PageData['mangas'][number]): string {
 		return isAnimeSource(manga.sourceId)
-			? getSourceMeta(manga.sourceId).flag
+			? getSourceMeta(sourceWithMeta(manga.sourceId)).flag
 			: listChapterFlag(manga.lang);
 	}
 

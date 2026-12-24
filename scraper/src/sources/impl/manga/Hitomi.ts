@@ -16,6 +16,7 @@ import type { Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class HitomiSource extends BaseSource {
+	meta = { flag: 'un', lang: 'Multi', isR18: true };
 	id = 'hitomi';
 	name = 'Hitomi.la';
 	baseUrl = 'https://hitomi.la';

@@ -62,6 +62,7 @@ export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
 	id = 'hanime';
 	name = 'Hanime';
 	baseUrl = 'https://hanime.tv';
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 
 	private searchApi = 'https://search.htv-services.com/';
 

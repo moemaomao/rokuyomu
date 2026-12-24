@@ -121,6 +121,7 @@ function seriesIdFromChapter(chapterPath: string): string {
 }
 
 export class CurspeSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'curspe';
 	name = 'Curspe';
 	baseUrl = BASE;

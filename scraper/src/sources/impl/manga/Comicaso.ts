@@ -23,6 +23,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class ComicasoSource extends BaseSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'comicaso';
 	name = 'Comicaso';
 	baseUrl = 'https://v3.comicaso.pro';

@@ -16,6 +16,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Manga } from '../../types-manga';
 
 export class MangaindoSource extends ThemesiaSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'mangaindo';
 	name = 'Mangaindo';
 	baseUrl = 'https://mangaindo.best';

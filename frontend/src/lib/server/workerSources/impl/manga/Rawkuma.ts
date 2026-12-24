@@ -3,6 +3,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class RawkumaSource extends BaseSource {
+	meta = { flag: 'jp', lang: 'JP', isR18: false };
 	id = 'rawkuma';
 	name = 'Rawkuma';
 	baseUrl = 'https://rawkuma.net';

@@ -19,6 +19,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class RenaScansSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'renascans';
 	name = 'Rena Scans';
 	baseUrl = 'https://renascans.net';

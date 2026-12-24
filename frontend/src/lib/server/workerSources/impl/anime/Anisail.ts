@@ -26,6 +26,7 @@ export class AnisailSource extends BaseAnimeSource {
 	id = 'anisail';
 	name = 'Anisail';
 	baseUrl = 'https://anisail.com';
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 
 	private absUrl(url: string): string {
 		if (!url) return '';

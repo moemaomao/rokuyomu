@@ -20,6 +20,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class MangaDexSource extends BaseSource {
+	meta = { flag: 'un', lang: 'Multi', isR18: false };
 	id = 'mangadex';
 	name = 'MangaDex';
 	baseUrl = 'https://mangadex.org';

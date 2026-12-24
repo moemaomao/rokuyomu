@@ -19,6 +19,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Manga } from '../../types-manga';
 
 export class PrimodialTranslationSource extends ThemesiaSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'primodialtranslation';
 	name = 'Primodial Translation';
 	baseUrl = 'https://primodialtranslation.com';

@@ -14,6 +14,7 @@
 import { MadaraNovelSource } from '../../family/MadaraNovelSource';
 
 export class TangerineArchiveSource extends MadaraNovelSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'tangerinearchive';
 	name = 'Tangerine Archive';
 	baseUrl = 'https://tangerinearchive.com';

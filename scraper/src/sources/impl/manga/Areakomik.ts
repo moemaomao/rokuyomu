@@ -18,6 +18,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class AreakomikSource extends BaseSource {
+	meta = { flag: 'id', lang: 'ID', isR18: true };
 	id = 'areakomik';
 	name = 'Areakomik';
 	baseUrl = 'https://areakomik.com';

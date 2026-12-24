@@ -6,6 +6,7 @@ import { NextDataSource } from '../../family/NextDataSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class FlameComicsSource extends NextDataSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'flamecomics';
 	name = 'Flame Comics';
 	baseUrl = 'https://flamecomics.xyz';

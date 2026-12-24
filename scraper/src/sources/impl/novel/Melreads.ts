@@ -16,6 +16,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Manga } from '../../types-manga';
 
 export class MelreadsSource extends ThemesiaSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'melreads';
 	name = 'Melreads';
 	baseUrl = 'https://melreads.com';

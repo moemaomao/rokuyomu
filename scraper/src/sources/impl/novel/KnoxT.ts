@@ -17,6 +17,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Manga } from '../../types-manga';
 
 export class KnoxTSource extends ThemesiaSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'knoxt';
 	name = 'KnoxT';
 	baseUrl = 'https://knoxt.space';

@@ -21,6 +21,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class AsmoToonSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'asmotoon';
 	name = 'AsmoToon';
 	baseUrl = 'https://asmotoon.com';

@@ -101,6 +101,7 @@ type EpisodeJson = {
 };
 
 export class ComicGardoSource extends BaseSource {
+	meta = { flag: 'un', lang: 'Other', isR18: false };
 	id = 'comicgardo';
 	name = 'Comic Gardo';
 	baseUrl = 'https://comic-gardo.com';

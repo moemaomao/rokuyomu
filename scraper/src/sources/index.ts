@@ -32,8 +32,11 @@ export function getAllSources(): IMangaSource[] {
 	return [...getAllMangaSources(), ...getAllNovelSources()];
 }
 
-export function getSourceList(): Array<{ id: string; name: string }> {
-	return [...getMangaSourceList(), ...getNovelSourceList()];
+export function getSourceList(): Array<{ id: string; name: string; meta?: import('./types-manga').SourceMeta }> {
+	return [
+		...getMangaSourceList(),
+		...getNovelSourceList()
+	];
 }
 
 export function isNovelSource(sourceId: string | null | undefined): boolean {

@@ -104,6 +104,7 @@ function isChapterLocked(c: SbChapter): boolean {
 }
 
 export class SakurazeSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'sakuraze';
 	name = 'Sakuraze';
 	baseUrl = 'https://sakuraze.vercel.app';

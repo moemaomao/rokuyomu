@@ -21,6 +21,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class ManhwaDesuSource extends ThemesiaSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'manhwadesu';
 	name = 'ManhwaDesu';
 	baseUrl = 'https://manhwadesu.wiki';

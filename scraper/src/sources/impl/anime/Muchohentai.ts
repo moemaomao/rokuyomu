@@ -50,6 +50,7 @@ const SKIP_CATS = new Set([
 ]);
 
 export class MuchohentaiSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'un', lang: 'Multi', isR18: true };
 	id = 'muchohentai';
 	name = 'MuchoHentai';
 	baseUrl = 'https://muchohentai.com';

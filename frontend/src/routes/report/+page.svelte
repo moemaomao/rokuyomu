@@ -32,7 +32,7 @@
 		RefreshCw
 	} from 'lucide-svelte';
 	import type { PageData } from './$types';
-	import { groupSourcesByLang, LANG_LABELS, getSourceMeta } from '$lib/utils/sourceMeta';
+	import { groupSourcesByLang, LANG_LABELS, getSourceMeta } from '$lib/utils/sourceMetadata';
 	import { setBrokenIds } from '$lib/stores/brokenSources.svelte';
 	import { getImpl } from '$lib/stores/impl';
 	import { syncBrokenFromReports } from '$lib/stores/brokenSources.svelte';
@@ -566,7 +566,7 @@
 								</div>
 
 								{#each items as src (src.id)}
-									{@const meta = getSourceMeta(src.id)}
+									{@const meta = getSourceMeta(src)}
 									{@const isSelected = formSourceId === src.id}
 									<button
 										type="button"

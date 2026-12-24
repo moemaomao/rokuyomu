@@ -29,6 +29,7 @@ import type {
 } from '../../types-anime';
 
 export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'otakudesu';
 	name = 'Otakudesu';
 	baseUrl = 'https://otakudesu.blog';

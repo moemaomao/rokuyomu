@@ -25,7 +25,7 @@
 		groupSourcesByLang,
 		LANG_LABELS,
 		LANG_FILTER_SOURCES
-	} from '$lib/utils/sourceMeta';
+	} from '$lib/utils/sourceMetadata';
 	import { isBrokenSource } from '$lib/stores/brokenSources.svelte';
 	import { isNsfwConfirmed, setNsfwConfirmed } from '$lib/utils/nsfw';
 	import {
@@ -69,15 +69,30 @@
 		{ id: 'all', name: 'All Languages', flag: 'un', code: 'ALL' },
 		{ id: 'english', name: 'English', flag: 'gb', code: 'EN' },
 		{ id: 'japanese', name: 'Japanese', flag: 'jp', code: 'JP' },
-		{ id: 'chinese', name: 'Chinese', flag: 'cn', code: 'ZH' },
-		{ id: 'korean', name: 'Korean', flag: 'kr', code: 'KO' },
+		{ id: 'chinese', name: 'Chinese', flag: 'cn', code: 'CN' },
+		{ id: 'traditional-chinese', name: 'Chinese (Traditional)', flag: 'tw', code: 'TW' },
+		{ id: 'hong-kong', name: 'Cantonese / HK', flag: 'hk', code: 'HK' },
+		{ id: 'korean', name: 'Korean', flag: 'kr', code: 'KR' },
 		{ id: 'indonesian', name: 'Indonesian', flag: 'id', code: 'ID' },
 		{ id: 'spanish', name: 'Spanish', flag: 'es', code: 'ES' },
 		{ id: 'russian', name: 'Russian', flag: 'ru', code: 'RU' },
 		{ id: 'french', name: 'French', flag: 'fr', code: 'FR' },
+		{ id: 'german', name: 'German', flag: 'de', code: 'DE' },
+		{ id: 'italian', name: 'Italian', flag: 'it', code: 'IT' },
 		{ id: 'portuguese', name: 'Portuguese', flag: 'pt', code: 'PT' },
+		{ id: 'brazilian-portuguese', name: 'Portuguese (Brazil)', flag: 'br', code: 'BR' },
+		{ id: 'polish', name: 'Polish', flag: 'pl', code: 'PL' },
+		{ id: 'dutch', name: 'Dutch', flag: 'nl', code: 'NL' },
+		{ id: 'turkish', name: 'Turkish', flag: 'tr', code: 'TR' },
+		{ id: 'ukrainian', name: 'Ukrainian', flag: 'ua', code: 'UA' },
+		{ id: 'arabic', name: 'Arabic', flag: 'ar', code: 'AR' },
+		{ id: 'persian', name: 'Persian', flag: 'ir', code: 'IR' },
 		{ id: 'thai', name: 'Thai', flag: 'th', code: 'TH' },
-		{ id: 'vietnamese', name: 'Vietnamese', flag: 'vn', code: 'VI' }
+		{ id: 'vietnamese', name: 'Vietnamese', flag: 'vn', code: 'VN' },
+		{ id: 'filipino', name: 'Filipino', flag: 'ph', code: 'PH' },
+		{ id: 'malay', name: 'Malay', flag: 'my', code: 'MY' },
+		{ id: 'singapore', name: 'Singapore', flag: 'sg', code: 'SG' },
+		{ id: 'indian', name: 'Hindi / Indian', flag: 'in', code: 'IN' }
 	] as const;
 
 	/** Types for comic mode (existing) */
@@ -189,7 +204,7 @@
 				(selectedKind === 'novel' ? isNovel : !isNovel);
 			if (!kindOk) return false;
 			// Hide R18 sources when preference is on
-			if (shouldHideR18Source(s.id, prefs)) return false;
+			if (shouldHideR18Source(s, prefs)) return false;
 			return true;
 		})
 	);
@@ -198,7 +213,7 @@
 		const query = sourceSearch.trim().toLowerCase();
 		if (!query) return filteredSources;
 		return filteredSources.filter((source) => {
-			const meta = getSourceMeta(source.id);
+			const meta = getSourceMeta(source);
 			return `${source.name} ${source.id} ${meta.lang}`.toLowerCase().includes(query);
 		});
 	});
@@ -221,6 +236,13 @@
 					sources.find((s) => s.id === currentSource)?.name ||
 					currentSource ||
 					'Select Source'
+	);
+	let currentSourceMeta = $derived(
+		getSourceMeta(
+			filteredSources.find((s) => s.id === currentSource) ??
+			sources.find((s) => s.id === currentSource) ??
+			currentSource
+		)
 	);
 	let currentLangObj = $derived(LANGUAGES.find((l) => l.id === selectedLang) ?? LANGUAGES[0]);
 	let currentTypeObj = $derived(TYPES.find((t) => t.id === selectedType) ?? TYPES[0]);
@@ -577,7 +599,7 @@
 		closeDropdown();
 		if (id === currentSource) return;
 
-		const meta = getSourceMeta(id);
+		const meta = getSourceMeta(filteredSources.find((source) => source.id === id) ?? id);
 		if (meta.isR18 && !isNsfwConfirmed()) {
 			pendingSourceId = id;
 			showAgeGate = true;
@@ -713,22 +735,22 @@
 				<Layers class="h-4 w-4 shrink-0 text-violet-500" />
 			{:else}
 				<span class="flex items-center text-base leading-none">
-					{@render renderIcon(getSourceMeta(currentSource).flag)}
+					{@render renderIcon(currentSourceMeta.flag)}
 				</span>
 			{/if}
 
 			<span class="max-w-[120px] truncate">{currentSourceName}</span>
 
-			{#if !isMultiMode && getSourceMeta(currentSource).isR18}
+			{#if !isMultiMode && currentSourceMeta.isR18}
 				<span class="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">R18</span>
 			{/if}
-			{#if !isMultiMode && getSourceMeta(currentSource).isGL}
+			{#if !isMultiMode && currentSourceMeta.isGL}
 				<span class="rounded bg-pink-500 px-1.5 py-0.5 text-[10px] font-bold text-white">GL</span>
 			{/if}
-			{#if !isMultiMode && getSourceMeta(currentSource).isBL}
+			{#if !isMultiMode && currentSourceMeta.isBL}
 				<span class="rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold text-white">BL</span>
 			{/if}
-			{#if !isMultiMode && (getSourceMeta(currentSource).isError || isBrokenSource(currentSource))}
+			{#if !isMultiMode && (currentSourceMeta.isError || isBrokenSource(currentSource))}
 				<span
 					class="rounded border border-red-500/50 bg-red-500/15 px-1.5 py-0.5 text-[10px] font-bold text-red-400"
 					>ERROR</span
@@ -825,7 +847,7 @@
 							</div>
 
 							{#each items as source (source.id)}
-								{@const meta = getSourceMeta(source.id)}
+								{@const meta = getSourceMeta(source)}
 								{@const isSelected =
 									!isMultiMode &&
 									source.id.toLowerCase() === (currentSource || '').toLowerCase()}

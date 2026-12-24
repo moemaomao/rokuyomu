@@ -149,6 +149,7 @@ function isChallengeHtml(html: string): boolean {
 }
 
 export class EasternWordsmithSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'easternwordsmith';
 	name = 'Eastern Wordsmith';
 	baseUrl = BASE;

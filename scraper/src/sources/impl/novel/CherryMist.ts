@@ -225,6 +225,7 @@ async function computeRevealProof(chapterId: string, ticket: string): Promise<st
 }
 
 export class CherryMistSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'cherrymist';
 	name = 'Cherrymist Cafe';
 	baseUrl = 'https://cherrymist.cafe';

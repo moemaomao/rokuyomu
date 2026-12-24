@@ -16,6 +16,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Manga } from '../../types-manga';
 
 export class OssanTLSource extends ThemesiaSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'ossantl';
 	name = 'OssanTL';
 	baseUrl = 'https://ossantl.my.id';

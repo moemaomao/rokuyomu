@@ -3,6 +3,7 @@ import type { Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class PornhwaSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'pornhwa';
 	name = 'Pornhwa';
 	baseUrl = 'https://pornhwa.me';

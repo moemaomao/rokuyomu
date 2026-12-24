@@ -113,6 +113,7 @@ function isValidTitle(title: string): boolean {
 }
 
 export class AkkNovelSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'akknovel';
 	name = 'AkkNovel';
 	baseUrl = 'https://www.akknovel.com';

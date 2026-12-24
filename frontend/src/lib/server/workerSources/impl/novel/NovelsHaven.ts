@@ -111,6 +111,7 @@ function unescapeRsc(html: string): string {
 }
 
 export class NovelsHavenSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'novelshaven';
 	name = 'Novels Haven';
 	baseUrl = 'https://novelshaven.com';

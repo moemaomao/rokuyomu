@@ -14,6 +14,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Manga } from '../../types-manga';
 
 export class VioletMangaSource extends ThemesiaSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'violetmanga';
 	name = 'Violet Manga';
 	baseUrl = 'https://violetmanga.com';

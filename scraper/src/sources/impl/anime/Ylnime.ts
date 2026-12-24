@@ -29,6 +29,7 @@ import type {
 const PER_PAGE_TARGET = 24;
 
 export class YlnimeSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'ylnime';
 	name = 'YLnime';
 	baseUrl = 'https://ylnime.com';

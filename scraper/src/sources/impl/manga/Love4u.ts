@@ -3,6 +3,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class Love4uSource extends BaseSource {
+	meta = { flag: 'jp', lang: 'JP', isR18: false };
 	id = 'love4u';
 	name = 'Love4u';
 	baseUrl = 'https://love4u.net';

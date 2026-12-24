@@ -119,6 +119,7 @@ function novelPathFromChapter(href: string): string | null {
 }
 
 export class ShanghaiFantasySource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'shanghaifantasy';
 	name = 'Shanghai Fantasy';
 	baseUrl = 'https://shanghaifantasy.com';

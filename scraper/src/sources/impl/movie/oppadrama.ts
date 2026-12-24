@@ -349,6 +349,7 @@ function embedPriority(url: string): number {
 }
 
 export class OppadramaSource implements IAnimeSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = SOURCE_ID;
 	name = 'Oppadrama';
 	baseUrl = BASE;

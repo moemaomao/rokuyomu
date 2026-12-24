@@ -34,6 +34,7 @@ const BAD_SERIES_TEXT =
 	/random\s*hentai|all\s*series|view\s*all|more\s*series|tags?|discord|partner|sponsored|create\s*your|ai\s*slut|stripchat|live\s*cams/i;
 
 export class OhentaiSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'ohentai';
 	name = 'Ohentai';
 	baseUrl = 'https://ohentai.org';

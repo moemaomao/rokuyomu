@@ -1,4 +1,5 @@
 import { remoteNovelSourceList, remoteSourceList } from '$lib/server/scraperClient';
+import type { SourceMeta as SourceMetadata } from '$lib/server/sources/types';
 
 const SOURCE_CATALOG_CACHE_MS = 30_000;
 
@@ -6,6 +7,7 @@ export interface SourceMeta {
 	id: string;
 	name: string;
 	kind: 'comic' | 'novel';
+	meta?: SourceMetadata;
 }
 
 let cachedCatalog: { expiresAt: number; sources: SourceMeta[] } | null = null;
@@ -23,14 +25,14 @@ async function loadSourceCatalog(): Promise<SourceMeta[]> {
 		const id = String(source.id || '').trim().toLowerCase();
 		const name = String(source.name || '').trim();
 		if (id && name) {
-			sources.set(id, { id, name, kind: novelIds.has(id) ? 'novel' : 'comic' });
+			sources.set(id, { id, name, kind: novelIds.has(id) ? 'novel' : 'comic', meta: source.meta });
 		}
 	}
 
 	for (const source of scraperNovelSources) {
 		const id = source.id.toLowerCase();
 		if (!sources.has(id)) {
-			sources.set(id, { id, name: source.name, kind: 'novel' });
+			sources.set(id, { id, name: source.name, kind: 'novel', meta: source.meta });
 		}
 	}
 

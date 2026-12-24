@@ -64,6 +64,7 @@ function isNovelHubPath(path: string): boolean {
 }
 
 export class KrakenBitesSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'krakenbites';
 	name = 'Kraken Bites';
 	baseUrl = BASE;

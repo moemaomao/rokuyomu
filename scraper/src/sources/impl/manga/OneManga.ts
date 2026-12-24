@@ -20,6 +20,7 @@ import * as cheerio from 'cheerio';
 import { fetchWithCf } from '../../../lib/fetchWithCf';
 
 export class OneMangaSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'onemanga';
 	name = '1Manga';
 	baseUrl = 'https://1manga.co';

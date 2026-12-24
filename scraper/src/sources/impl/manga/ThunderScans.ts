@@ -21,6 +21,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Manga } from '../../types-manga';
 
 export class ThunderScansSource extends ThemesiaSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'thunderscans';
 	name = 'ThunderScans';
 	baseUrl = 'https://en-thunderscans.com';

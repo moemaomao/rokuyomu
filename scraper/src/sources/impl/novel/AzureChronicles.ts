@@ -171,6 +171,7 @@ function isChapterLocked(ch: AcChapterCard): boolean {
 }
 
 export class AzureChroniclesSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'azurechronicles';
 	name = 'Azure Chronicles';
 	baseUrl = 'https://azurechronicles.com';

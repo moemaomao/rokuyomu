@@ -78,6 +78,7 @@ type EpisodeRow = {
 };
 
 export class GotakuSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'gotaku';
 	name = 'Gotaku';
 	baseUrl = 'https://gotaku.to';

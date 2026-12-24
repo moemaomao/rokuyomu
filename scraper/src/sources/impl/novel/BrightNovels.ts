@@ -129,6 +129,7 @@ function mapSeriesCard(s: any, sourceId: string, base: string): Manga | null {
 }
 
 export class BrightNovelsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'brightnovels';
 	name = 'Bright Novels';
 	baseUrl = 'https://brightnovels.com';

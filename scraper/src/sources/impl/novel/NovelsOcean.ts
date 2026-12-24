@@ -89,6 +89,7 @@ function isChapterLocked(c: NoChapterMeta): boolean {
 }
 
 export class NovelsOceanSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'novelsocean';
 	name = 'NovelsOcean';
 	baseUrl = 'https://novelsocean.com';

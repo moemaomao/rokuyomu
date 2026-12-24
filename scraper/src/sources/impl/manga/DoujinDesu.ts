@@ -15,6 +15,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class DoujinDesuSource extends BaseSource {
+	meta = { flag: 'id', lang: 'ID', isR18: true };
     id = 'doujindesu';
     name = 'DoujinDesu';
     baseUrl = 'https://doujin.desu.xxx';

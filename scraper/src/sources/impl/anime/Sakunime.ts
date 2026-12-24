@@ -33,6 +33,7 @@ import type {
 type Json = Record<string, any>;
 
 export class SakunimeSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'sakunime';
 	name = 'Sakunime';
 	baseUrl = 'https://sakunime.com';

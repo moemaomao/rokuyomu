@@ -32,6 +32,7 @@ const PER_PAGE = 24;
 const REST = '/wp-json/v1/otakuthemes';
 
 export class AniwatchTVSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'aniwatchtv';
 	name = 'AniwatchTV';
 	baseUrl = 'https://aniwatchtv.ro';

@@ -18,6 +18,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import { fetchWithCf } from '../../../lib/fetchWithCf';
 
 export class MantaSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'manta';
 	name = 'Manta';
 	baseUrl = 'https://manta.net';

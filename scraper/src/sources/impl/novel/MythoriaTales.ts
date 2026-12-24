@@ -204,6 +204,7 @@ function extractFlightText(raw: string): string {
 }
 
 export class MythoriaTalesSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'mythoriatales';
 	name = 'Mythoria Tales';
 	baseUrl = BASE;

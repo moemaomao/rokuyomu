@@ -12,6 +12,7 @@
 import { MadaraSource } from '../../family/MadaraSource';
 
 export class MangaReadSource extends MadaraSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'mangaread';
 	name = 'MangaRead';
 	baseUrl = 'https://www.mangaread.org';

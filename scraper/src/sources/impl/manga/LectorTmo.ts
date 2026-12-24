@@ -12,6 +12,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class LectorTmoSource extends BaseSource {
+	meta = { flag: 'es', lang: 'ES', isR18: false };
 	id = 'lectortmo';
 	name = 'LectorTMO';
 	baseUrl = 'https://lectortmo.vip';

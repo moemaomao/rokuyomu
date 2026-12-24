@@ -20,6 +20,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class SoulScansSource extends BaseSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'soulscans';
 	name = 'Soul Scans';
 	baseUrl = 'https://v1.soulscans.org';

@@ -15,6 +15,7 @@
 import { ThemesiaSource } from '../../family/ThemesiaSource';
 
 export class RokariComicsSource extends ThemesiaSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'rokaricomics';
 	name = 'Rokari Comics';
 	baseUrl = 'https://rokaricomics.com';

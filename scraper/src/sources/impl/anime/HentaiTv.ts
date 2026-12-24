@@ -72,6 +72,7 @@ type SearchResponse = {
 };
 
 export class HentaiTvSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
     id = 'hentaitv';
     name = 'Hentai.tv';
     baseUrl = 'https://hentai.tv';

@@ -128,6 +128,7 @@ function isChapterPath(path: string): boolean {
 }
 
 export class NomadTranslationsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'nomadtranslations';
 	name = 'Nomad Translations';
 	baseUrl = BASE;

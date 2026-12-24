@@ -17,6 +17,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Manga } from '../../types-manga';
 
 export class SektedoujinSource extends ThemesiaSource {
+	meta = { flag: 'id', lang: 'ID', isR18: true };
 	id = 'sektedoujin';
 	name = 'Sektedoujin';
 	baseUrl = 'https://sektedoujin.cc';

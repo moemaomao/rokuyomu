@@ -116,6 +116,7 @@ type NextData = {
 };
 
 export class SorarawSource extends BaseSource {
+	meta = { flag: 'jp', lang: 'JP', isR18: true };
 	id = 'soraraw';
 	name = 'Soraraw';
 	baseUrl = 'https://soraraw.com';

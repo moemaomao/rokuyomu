@@ -17,6 +17,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Manga } from '../../types-manga';
 
 export class IsekaiKomikSource extends ThemesiaSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'isekaikomik';
 	name = 'IsekaiKomik';
 	baseUrl = 'https://ch1.isekaikomik.site';

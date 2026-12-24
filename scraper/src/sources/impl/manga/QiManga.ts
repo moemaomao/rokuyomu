@@ -22,6 +22,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import { fetchWithCf } from '../../../lib/fetchWithCf';
 
 export class QiMangaSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'qimanga';
 	name = 'QiManga';
 	baseUrl = 'https://qimanga.com';

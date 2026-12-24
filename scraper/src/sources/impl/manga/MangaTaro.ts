@@ -21,6 +21,7 @@ import * as cheerio from 'cheerio';
 import { createHash } from 'node:crypto';
 
 export class MangaTaroSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'mangataro';
 	name = 'MangaTaro';
 	baseUrl = 'https://mangataro.org';

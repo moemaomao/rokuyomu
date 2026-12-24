@@ -27,6 +27,7 @@ import type {
 const PER_PAGE_TARGET = 24;
 
 export class HentaiWorldSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'hentaiworld';
 	name = 'HentaiWorld';
 	baseUrl = 'https://hentaiworld.tv';

@@ -22,6 +22,7 @@ import * as cheerio from 'cheerio';
 import https from 'node:https';
 
 export class DoujinsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'doujins';
 	name = 'Doujins.com';
 	baseUrl = 'https://doujins.com';

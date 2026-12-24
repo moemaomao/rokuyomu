@@ -13,6 +13,7 @@
 import { MadaraSource } from '../../family/MadaraSource';
 
 export class CucumberMangaSource extends MadaraSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true, isBL: true };
 	id = 'cucumbermanga';
 	name = 'Cucumber Manga';
 	baseUrl = 'https://cucumbermanga.com';

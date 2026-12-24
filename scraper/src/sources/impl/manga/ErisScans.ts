@@ -20,6 +20,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import { fetchWithCf } from '../../../lib/fetchWithCf';
 
 export class ErisScansSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'erisscans';
 	name = 'ErisScans';
 	baseUrl = 'https://erisscans.com';

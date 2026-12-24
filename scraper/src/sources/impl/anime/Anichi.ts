@@ -35,6 +35,7 @@ const MEGAPLAY_ENC_KEY = "i?LMTAx0Q6,:}50U";
 const MEGAPLAY_ENC_IV = "W0;27ToaUpl_P%'c";
 
 export class AnichiSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'anichi';
 	name = 'Anichi';
 	baseUrl = 'https://anichi.cz';

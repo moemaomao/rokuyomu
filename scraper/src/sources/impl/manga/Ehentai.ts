@@ -20,6 +20,7 @@ import type { Manga, MangaDetails, Chapter } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class EhentaiSource extends BaseSource {
+	meta = { flag: 'un', lang: 'Multi', isR18: true };
 	id = 'ehentai';
 	name = 'E-Hentai';
 	baseUrl = 'https://e-hentai.org';

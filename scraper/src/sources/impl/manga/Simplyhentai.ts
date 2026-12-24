@@ -17,6 +17,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Manga, MangaDetails } from '../../types-manga';
 
 export class SimplyHentaiSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'simplyhentai';
 	name = 'Simply Hentai';
 	baseUrl = 'https://www.simply-hentai.com';

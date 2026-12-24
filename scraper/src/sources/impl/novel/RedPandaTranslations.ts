@@ -16,6 +16,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Manga } from '../../types-manga';
 
 export class RedPandaTranslationsSource extends ThemesiaSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'redpandatranslations';
 	name = 'Red Panda Translations';
 	baseUrl = 'https://redpanda-translations.com';

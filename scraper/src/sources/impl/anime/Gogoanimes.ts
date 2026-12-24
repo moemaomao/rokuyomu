@@ -30,6 +30,7 @@ import type {
 } from '../../types-anime';
 
 export class GogoanimesSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'gogoanimes';
 	name = 'Gogoanimes';
 	baseUrl = 'https://gogoanimes.dk';

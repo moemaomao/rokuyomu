@@ -16,6 +16,7 @@
 import { ThemesiaSource } from '../../family/ThemesiaSource';
 
 export class RavenScansSource extends ThemesiaSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'ravenscans';
 	name = 'Raven Scans';
 	baseUrl = 'https://ravenscans.org';

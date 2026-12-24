@@ -23,6 +23,7 @@ export class AsmHentaiSource extends BaseSource {
 	id = 'asmhentai';
 	name = 'AsmHentai';
 	baseUrl = 'https://asmhentai.com';
+	meta = { flag: 'un', lang: 'Multi', isR18: true };
 
 	private readonly PER_PAGE = 24;
 

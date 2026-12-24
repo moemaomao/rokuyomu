@@ -211,6 +211,7 @@ const SKIP_PATHS = new Set([
 ]);
 
 export class SecondLifeTranslationsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'secondlifetranslations';
 	name = 'Second Life Translations';
 	baseUrl = 'https://secondlifetranslations.com';

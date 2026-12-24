@@ -21,6 +21,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class EZMangaSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'ezmanga';
 	name = 'EZManga';
 	baseUrl = 'https://ezmanga.org';

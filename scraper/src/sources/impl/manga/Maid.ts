@@ -19,6 +19,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class MaidSource extends BaseSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'maid';
 	name = 'Maid';
 	baseUrl = 'https://www.maid.my.id';

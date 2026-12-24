@@ -23,6 +23,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class LunarxSource extends BaseSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'lunarx';
 	name = 'Lunarx';
 	baseUrl = 'https://lunarx.to';

@@ -666,6 +666,7 @@ async function resolveStreams(
 }
 
 export class PusatFilm21Source implements IMovieSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = SOURCE_ID;
 	name = SOURCE_NAME;
 	kind = 'movie' as const;

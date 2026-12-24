@@ -102,6 +102,7 @@ function parseMonthDay(text: string): number | undefined {
 }
 
 export class ZirusMusingsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'zirusmusings';
 	name = "Ziru's Musings";
 	baseUrl = BASE;

@@ -128,6 +128,7 @@ function isJunkTitle(title: string): boolean {
 }
 
 export class NhvNovelsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'nhvnovels';
 	name = 'NHV Novels';
 	baseUrl = 'https://nhvnovels.com';

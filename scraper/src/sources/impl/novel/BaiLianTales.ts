@@ -95,6 +95,7 @@ function extractImg($el: any): string {
 }
 
 export class BaiLianTalesSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'bailiantales';
 	name = 'BaiLianTales';
 	baseUrl = BASE;

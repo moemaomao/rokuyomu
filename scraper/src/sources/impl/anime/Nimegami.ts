@@ -43,6 +43,7 @@ const DIRECT_VIDEO_RE =
 	/stream-stor\.berkasdrive\.com|workers-anime\.berkasdrive\.com|video\.sumantritelnologi\.workers\.dev|\.m3u8(\?|$)/i;
 
 export class NimegamiSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'nimegami';
 	name = 'Nimegami';
 	baseUrl = 'https://nimegami.id';

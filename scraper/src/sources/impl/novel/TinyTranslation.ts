@@ -108,6 +108,7 @@ function parseFromPath(path: string): {
 }
 
 export class TinyTranslationSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'tinytranslation';
 	name = 'TinyTranslation';
 	baseUrl = 'https://www.tinytranslation.xyz';

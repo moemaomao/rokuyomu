@@ -16,6 +16,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Manga } from '../../types-manga';
 
 export class LazyGirlTranslationsSource extends ThemesiaSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'lazygirltranslations';
 	name = 'Lazy Girl Translations';
 	baseUrl = 'https://lazygirltranslations.com';

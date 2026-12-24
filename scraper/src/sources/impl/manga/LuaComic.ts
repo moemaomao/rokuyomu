@@ -24,6 +24,7 @@ import { fetchWithCf } from '../../../lib/fetchWithCf';
 import * as cheerio from 'cheerio';
 
 export class LuaComicSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'luacomic';
 	name = 'Lua Comic';
 	baseUrl = 'https://luacomic.org';

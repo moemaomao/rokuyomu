@@ -32,6 +32,7 @@ import type {
 } from '../../types-anime';
 
 export class HentaiCopSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'id', lang: 'ID', isR18: true };
 	id = 'hentaicop';
 	name = 'HentaiCop';
 	baseUrl = 'https://hentaicop.com';

@@ -147,6 +147,7 @@ function seriesIdFromPath(path: string): string {
 }
 
 export class MainichiTLSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'mainichitl';
 	name = 'MainichiTL';
 	baseUrl = 'https://mainichitl.com';

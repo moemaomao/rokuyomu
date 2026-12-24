@@ -22,6 +22,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class KappaBeastSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'kappabeast';
 	name = 'KappaBeast';
 	baseUrl = 'https://kappabeast.com';

@@ -17,6 +17,7 @@ import { fetchWithCf } from '../../../lib/fetchWithCf';
 const PER_PAGE = 24;
 
 export class MangarwSource extends BaseSource {
+	meta = { flag: 'jp', lang: 'JP', isR18: false };
 	id = 'mangarw';
 	name = 'Mangarw';
 	baseUrl = 'https://mangarw.com';

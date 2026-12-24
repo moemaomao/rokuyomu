@@ -30,6 +30,7 @@ import type {
 const PER_PAGE = 24;
 
 export class HentaiPlaySource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'hentaiplay';
 	name = 'HentaiPlay';
 	baseUrl = 'https://hentaiplay.net';

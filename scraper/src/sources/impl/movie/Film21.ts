@@ -201,7 +201,6 @@ function parseCard($: cheerio.CheerioAPI, el: Element): MovieTitle | null {
 		.replace(/\s+/g, ' ')
 		.trim();
 
-	// Post-type badge: "TV Show" only appears on series cards
 	const postType = root
 		.find('.gmr-posttype, .gmr-posttype-item')
 		.first()
@@ -211,7 +210,6 @@ function parseCard($: cheerio.CheerioAPI, el: Element): MovieTitle | null {
 
 	const year = parseYear(title) || parseYear(root.text());
 
-	// Episode badge: .gmr-numbeps → "Eps: 2"
 	const epsEl = root.find('.gmr-numbeps, .gmr-numb, .gmr-episode').first();
 	let epsBadge = '';
 	if (epsEl.length) {
@@ -220,7 +218,6 @@ function parseCard($: cheerio.CheerioAPI, el: Element): MovieTitle | null {
 		epsBadge = num ? `Eps ${num}` : raw;
 	}
 
-	// Series ONLY if path is /tv/ or posttype says TV Show
 	const isSeries =
 		slug.startsWith('tv/') ||
 		/\/tv\//i.test(href) ||
@@ -263,7 +260,6 @@ function collectCards($: cheerio.CheerioAPI, limit = PAGE_SIZE): MovieTitle[] {
 		results.push(item);
 	};
 
-	// 1) Prefer the main Film Terbaru grid (#gmr-main-load) — already mixed movie+series
 	const mainLoad = $('#gmr-main-load, #main .grid-container, main.site-main .row.grid-container');
 	if (mainLoad.length) {
 		mainLoad
@@ -273,7 +269,6 @@ function collectCards($: cheerio.CheerioAPI, limit = PAGE_SIZE): MovieTitle[] {
 			});
 	}
 
-	// 2) Fallback: section titled "Film Terbaru"
 	if (results.length < limit) {
 		let sectionRoot: cheerio.Cheerio<Element> | null = null;
 		$('h3.homemodule-title, h1, h2, h3, h4, .section-title, .widget-title').each((_, el) => {
@@ -294,7 +289,6 @@ function collectCards($: cheerio.CheerioAPI, limit = PAGE_SIZE): MovieTitle[] {
 		}
 	}
 
-	// 3) Last resort: any item-infinite on the page
 	if (results.length < limit) {
 		$('article.item-infinite, article.item.has-post-thumbnail').each((_, el) => {
 			if (isTag(el) && results.length < limit) push(el);
@@ -652,6 +646,7 @@ function extractEpisodeLinks(
 // ── source ─────────────────────────────────────────────────────────────────
 
 export class Film21MovieSource implements IMovieSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = SOURCE_ID;
 	name = SOURCE_NAME;
 	kind = 'movie' as const;
@@ -684,8 +679,6 @@ export class Film21MovieSource implements IMovieSource {
 	}
 
 	async latest(page = 1): Promise<MovieTitle[]> {
-		// Homepage & /page/{n}/ already mix movie + series in #gmr-main-load (Film Terbaru).
-		// Do NOT prioritize /tv/ — that would flood the list with series only.
 		const p = Math.max(1, page | 0);
 		const $ = await loadHtml(this.listUrl(p, 'all'));
 		return collectCards($, PAGE_SIZE);

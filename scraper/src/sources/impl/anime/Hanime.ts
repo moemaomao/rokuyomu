@@ -77,6 +77,7 @@ type HtSearchHit = HtVideo & {
 };
 
 export class HanimeSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'hanime';
 	name = 'Hanime';
 	baseUrl = 'https://hanime.tv';

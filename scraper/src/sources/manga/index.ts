@@ -263,10 +263,11 @@ export function getAllMangaSources(): IMangaSource[] {
 	return Object.values(mangaSources);
 }
 
-export function getMangaSourceList(): Array<{ id: string; name: string }> {
+export function getMangaSourceList(): Array<{ id: string; name: string; meta?: import('../types-manga').SourceMeta }> {
 	return Object.values(mangaSources).map((s) => ({
 		id: s.id,
-		name: s.name
+		name: s.name,
+		meta: s.meta
 	}));
 }
 

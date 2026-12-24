@@ -14,6 +14,7 @@
 import { ThemesiaSource } from '../../family/ThemesiaSource';
 
 export class DoujinkuSource extends ThemesiaSource {
+	meta = { flag: 'id', lang: 'ID', isR18: true };
 	id = 'doujinku';
 	name = 'Doujinku';
 	baseUrl = 'https://doujinku.org';

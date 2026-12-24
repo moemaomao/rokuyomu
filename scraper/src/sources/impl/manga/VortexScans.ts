@@ -19,6 +19,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class VortexScansSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'vortexscans';
 	name = 'Vortex Scans';
 	baseUrl = 'https://vortexscans.org';

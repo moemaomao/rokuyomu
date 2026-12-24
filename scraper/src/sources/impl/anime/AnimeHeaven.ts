@@ -27,6 +27,7 @@ import type {
 const PER_PAGE = 24;
 
 export class AnimeHeavenSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'animeheaven';
 	name = 'AnimeHeaven';
 	baseUrl = 'https://animeheaven.me';

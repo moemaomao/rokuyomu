@@ -13,6 +13,7 @@
 import { MadaraSource } from '../../family/MadaraSource';
 
 export class SetsuScansSource extends MadaraSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'setsuscans';
 	name = 'Setsu Scans';
 	baseUrl = 'https://setsuscans.com';

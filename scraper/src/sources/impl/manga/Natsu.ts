@@ -22,6 +22,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class NatsuSource extends BaseSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'natsu';
 	name = 'Natsu';
 	baseUrl = 'https://natsu.one';

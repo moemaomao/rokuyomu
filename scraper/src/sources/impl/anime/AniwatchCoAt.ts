@@ -30,6 +30,7 @@ const PER_PAGE = 24;
 const REST = '/wp-json/hianime/v1';
 
 export class AniwatchCoAtSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'aniwatchcoat';
 	name = 'Aniwatch.co.at';
 	baseUrl = 'https://aniwatch.co.at';

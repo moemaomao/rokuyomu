@@ -19,6 +19,7 @@
 import { ThemesiaSource } from '../../family/ThemesiaSource';
 
 export class AthreaScansSource extends ThemesiaSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'athreascans';
 	name = 'Athrea Scans';
 	baseUrl = 'https://athreascans.com';

@@ -71,6 +71,7 @@ function bookIdFromPath(path: string): string | null {
 }
 
 export class BotiTranslationSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'botitranslation';
 	name = 'BotiTranslation';
 	baseUrl = 'https://botitranslation.com';

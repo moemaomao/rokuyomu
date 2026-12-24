@@ -17,6 +17,7 @@ import { ThemesiaSource } from '../../family/ThemesiaSource';
 import type { Manga } from '../../types-manga';
 
 export class DobyTranslationsSource extends ThemesiaSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'dobytranslations';
 	name = 'Doby Translations';
 	baseUrl = 'https://dobytranslations.com';

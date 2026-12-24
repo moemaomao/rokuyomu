@@ -12,6 +12,7 @@
 import { MadaraSource } from '../../family/MadaraSource';
 
 export class MangaSushiSource extends MadaraSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'mangasushi';
 	name = 'MangaSushi';
 	baseUrl = 'https://mangasushi.org';

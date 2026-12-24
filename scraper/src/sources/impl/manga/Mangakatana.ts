@@ -13,6 +13,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class MangaKatanaSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'mangakatana';
 	name = 'MangaKatana';
 	baseUrl = 'https://mangakatana.com';

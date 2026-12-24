@@ -89,6 +89,7 @@ function extractStatus(text: string): string | undefined {
 }
 
 export class YumeNeijiWorksSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'yumeneijiworks';
 	name = 'Yume Neiji Works';
 	baseUrl = 'https://yumeneijiworks.com';

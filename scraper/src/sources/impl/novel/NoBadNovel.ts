@@ -97,6 +97,7 @@ function isChapterPath(path: string): boolean {
 }
 
 export class NoBadNovelSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'nobadnovel';
 	name = 'No Bad Novel';
 	baseUrl = BASE;

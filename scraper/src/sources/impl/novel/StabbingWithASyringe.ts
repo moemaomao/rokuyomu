@@ -219,6 +219,7 @@ const KNOWN_SERIES: Array<{ title: string; path: string }> = [
 ];
 
 export class StabbingWithASyringeSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'stabbingwithasyringe';
 	name = 'Stabbing with a Syringe';
 	baseUrl = BASE;

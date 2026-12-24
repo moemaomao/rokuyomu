@@ -23,6 +23,7 @@ import { fetchWithCf } from '../../../lib/fetchWithCf';
 import * as cheerio from 'cheerio';
 
 export class LunaToonsSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'lunatoons';
 	name = 'Luna Toons';
 	baseUrl = 'https://lunatoons.net';

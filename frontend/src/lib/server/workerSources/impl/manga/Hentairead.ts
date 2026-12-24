@@ -15,6 +15,7 @@ import { BaseSource } from '../../BaseSource';
 import type { Manga, MangaDetails } from '../../types-manga';
 
 export class HentaireadSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'hentairead';
 	name = 'HentaiRead';
 	baseUrl = 'https://hentairead.com';

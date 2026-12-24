@@ -55,6 +55,7 @@ const PER_PAGE = 24;
 const QUALITIES = ['1080p', '1080p-saver', '720p', '720p-saver', '480p', '360p'];
 
 export class HanimuSource extends BaseAnimeSource implements IAnimeSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'hanimu';
 	name = 'hanimu';
 	baseUrl = 'https://hanimu.tv';

@@ -15,6 +15,7 @@ import { MadaraSource } from '../../family/MadaraSource';
 import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 
 export class GDScansSource extends MadaraSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'gdscans';
 	name = 'GD Scans';
 	baseUrl = 'https://gdscans.com';

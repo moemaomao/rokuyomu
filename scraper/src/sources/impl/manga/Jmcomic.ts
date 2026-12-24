@@ -16,6 +16,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import { createHash, createDecipheriv } from 'node:crypto';
 
 export class JmcomicSource extends BaseSource {
+	meta = { flag: 'cn', lang: 'CN', isR18: false };
 	id = 'jmcomic';
 	name = '18comic';
 	baseUrl = 'https://18comic.vip';

@@ -24,6 +24,7 @@ import { fetchWithCf } from '../../../lib/fetchWithCf';
 import * as cheerio from 'cheerio';
 
 export class KitsuneDawnSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'kitsunedawn';
 	name = 'Kitsune Dawn';
 	baseUrl = 'https://kitsunedawn.com';

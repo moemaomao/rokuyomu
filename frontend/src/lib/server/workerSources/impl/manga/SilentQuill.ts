@@ -10,6 +10,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 type R = Record<string, unknown>;
 
 export class SilentQuillSource extends NextDataSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'silentquill';
 	name = 'SilentQuill';
 	baseUrl = 'https://silentquill.net';

@@ -14,6 +14,7 @@ import type { Manga, MangaDetails, Chapter } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class KingcomixSource extends BaseSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: true };
 	id = 'kingcomix';
 	name = 'KingComix';
 	baseUrl = 'https://kingcomix.com';

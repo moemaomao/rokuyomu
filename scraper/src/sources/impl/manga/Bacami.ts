@@ -19,6 +19,7 @@ import type { Chapter, Manga, MangaDetails } from '../../types-manga';
 import * as cheerio from 'cheerio';
 
 export class BacamiSource extends BaseSource {
+	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'bacami';
 	name = 'BacaMi';
 	baseUrl = 'https://v1.bacami.site';

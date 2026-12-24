@@ -376,6 +376,7 @@ async function loadWatchEmbeds(
 }
 
 export class CinebyMovieSource implements IMovieSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = SOURCE_ID;
 	name = SOURCE_NAME;
 	kind = 'movie' as const;

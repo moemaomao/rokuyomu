@@ -290,8 +290,29 @@ function rewriteImportsForFamily(content) {
 
 function copyAndRewrite(srcAbs, destAbs, rewriter) {
 	const raw = fs.readFileSync(srcAbs, 'utf8');
-	const rewritten = rewriter(raw);
+	let rewritten = rewriter(raw);
+	rewritten = ensureSourceMeta(rewritten);
 	fs.writeFileSync(destAbs, rewritten, 'utf8');
+}
+
+function ensureSourceMeta(content) {
+	if (/\n\s*meta\s*=/.test(content)) return content;
+
+	const idMatch =
+		content.match(/^\s*id\s*=\s*['"]([^'"]+)['"]/m) ||
+		content.match(/^\s*const\s+SOURCE_ID\s*=\s*['"]([^'"]+)['"]/m);
+	const classMatch = content.match(/export\s+class\s+(?:\w+)/);
+	if (!idMatch || !classMatch) return content;
+
+	const classIndex = content.indexOf(classMatch[0]);
+	const braceIndex = content.indexOf('{', classIndex);
+	if (braceIndex < 0) return content;
+
+	return (
+		content.slice(0, braceIndex + 1) +
+		"\n\tmeta = { flag: 'un', lang: 'Other', isR18: false }; " +
+		content.slice(braceIndex + 1)
+	);
 }
 
 function syncFamilyFolder() {
@@ -729,6 +750,16 @@ function main() {
 			rewriteImportsForMangaWorker
 		);
 		console.log(`   ✓ ${builtin.filename}  (${builtin.id} → ${builtin.className}) [builtin manga]`);
+	}
+
+	for (const kind of ['manga', 'novel', 'anime', 'movie']) {
+		const implDir = path.join(WORKER_IMPL, kind);
+		if (!fs.existsSync(implDir)) continue;
+		for (const file of fs.readdirSync(implDir).filter((name) => name.endsWith('.ts'))) {
+			const dest = path.join(implDir, file);
+			const ensured = ensureSourceMeta(fs.readFileSync(dest, 'utf8'));
+			fs.writeFileSync(dest, ensured, 'utf8');
+		}
 	}
 
 	// Generate index.ts

@@ -12,6 +12,7 @@
 import { MadaraSource } from '../../family/MadaraSource';
 
 export class ManhuarmtlSource extends MadaraSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'manhuarmtl';
 	name = 'ManhuaRMTL';
 	baseUrl = 'https://manhuarmtl.com';

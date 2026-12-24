@@ -39,6 +39,7 @@ export class NekoPoiSource extends BaseAnimeSource implements IAnimeSource {
 	id = 'nekopoi';
 	name = 'NekoPoi';
 	baseUrl = 'https://nekopoi.care';
+	meta = { flag: 'id', lang: 'ID', isR18: true };
 
 	private absUrl(url: string): string {
 		if (!url) return '';

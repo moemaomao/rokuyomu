@@ -14,6 +14,7 @@ import { MadaraSource } from '../../family/MadaraSource';
 import type { Manga } from '../../types-manga';
 
 export class LHTranslationSource extends MadaraSource {
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'lhtranslation';
 	name = 'LHTranslation';
 	baseUrl = 'https://lhtranslation.net';
