@@ -875,22 +875,16 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 		};
 	}
 
-	/** True when URL is a third-party embed host that players can resolve client-side. */
 	private isExternalEmbedServer(server: string): boolean {
 		return /^(mega|filemoon|filelions|streamwish|doodstream|vidguard|streamtape|mp4upload|okru|yourupload|lulustream|voe)$/i.test(
 			server.trim()
 		);
 	}
 
-	/** kuramadrive / archive need browser session + presigned AWS — rarely usable from Worker. */
 	private isLocalDriveServer(server: string): boolean {
 		return /kuramadrive|archive/i.test(server);
 	}
 
-	/**
-	 * Harvest residual media from POST HTML: video source, iframe, naked .m3u8/.mp4,
-	 * or AWS4 presigned URLs that still appear in the markup.
-	 */
 	private harvestMediaFromPostHtml(
 		postHtml: string,
 		server: string,
@@ -925,6 +919,7 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 				pushStream(`${server} media`, u);
 				continue;
 			}
+
 			if (/X-Amz-Algorithm=AWS4-HMAC-SHA256/i.test(u) || /X-Amz-Signature=/i.test(u)) {
 				const type: AnimeStreamType = /\.m3u8/i.test(u)
 					? 'hls'

@@ -181,6 +181,7 @@ function parseCard($: cheerio.CheerioAPI, el: Element): MovieTitle | null {
 	const item: MovieTitle = {
 		id: slug,
 		sourceId: SOURCE_ID,
+		lang: 'id',
 		kind: 'movie',
 		title: title.replace(/\s+/g, ' ').trim(),
 		cover: cover || undefined,
@@ -477,6 +478,7 @@ export class RumahFilmMovieSource implements IMovieSource {
 			return {
 				id: String(id || ''),
 				sourceId: SOURCE_ID,
+				lang: 'id',
 				kind: 'movie',
 				title: String(id || '')
 			};
@@ -546,6 +548,7 @@ export class RumahFilmMovieSource implements IMovieSource {
 		const item: MovieTitle = {
 			id: slug,
 			sourceId: SOURCE_ID,
+			lang: 'id',
 			kind: 'movie',
 			title: title.replace(/\s+/g, ' ').trim(),
 			cover: cover || undefined,
