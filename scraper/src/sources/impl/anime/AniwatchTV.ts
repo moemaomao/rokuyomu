@@ -76,8 +76,8 @@ export class AniwatchTVSource extends BaseAnimeSource implements IAnimeSource {
 
 	private detectStreamType(url: string): AnimeStreamType {
 		const u = url.toLowerCase();
-		if (u.includes('.m3u8') || u.includes('/hls')) return 'hls';
-		if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return 'mp4';
+		if (u.includes('.m3u8') || u.includes('/hls') || u.includes('playlist')) return 'hls';
+		if (/\.(mp4|mkv|webm)(\?|$)/i.test(u) || /\/stream\/[a-f0-9]{16,}/i.test(u)) return 'mp4';
 		return 'embed';
 	}
 
@@ -93,10 +93,19 @@ export class AniwatchTVSource extends BaseAnimeSource implements IAnimeSource {
 	}
 
 	private parseEpisodeNumber(text: string): number | undefined {
-		const t = (text || '').replace(/\s+/g, ' ');
+		const t = (text || '').replace(/\s+/g, ' ').trim();
+		if (!t) return undefined;
+		if (!/^\d+(?:\.\d+)?$/.test(t) && !/^(?:ep(?:isode)?[.\s#-]*|e)\s*\d+/i.test(t)) {
+			const only = t.match(/^(?:ep(?:isode)?[.\s#-]*|e)?\s*(\d+(?:\.\d+)?)\s*$/i);
+			if (!only) return undefined;
+			const n = parseFloat(only[1]);
+			if (!Number.isFinite(n) || n <= 0) return undefined;
+			if (n >= 1900 && n <= 2099) return undefined;
+			return n;
+		}
 		const m =
-			t.match(/(?:ep(?:isode)?[.\s#-]*|e)(\d+(?:\.\d+)?)/i) ||
-			t.match(/\b(\d+(?:\.\d+)?)\s*$/);
+			t.match(/^(?:ep(?:isode)?[.\s#-]*|e)?\s*(\d+(?:\.\d+)?)\s*$/i) ||
+			t.match(/^(\d+(?:\.\d+)?)$/);
 		if (!m) return undefined;
 		const n = parseFloat(m[1]);
 		if (!Number.isFinite(n) || n <= 0) return undefined;
@@ -104,17 +113,53 @@ export class AniwatchTVSource extends BaseAnimeSource implements IAnimeSource {
 		return n;
 	}
 
+	private latestFromTicks($el: cheerio.Cheerio<any>): number | undefined {
+		const readOne = (sel: string): number | undefined => {
+			const node = $el.find(sel).first();
+			if (!node.length) return undefined;
+			const text = node.clone().children().remove().end().text().replace(/\s+/g, ' ').trim()
+				|| node.text().replace(/\s+/g, ' ').trim();
+			const pure = text.match(/^(\d+(?:\.\d+)?)/);
+			if (pure) {
+				const n = parseFloat(pure[1]);
+				if (Number.isFinite(n) && n > 0 && !(n >= 1900 && n <= 2099)) return n;
+			}
+			return this.parseEpisodeNumber(text);
+		};
+
+		const sub = readOne('.tick-item.tick-sub, .tick-sub');
+		if (sub != null) return sub;
+
+		const eps = readOne('.tick-item.tick-eps, .tick-eps');
+		if (eps != null) return eps;
+
+		const dub = readOne('.tick-item.tick-dub, .tick-dub');
+		if (dub != null) return dub;
+
+		let best: number | undefined;
+		const items = $el.find('.tick-item');
+		for (let i = 0; i < items.length; i++) {
+			const node = items.eq(i);
+			const text =
+				node.clone().children().remove().end().text().replace(/\s+/g, ' ').trim() ||
+				node.text().replace(/\s+/g, ' ').trim();
+			const n = this.parseEpisodeNumber(text);
+			if (n != null && (best == null || n > best)) best = n;
+		}
+		return best;
+	}
+
 	private parseCards($: cheerio.CheerioAPI, limit = PER_PAGE): Anime[] {
 		const out: Anime[] = [];
 		const seen = new Set<string>();
 
-		$('.flw-item, .film_list-wrap .flw-item, .item').each((_, el) => {
+		$('.flw-item, .film_list-wrap .flw-item').each((_, el) => {
 			if (out.length >= limit) return;
 			const $el = $(el);
-			const $a =
-				$el.find('a.film-poster-ahref, a[href*="/anime/"], a[href*="-episode-"]').first() ||
-				$el.find('a').first();
-			let href = ($a.attr('href') || '').trim();
+			const $a = $el
+				.find('a.film-poster-ahref, a[href*="/anime/"], a[href*="-episode-"]')
+				.first();
+			let href = ($a.attr('href') || $el.find('a').first().attr('href') || '').trim();
 			if (!href) return;
 
 			let slug = '';
@@ -141,16 +186,7 @@ export class AniwatchTVSource extends BaseAnimeSource implements IAnimeSource {
 
 			const cover = this.imgSrc($el.find('.film-poster').length ? $el.find('.film-poster') : $el);
 
-			let latest: number | undefined;
-			$el.find('.tick-item, .tick, .fdi-item').each((__, t) => {
-				const txt = $(t).text().replace(/\s+/g, ' ').trim();
-				const n = this.parseEpisodeNumber(txt);
-				if (n != null && (latest == null || n > latest)) latest = n;
-			});
-			if (latest == null) {
-				const badge = $el.find('.tick-eps, .tick-sub, .tick-dub').text();
-				latest = this.parseEpisodeNumber(badge);
-			}
+			const latest = this.latestFromTicks($el);
 
 			out.push({
 				id: slug,
@@ -190,6 +226,61 @@ export class AniwatchTVSource extends BaseAnimeSource implements IAnimeSource {
 		const m2 = html.match(/\?p=(\d+)/);
 		if (m2) return m2[1];
 		return '';
+	}
+
+	private decodeHash(hash: string): string {
+		try {
+			return Buffer.from(hash.trim(), 'base64').toString('utf8').trim();
+		} catch {
+			return '';
+		}
+	}
+
+	private async resolveEmbed(embedUrl: string, label: string): Promise<AnimeStreamSource[]> {
+		const out: AnimeStreamSource[] = [];
+		const push = (lbl: string, url: string, referer?: string) => {
+			const u = (url || '').trim();
+			if (!u || !/^https?:\/\//i.test(u)) return;
+			out.push({
+				label: lbl,
+				url: u,
+				type: this.detectStreamType(u),
+				headers: {
+					Referer: referer || this.baseUrl + '/',
+					'User-Agent': this.headers['User-Agent']
+				}
+			});
+		};
+
+		if (this.detectStreamType(embedUrl) !== 'embed') {
+			push(label, embedUrl, this.baseUrl + '/');
+			return out;
+		}
+
+		try {
+			const host = new URL(embedUrl).hostname;
+			if (/1anime\.site$/i.test(host)) {
+				const html = await this.fetchHtml(embedUrl);
+				const m =
+					html.match(/<source[^>]+src=["']([^"']+)["']/i) ||
+					html.match(/src=["'](https?:\/\/[^"']*\/stream\/[^"']+)["']/i);
+				if (m?.[1]) {
+					const streamUrl = m[1].startsWith('http') ? m[1] : `https://${host}${m[1]}`;
+					push(label, streamUrl, `https://${host}/`);
+					return out;
+				}
+				const idM = embedUrl.match(/\/play\/([A-Za-z0-9_-]+)/i);
+				if (idM?.[1]) {
+					push(label, `https://${host}/stream/${idM[1]}`, `https://${host}/`);
+					return out;
+				}
+			}
+		} catch {
+			/* fall through */
+		}
+
+		push(`${label} (embed)`, embedUrl, this.baseUrl + '/');
+		return out;
 	}
 
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
@@ -262,17 +353,14 @@ export class AniwatchTVSource extends BaseAnimeSource implements IAnimeSource {
 				.text()
 				.replace(/\s+/g, ' ')
 				.trim() ||
-			$('title')
-				.text()
-				.split('|')[0]
-				.trim() ||
+			$('title').text().split('|')[0].trim() ||
 			slug.replace(/-/g, ' ');
 
-		const cover = this.imgSrc(
-			$('.anisc-poster .film-poster, .film-poster').first()
-		);
+		const cover = this.imgSrc($('.anisc-poster .film-poster, .film-poster').first());
 
-		const description = $('.film-description .text, .anisc-info .film-description, #synopsys, .description')
+		const description = $(
+			'.film-description .text, .anisc-info .film-description, #synopsys, .description'
+		)
 			.first()
 			.text()
 			.replace(/\s+/g, ' ')
@@ -294,12 +382,14 @@ export class AniwatchTVSource extends BaseAnimeSource implements IAnimeSource {
 
 		$('.anisc-info .item, .anisc-info-wrap .item').each((_, el) => {
 			const label = $(el).find('.item-title, .item-head').text().toLowerCase();
-			const value = $(el)
-				.find('.name, .item-content, a')
-				.first()
-				.text()
-				.replace(/\s+/g, ' ')
-				.trim() || $(el).clone().children().remove().end().text().replace(/\s+/g, ' ').trim();
+			const value =
+				$(el)
+					.find('.name, .item-content, a')
+					.first()
+					.text()
+					.replace(/\s+/g, ' ')
+					.trim() ||
+				$(el).clone().children().remove().end().text().replace(/\s+/g, ' ').trim();
 			if (/status/i.test(label)) status = value;
 			else if (/type/i.test(label)) type = value;
 			else if (/premiered|aired|release/i.test(label)) released = value;
@@ -427,44 +517,42 @@ export class AniwatchTVSource extends BaseAnimeSource implements IAnimeSource {
 		const streams: AnimeStreamSource[] = [];
 		const seen = new Set<string>();
 
-		const push = (label: string, url: string) => {
-			const u = (url || '').trim();
-			if (!u || !/^https?:\/\//i.test(u)) return;
-			if (seen.has(u)) return;
-			seen.add(u);
-			streams.push({
-				label,
-				url: u,
-				type: this.detectStreamType(u),
-				headers: {
-					Referer: this.baseUrl + '/',
-					'User-Agent': this.headers['User-Agent']
-				}
-			});
-		};
-
 		try {
 			const data = await this.fetchJsonPath<{ status?: boolean; html?: string }>(
 				`${REST}/episode/servers?episodeId=${encodeURIComponent(epPostId)}`
 			);
 			if (data?.html) {
 				const $s = cheerio.load(data.html);
+				const servers: { type: string; name: string; url: string }[] = [];
 				$s('.server-item[data-hash]').each((_, el) => {
 					const hash = ($s(el).attr('data-hash') || '').trim();
 					const name = ($s(el).attr('data-server-name') || 'Server').trim();
 					const type = ($s(el).attr('data-type') || 'sub').trim().toUpperCase();
 					if (!hash) return;
-					try {
-						const url = Buffer.from(hash, 'base64').toString('utf8').trim();
-						push(`${type} · ${name}`, url);
-					} catch {
-						/* ignore bad base64 */
+					const url = this.decodeHash(hash);
+					if (url && /^https?:\/\//i.test(url)) {
+						servers.push({ type, name, url });
 					}
 				});
+
+				for (const s of servers) {
+					const label = `${s.type} · ${s.name}`;
+					const resolved = await this.resolveEmbed(s.url, label);
+					for (const r of resolved) {
+						if (seen.has(r.url)) continue;
+						seen.add(r.url);
+						streams.push(r);
+					}
+				}
 			}
 		} catch {
 			/* ignore */
 		}
+
+		streams.sort((a, b) => {
+			const score = (t: AnimeStreamType) => (t === 'hls' ? 0 : t === 'mp4' ? 1 : 2);
+			return score(a.type) - score(b.type);
+		});
 
 		return streams;
 	}
