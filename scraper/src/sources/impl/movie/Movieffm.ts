@@ -528,7 +528,7 @@ function parseCards(
 
 /* ───────── source ───────── */
 
-class MovieffmMovieSource implements IMovieSource {
+export class MovieffmMovieSource implements IMovieSource {
 	id = SOURCE_ID;
 	name = SOURCE_NAME;
 	kind = 'movie' as const;
