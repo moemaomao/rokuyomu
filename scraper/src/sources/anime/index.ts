@@ -13,7 +13,10 @@ import { NimegamiSource } from '../impl/anime/Nimegami';
 import { AnichinSource } from '../impl/anime/Anichin';
 import { AnimekuSource } from '../impl/anime/Animeku';
 import { YlnimeSource } from '../impl/anime/Ylnime';
-import { AniwavesSource } from '../impl/anime/Aniwaves';
+import { AniwatchTVSource } from '../impl/anime/AniwatchTV';
+import { HiAnimesSource } from '../impl/anime/HiAnimes';
+import { AniwaveSource } from '../impl/anime/Aniwave';
+import { AniwaveCxSource } from '../impl/anime/AniwaveCx';
 import { AnimegoSource } from '../impl/anime/Animego';
 import { AnichinmyidSource } from '../impl/anime/Anichinmyid';
 import { HentaiHavenSource } from '../impl/anime/HentaiHaven';
@@ -64,7 +67,10 @@ const animeSources: Record<string, IAnimeSource> = {
 	hentaihaven: new HentaiHavenSource(),
 	anichinmyid: new AnichinmyidSource(),
 	animego: new AnimegoSource(),
-	aniwaves: new AniwavesSource(),
+	aniwatchtv: new AniwatchTVSource(),
+	hianimes: new HiAnimesSource(),
+	aniwave: new AniwaveSource(),
+	aniwavecx: new AniwaveCxSource(),
 	ylnime: new YlnimeSource(),
 	animeku: new AnimekuSource(),
 	anichin: new AnichinSource(),
