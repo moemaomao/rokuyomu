@@ -29,8 +29,6 @@ export class EZMangaSource extends BaseSource {
 	private readonly PER_PAGE = 24;
 	private readonly DEFAULT_LANG = 'en';
 
-	// ── HTTP ─────────────────────────────────────────────────────────────────
-
 	private async apiGet<T = any>(path: string): Promise<T> {
 		const url = path.startsWith('http') ? path : `${this.apiBase}${path}`;
 		const res = await fetch(url, {
@@ -48,8 +46,6 @@ export class EZMangaSource extends BaseSource {
 		}
 		return (await res.json()) as T;
 	}
-
-	// ── Helpers ──────────────────────────────────────────────────────────────
 
 	private toMangaId(slug: string): string {
 		return `/series/${String(slug).replace(/^\/+|\/+$/g, '')}`;
@@ -158,8 +154,6 @@ export class EZMangaSource extends BaseSource {
 		return manga;
 	}
 
-	// ── Catalog ──────────────────────────────────────────────────────────────
-
 	async getLatestManga(
 		page: number,
 		_opts?: { lang?: string; type?: string }
@@ -208,8 +202,6 @@ export class EZMangaSource extends BaseSource {
 			return [];
 		}
 	}
-
-	// ── Details ──────────────────────────────────────────────────────────────
 
 	async getMangaDetails(
 		mangaId: string,
@@ -323,8 +315,6 @@ export class EZMangaSource extends BaseSource {
 					: undefined
 		};
 	}
-
-	// ── Pages ────────────────────────────────────────────────────────────────
 
 	async getChapterPages(chapterId: string): Promise<string[]> {
 		const { seriesSlug, chapterSlug } = this.parseChapterParts(chapterId);

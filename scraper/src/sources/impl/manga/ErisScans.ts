@@ -110,8 +110,6 @@ export class ErisScansSource extends BaseSource {
 		};
 	}
 
-	// ── List ─────────────────────────────────────────────────────────────────
-
 	async getLatestManga(
 		page: number,
 		_opts?: { lang?: string; type?: string }
@@ -217,8 +215,6 @@ export class ErisScansSource extends BaseSource {
 			return [];
 		}
 	}
-
-	// ── Details ──────────────────────────────────────────────────────────────
 
 	async getMangaDetails(mangaId: string): Promise<MangaDetails> {
 		const sid = this.parseSeriesId(mangaId);
@@ -340,8 +336,6 @@ export class ErisScansSource extends BaseSource {
 		if (tail) return `/series/${tail[1]}`;
 		return null;
 	}
-
-	// ── Pages ────────────────────────────────────────────────────────────────
 
 	async getChapterPages(chapterId: string): Promise<string[]> {
 		const path = this.parseChapterPath(chapterId);

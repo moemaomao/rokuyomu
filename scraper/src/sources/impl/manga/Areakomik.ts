@@ -466,7 +466,6 @@ export class AreakomikSource extends BaseSource {
 			if (g && g.length < 40 && !genres.includes(g)) genres.push(g);
 		});
 
-		// Sinopsis bersih — jangan campur meta
 		const synopsis = (
 			$('.series-sinopsis, .sinopsis').first().text() ||
 			$('.entry-content').first().text() ||

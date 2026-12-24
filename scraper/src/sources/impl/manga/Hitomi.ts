@@ -57,8 +57,6 @@ export class HitomiSource extends BaseSource {
 		return res.arrayBuffer();
 	}
 
-	// ── Nozomi / gg.js ───────────────────────────────────────────────────────
-
 	private parseNozomi(buf: ArrayBuffer): number[] {
 		const view = new DataView(buf);
 		const ids: number[] = [];
@@ -67,8 +65,6 @@ export class HitomiSource extends BaseSource {
 		}
 		return ids;
 	}
-
-	// ── galleriesindex (title search B-tree) ─────────────────────────────────
 
 	private galleriesIndexVersion = '';
 	private galleriesIndexLoadedAt = 0;
@@ -280,8 +276,6 @@ export class HitomiSource extends BaseSource {
 
 		return u;
 	}
-
-	// ── Gallery parsing ──────────────────────────────────────────────────────
 
 	private parseGalleryInfo(js: string): any {
 		const idx = js.indexOf('{');
@@ -522,8 +516,6 @@ export class HitomiSource extends BaseSource {
 	}
 }
 
-	// ── Catalog ──────────────────────────────────────────────────────────────
-
 	private nozomiType(raw?: string): string {
 		const t = (raw || 'all').toLowerCase().trim();
 		if (!t || t === 'all') return 'all';
@@ -742,8 +734,6 @@ export class HitomiSource extends BaseSource {
 		}
 	}
 
-	// ── Details ──────────────────────────────────────────────────────────────
-
 	async getMangaDetails(mangaId: string): Promise<MangaDetails> {
 		const gid = this.extractGid(mangaId);
 		if (!gid) throw new Error(`Invalid Hitomi id: ${mangaId}`);
@@ -800,7 +790,6 @@ export class HitomiSource extends BaseSource {
 		};
 	}
 
-	// ── Pages ────────────────────────────────────────────────────────────────
 
 	async getChapterPages(chapterId: string): Promise<string[]> {
 		const gid = this.extractGid(chapterId);

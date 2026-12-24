@@ -34,8 +34,6 @@ export class DoujinsSource extends BaseSource {
 		rejectUnauthorized: false
 	});
 
-	// ── HTTP ─────────────────────────────────────────────────────────────────
-
 	private h(): Record<string, string> {
 		return {
 			'User-Agent':
@@ -83,8 +81,6 @@ export class DoujinsSource extends BaseSource {
 			});
 		});
 	}
-
-	// ── Helpers ──────────────────────────────────────────────────────────────
 
 	private absUrl(url: string): string {
 		if (!url) return '';
@@ -171,8 +167,6 @@ export class DoujinsSource extends BaseSource {
 
 		return res;
 	}
-
-	// ── Catalog ──────────────────────────────────────────────────────────────
 
 	private parseFoldersJson(html: string): Manga[] {
 		const res: Manga[] = [];

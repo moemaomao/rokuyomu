@@ -27,8 +27,6 @@ export class DoujinDesuSource extends BaseSource {
     private readonly SALT = 'doujindesu-scrapers-cannot-read-this-super-secret-salt-2026-v2';
     private readonly WINDOW_MS = 3_600_000;
 
-    // ── Crypto (port dari JS situs) ──────────────────────────────────────────
-
     private i32(v: number): number {
         return v | 0;
     }
@@ -84,8 +82,6 @@ export class DoujinDesuSource extends BaseSource {
         }
         throw new Error('Failed to decrypt API payload');
     }
-
-    // ── HTTP ─────────────────────────────────────────────────────────────────
 
     private async apiGet<T = unknown>(path: string): Promise<T> {
         const url = path.startsWith('http') ? path : `${this.baseUrl}${path}`;
@@ -143,8 +139,6 @@ export class DoujinDesuSource extends BaseSource {
         return 'Ongoing';
     }
 
-    // ── Map API row → Manga ──────────────────────────────────────────────────
-
     private mapManga(row: any): Manga | null {
         const slug = row?.slug;
         if (!slug) return null;
@@ -172,8 +166,6 @@ export class DoujinDesuSource extends BaseSource {
             lang: this.DEFAULT_LANG
         } as Manga & { badge?: string; lang?: string };
     }
-
-    // ── Public API ───────────────────────────────────────────────────────────
 
     async getLatestManga(
         page: number,
@@ -260,7 +252,6 @@ export class DoujinDesuSource extends BaseSource {
                 });
         }
 
-        // Genres
         const genres: string[] = [];
         const mg = Array.isArray(data.manga_genres) ? data.manga_genres : [];
         for (const g of mg) {

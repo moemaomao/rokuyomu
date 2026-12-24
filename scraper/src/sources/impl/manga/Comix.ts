@@ -30,8 +30,6 @@ export class ComixSource extends BaseSource {
 	private readonly PER_PAGE = 24;
 	private readonly DEFAULT_LANG = 'en';
 
-	// ── Helpers ──────────────────────────────────────────────────────────────
-
 	private absUrl(href: string): string {
 		if (!href) return '';
 		if (href.startsWith('http')) return href;
@@ -230,7 +228,6 @@ export class ComixSource extends BaseSource {
 		return null;
 	}
 
-	// ── Catalog ──────────────────────────────────────────────────────────────
 
 	async getLatestManga(
 		page: number,
@@ -282,7 +279,6 @@ export class ComixSource extends BaseSource {
 		}
 	}
 
-	// ── Details ──────────────────────────────────────────────────────────────
 
 	async getMangaDetails(
 		mangaId: string,
@@ -401,8 +397,6 @@ export class ComixSource extends BaseSource {
 						: undefined
 		};
 	}
-
-	// ── Pages ────────────────────────────────────────────────────────────────
 
 	async getChapterPages(chapterId: string): Promise<string[]> {
 		const path = this.cleanId(chapterId);

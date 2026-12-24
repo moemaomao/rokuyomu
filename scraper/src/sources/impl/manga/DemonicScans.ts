@@ -29,8 +29,6 @@ export class DemonicScansSource extends BaseSource {
 
 	private readonly DEFAULT_LANG = 'en';
 
-	// ── Helpers ──────────────────────────────────────────────────────────────
-
 	private absUrl(url: string): string {
 		if (!url) return '';
 		if (url.startsWith('http')) return url;
@@ -110,8 +108,6 @@ export class DemonicScansSource extends BaseSource {
 		if (/drop|cancel/.test(s)) return 'Dropped';
 		return 'Ongoing';
 	}
-
-	// ── Catalog parsers ──────────────────────────────────────────────────────
 
 	private parseUpdateCards($: cheerio.CheerioAPI): Manga[] {
 		const res: Manga[] = [];
@@ -213,8 +209,6 @@ export class DemonicScansSource extends BaseSource {
 
 		return res;
 	}
-
-	// ── API methods ──────────────────────────────────────────────────────────
 
 	async getLatestManga(
 		page: number,

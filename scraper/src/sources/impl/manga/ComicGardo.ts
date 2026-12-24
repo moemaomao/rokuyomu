@@ -16,13 +16,6 @@ import type { Manga, MangaDetails, Chapter } from '../../types-manga';
 
 const PAGE_SIZE = 30;
 
-/**
- * Tempel Cookie header utuh dari DevTools di sini, contoh:
- *   'glsc=abc123; _unv_id=...; _unv_aid=...'
- * Atau set env COMIC_GARDO_COOKIE.
- *
- * Kosongkan dulu kalau list kosong (cookie expired sering bikin fetch aneh).
- */
 const PRIVATE_COOKIE = process.env.COMIC_GARDO_COOKIE || 'glsc=ryN1tzJM9vm88ZLlvF9JkPOvJ8ivHA0oSanmYdEQUH1JJnX5E2k6dYmpKj4usecd';
 
 function decodeEntities(s: string): string {
@@ -58,11 +51,9 @@ function parseChapterNumber(title: string): number {
 	return n ? parseInt(n[1], 10) : 0;
 }
 
-/** Normalisasi cookie: ambil glsc=... yang benar jika user salah paste */
 function normalizeCookie(raw: string): string {
 	const s = (raw || '').trim();
 	if (!s) return '';
-	// Salah: "glsc=_gcl_au=...; glsc=REAL; ..." → prioritaskan glsc yang value-nya bukan diawali _
 	if (/^glsc=_gcl_au=/i.test(s) || /^glsc=_ga=/i.test(s)) {
 		const real = s.match(/(?:^|;\s*)glsc=([^=;]{20,})/i);
 		if (real && !real[1].startsWith('_')) {
@@ -73,7 +64,6 @@ function normalizeCookie(raw: string): string {
 				.replace(/^;|;$/g, '');
 			return `glsc=${real[1]}${rest ? '; ' + rest : ''}`;
 		}
-		// strip prefix glsc= yang menempel di depan whole-header
 		return s.replace(/^glsc=/i, '');
 	}
 	return s;
@@ -150,7 +140,6 @@ export class ComicGardoSource extends BaseSource {
 		return out;
 	}
 
-	// Cara paling stabil: series-thumbnail + alt + (opsional) date
 	const regex =
 		/src="(https:\/\/cdn-scissors\.gigaviewer\.com[^"]*series-thumbnail(?:%2F|\/)(\d+)-[^"]*)"[^>]*alt="([^"]*)"/gi;
 
@@ -174,7 +163,6 @@ export class ComicGardoSource extends BaseSource {
 		});
 	}
 
-	// Fallback lama kalau masih kosong
 	if (!out.length) {
 		const blocks = html.split(/(?=class="[^"]*SeriesListItem_link_)/);
 		for (const b of blocks) {

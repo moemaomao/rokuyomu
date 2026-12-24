@@ -78,6 +78,28 @@ History can use **Browser cache** (IndexedDB, up to 80 titles) or **Local disk**
 - **Hybrid scrape:** some sources parse on the Worker (Cheerio); others call the Node scraper
 - Optional **Byparr** on the scraper for Cloudflare challenges
 
+### Source metadata
+
+Every manga, novel, anime, and movie adapter declares its own `meta` field:
+
+```ts
+meta = {
+	flag: 'id',
+	lang: 'ID',
+	isR18: false
+};
+```
+
+Supported metadata values include:
+
+- Flags: `jp`, `gb`, `id`, `es`, `cn`, `ru`, `un`, `kr`, `tw`, `hk`, `th`, `vn`, `ph`, `my`, `sg`, `in`, `fr`, `de`, `it`, `pt`, `br`, `pl`, `nl`, `tr`, `ua`, `ar`, `ir`.
+- Languages: `JP`, `EN`, `ID`, `ES`, `CN`, `RU`, `Multi`, `KR`, `TW`, `HK`, `TH`, `VN`, `PH`, `MY`, `SG`, `IN`, `FR`, `DE`, `IT`, `PT`, `BR`, `PL`, `NL`, `TR`, `UA`, `AR`, `IR`, `Other`.
+- Optional flags: `isR18`, `isGL`, `isBL`, `isError`.
+
+The frontend uses the metadata for flag icons, R18/GL/BL badges, language grouping, and source preferences.
+Metadata is included in scraper source lists and is copied into generated Worker adapters by
+`frontend/scripts/sync-worker-sources.mjs`. Sources without metadata use `Other` / `un` as fallback.
+
 The scraper uses MongoDB only to cache supported scrape responses. It continues without MongoDB;
 when `MONGODB_URI` is unset, the cache is disabled, and MongoDB failures fall back to live scraping.
 

@@ -29,8 +29,6 @@ export class AsmoToonSource extends BaseSource {
 	private readonly PER_PAGE = 24;
 	private readonly DEFAULT_LANG = 'en';
 
-	// ── Helpers ──────────────────────────────────────────────────────────────
-
 	private absUrl(href: string): string {
 		if (!href) return '';
 		if (href.startsWith('http')) return href;
@@ -104,15 +102,10 @@ export class AsmoToonSource extends BaseSource {
 		return /\bnovel\b/.test(t);
 	}
 
-	/**
-	 * KeyoApp cards: links to /series/{id}, often inside button or div.group
-	 * Cover via background-image style or img
-	 */
 	private parseCards($: cheerio.CheerioAPI, limit = this.PER_PAGE): Manga[] {
 		const res: Manga[] = [];
 		const seen = new Set<string>();
 
-		// Collect every /series/{hex-or-slug} link
 		$('a[href*="/series/"]').each((_, el) => {
 			if (res.length >= limit) return false;
 
@@ -121,7 +114,6 @@ export class AsmoToonSource extends BaseSource {
 			if (!href) return;
 
 			const id = this.cleanId(href);
-			// only /series/{something}
 			if (!/^\/series\/[^/]+$/i.test(id)) return;
 			if (seen.has(id)) return;
 			seen.add(id);
@@ -142,7 +134,6 @@ export class AsmoToonSource extends BaseSource {
 				$card.find('h1, h2, h3, p, span').first().text() ||
 				$a.text();
 			title = this.decodeHtml(title).replace(/\s+/g, ' ').trim();
-			// strip chapter badge noise from title
 			title = title
 				.replace(/\s*(chapter|ch\.?)\s*\d+(\.\d+)?\s*$/i, '')
 				.trim();
@@ -186,16 +177,12 @@ export class AsmoToonSource extends BaseSource {
 		return res;
 	}
 
-	// ── Catalog ──────────────────────────────────────────────────────────────
-
 	async getLatestManga(
 		page: number,
 		_opts?: { lang?: string; type?: string }
 	): Promise<Manga[]> {
 		try {
 			const p = Math.max(1, Number(page) || 1);
-
-			// Prefer /latest/ then homepage then full series list
 			const paths =
 				p <= 1
 					? ['/latest/', '/', '/series/']
@@ -258,8 +245,6 @@ export class AsmoToonSource extends BaseSource {
 		}
 	}
 
-	// ── Details ──────────────────────────────────────────────────────────────
-
 	async getMangaDetails(
 		mangaId: string,
 		_opts?: { lang?: string }
@@ -300,7 +285,6 @@ export class AsmoToonSource extends BaseSource {
 			.trim();
 
 		const labelValue = (label: string): string => {
-			// "Status" heading then sibling value
 			const nodes = $('div, span').toArray();
 			for (const node of nodes) {
 				const t = $(node).text().replace(/\s+/g, ' ').trim();
@@ -446,8 +430,6 @@ export class AsmoToonSource extends BaseSource {
 					: undefined
 		};
 	}
-
-	// ── Pages ────────────────────────────────────────────────────────────────
 
 	async getChapterPages(chapterId: string): Promise<string[]> {
 		const path = this.cleanId(chapterId);

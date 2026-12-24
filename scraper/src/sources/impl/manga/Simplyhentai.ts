@@ -23,9 +23,6 @@ export class SimplyHentaiSource extends BaseSource {
 	baseUrl = 'https://www.simply-hentai.com';
 	private readonly api = 'https://api-v3.simply-hentai.com/v3';
 
-	// ── HTTP ─────────────────────────────────────────────────────────────────
-
-	/** Jangan namai `headers` — bentrok BaseSource */
 	private h(extra?: Record<string, string>): Record<string, string> {
 		return {
 			'User-Agent':
@@ -57,8 +54,6 @@ export class SimplyHentaiSource extends BaseSource {
 		return JSON.parse(text) as T;
 	}
 
-	// ── Helpers ──────────────────────────────────────────────────────────────
-
 	private toId(slug: string): string {
 		return `/${String(slug).replace(/^\/+|\/+$/g, '')}`;
 	}
@@ -73,7 +68,6 @@ export class SimplyHentaiSource extends BaseSource {
 		);
 	}
 
-	/** ISO / datetime → YYYY-MM-DD */
 	private formatDate(raw: any): string {
 		if (!raw) return '';
 		try {
@@ -121,12 +115,6 @@ export class SimplyHentaiSource extends BaseSource {
 		};
 	}
 
-	// ── Catalog ──────────────────────────────────────────────────────────────
-
-	/**
-	 * Latest / newest — sync update lewat sort=newest + created_at
-	 * Endpoint mirror UI /web2 & /2-mangas
-	 */
 	async getLatestManga(
 		page: number,
 		_opts?: { lang?: string; type?: string }
@@ -191,8 +179,6 @@ export class SimplyHentaiSource extends BaseSource {
 		}
 	}
 
-	// ── Details ──────────────────────────────────────────────────────────────
-
 	async getMangaDetails(mangaId: string): Promise<MangaDetails> {
 		const slug = this.extractSlug(mangaId);
 		if (!slug) throw new Error(`Invalid simplyhentai id: ${mangaId}`);
@@ -253,8 +239,6 @@ export class SimplyHentaiSource extends BaseSource {
 		};
 	}
 
-	// ── Pages ────────────────────────────────────────────────────────────────
-
 	async getChapterPages(chapterId: string): Promise<string[]> {
 		const slug = this.extractSlug(chapterId);
 		if (!slug) {
@@ -271,7 +255,6 @@ export class SimplyHentaiSource extends BaseSource {
 
 			let images: any[] = Array.isArray(g.images) ? g.images : [];
 
-			// Gallery besar: pages di endpoint terpisah
 			const count = Number(g.image_count || images.length || 0);
 			if (count > 12 || !images.length) {
 				try {

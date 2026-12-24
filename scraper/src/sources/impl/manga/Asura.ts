@@ -20,8 +20,6 @@ export class AsuraSource extends BaseSource {
 	baseUrl = 'https://asurascans.com';
 	private readonly DEFAULT_LANG = 'en';
 
-	// ── Helpers ──────────────────────────────────────────────────────────────
-
 	private absUrl(href: string): string {
 		if (!href) return '';
 		if (href.startsWith('http')) return href;
@@ -156,8 +154,6 @@ export class AsuraSource extends BaseSource {
 		return res;
 	}
 
-	// ── Catalog ──────────────────────────────────────────────────────────────
-
 	async getLatestManga(page: number): Promise<Manga[]> {
 		const path = page <= 1 ? '/browse' : `/browse?page=${page}`;
 		const html = await this.fetchHtml(path);
@@ -206,8 +202,6 @@ export class AsuraSource extends BaseSource {
 
 		return list.slice(0, 24);
 	}
-
-	// ── Manga Details ────────────────────────────────────────────────────────
 
 	async getMangaDetails(mangaId: string): Promise<MangaDetails> {
 		let path = mangaId;
@@ -298,7 +292,6 @@ export class AsuraSource extends BaseSource {
 		const chapters: Chapter[] = [];
 		const seen = new Set<string>();
 
-		// 1) Primary: Astro props (is_premium / early_access_until)
 		const fromProps = this.parseAstroChapters(html, path);
 		for (const ch of fromProps) {
 			if (seen.has(ch.id)) continue;
@@ -306,7 +299,6 @@ export class AsuraSource extends BaseSource {
 			chapters.push(ch);
 		}
 
-		// 2) Fallback: HTML links
 		if (chapters.length === 0) {
 			$('a[href*="/chapter/"]').each((i, el) => {
 				const $a = $(el);
@@ -384,7 +376,6 @@ export class AsuraSource extends BaseSource {
 		};
 	}
 
-	/** Parse chapter list dari Astro island props (is_premium = locked) */
 	private parseAstroChapters(html: string, mangaPath: string): Chapter[] {
 		const out: Chapter[] = [];
 		let rawJson = '';
@@ -448,7 +439,6 @@ export class AsuraSource extends BaseSource {
 				if (obj.early_access_until) {
 					const until = Date.parse(String(obj.early_access_until));
 					if (!Number.isNaN(until)) {
-						// masih dalam early access → locked
 						locked = until > Date.now();
 					}
 				}
@@ -473,7 +463,6 @@ export class AsuraSource extends BaseSource {
 		return out;
 	}
 
-	/** Astro serial: [0, value] atau [1, [...]] */
 	private unwrapAstroObj(node: any): any {
 		if (Array.isArray(node)) {
 			if (node.length >= 2 && (node[0] === 0 || node[0] === 1)) {
@@ -506,8 +495,6 @@ export class AsuraSource extends BaseSource {
 		}
 		return unwrapped.map((x) => this.unwrapAstroObj(x));
 	}
-
-	// ── Chapter Pages ────────────────────────────────────────────────────────
 
 	async getChapterPages(chapterId: string): Promise<string[]> {
 		let path = chapterId;

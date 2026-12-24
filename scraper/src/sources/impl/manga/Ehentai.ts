@@ -46,7 +46,6 @@ export class EhentaiSource extends BaseSource {
 		western: 512
 	};
 
-	/** Cookie dari env — set EHENTAI_COOKIE di scraper / Worker */
 	private cookie(): string {
 		const fromEnv =
 			(typeof process !== 'undefined' ? process.env?.EHENTAI_COOKIE : '') || '';
@@ -297,8 +296,6 @@ export class EhentaiSource extends BaseSource {
 		return res.json();
 	}
 
-	// ── List parsing ─────────────────────────────────────────────────────────
-
 	private parseList($: cheerio.CheerioAPI): Manga[] {
 		const res: Manga[] = [];
 		const seen = new Set<string>();
@@ -501,8 +498,6 @@ export class EhentaiSource extends BaseSource {
 			return [];
 		}
 	}
-
-	// ── Details ──────────────────────────────────────────────────────────────
 
 	async getMangaDetails(mangaId: string): Promise<MangaDetails> {
 		const parsed = this.parseGalleryId(mangaId);

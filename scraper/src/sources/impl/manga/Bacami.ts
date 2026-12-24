@@ -138,8 +138,6 @@ export class BacamiSource extends BaseSource {
 		return found ? this.absUrl(found.split('?')[0]) : '';
 	}
 
-	// ── List cards (homepage / page-n) ───────────────────────────────────────
-
 	private parseMangaCards($: cheerio.CheerioAPI, root?: cheerio.Cheerio<any>): Manga[] {
 		const out: Manga[] = [];
 		const seen = new Set<string>();
@@ -195,8 +193,6 @@ export class BacamiSource extends BaseSource {
 		return out;
 	}
 
-	// ── Search cards (genre-card) ────────────────────────────────────────────
-
 	private parseSearchCards($: cheerio.CheerioAPI): Manga[] {
 		const out: Manga[] = [];
 		const seen = new Set<string>();
@@ -250,8 +246,6 @@ export class BacamiSource extends BaseSource {
 
 		return out;
 	}
-
-	// ── Catalog ──────────────────────────────────────────────────────────────
 
 	async getLatestManga(
 		page: number,
@@ -325,15 +319,12 @@ export class BacamiSource extends BaseSource {
 			const html = await this.fetchHtml(path);
 			const $ = cheerio.load(html);
 
-			// Search pakai .genre-card
 			let list = this.parseSearchCards($);
 
-			// Fallback: manga-card
 			if (!list.length) {
 				list = this.parseMangaCards($);
 			}
 
-			// Fallback terakhir: scan semua link /komik/
 			if (!list.length) {
 				const seen = new Set<string>();
 				$('a[href*="/komik/"]').each((_, el) => {
@@ -364,8 +355,6 @@ export class BacamiSource extends BaseSource {
 			return [];
 		}
 	}
-
-	// ── Details ──────────────────────────────────────────────────────────────
 
 	async getMangaDetails(mangaId: string): Promise<MangaDetails> {
 		let path = this.cleanId(mangaId);
@@ -511,8 +500,6 @@ export class BacamiSource extends BaseSource {
 				: undefined
 		};
 	}
-
-	// ── Pages ────────────────────────────────────────────────────────────────
 
 	async getChapterPages(chapterId: string): Promise<string[]> {
 		const path = this.cleanId(

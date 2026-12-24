@@ -203,14 +203,26 @@ Run the sync command from `frontend/`:
 pnpm sync-worker-sources
 ```
 
+Each synchronized adapter retains the `meta` declared in
+`scraper/src/sources/impl/{manga,novel,anime,movie}/`. Metadata is also preserved for
+Worker-specific anime implementations. The sync script falls back to
+`{ flag: 'un', lang: 'Other', isR18: false }` only when an adapter has no metadata.
+
+The frontend metadata labels support `JP`, `EN`, `ID`, `ES`, `CN`, `RU`, `Multi`,
+`KR`, `TW`, `HK`, `TH`, `VN`, `PH`, `MY`, `SG`, `IN`, `FR`, `DE`, `IT`, `PT`,
+`BR`, `PL`, `NL`, `TR`, `UA`, `AR`, and `IR`. Metadata is consumed by source preferences,
+language grouping, flag icons, R18 gates, and R18/GL/BL badges through
+`src/lib/utils/sourceMetadata.ts`.
+
 To add a manga, novel, anime, or movie adapter to the Cloudflare Worker:
 
 1. Make sure its adapter exists under `scraper/src/sources/impl/manga/`,
    `scraper/src/sources/impl/novel/`, `scraper/src/sources/impl/anime/`, or
    `scraper/src/sources/impl/movie/`, with an ID and an exported source class.
-2. Add that ID to [`scripts/worker-sources.json`](./scripts/worker-sources.json).
-3. Run `pnpm sync-worker-sources`.
-4. Review the generated changes under `src/lib/server/workerSources/`, then run
+2. Add `meta` to the source class with its flag, language, and optional R18/GL/BL/error flags.
+3. Add that ID to [`scripts/worker-sources.json`](./scripts/worker-sources.json).
+4. Run `pnpm sync-worker-sources`.
+5. Review the generated changes under `src/lib/server/workerSources/`, then run
    `pnpm check` and `pnpm build`.
 
 The script copies the listed adapters, rewrites manga/novel imports for the Worker, syncs shared

@@ -79,17 +79,14 @@ export class HentailoopSource extends BaseSource {
 		let cover = src.trim();
 		if (cover.startsWith('//')) cover = `https:${cover}`;
 		else if (cover.startsWith('/')) cover = `${this.baseUrl}${cover}`;
-		// buang size suffix WordPress
 		cover = cover.replace(/-\d+x\d+(\.(jpg|jpeg|png|webp))/i, '$1');
 		return cover;
 	}
 
-	/** Full page image dari thumb hentailoop */
 	private toFullImage(src: string): string {
 		if (!src) return '';
 		let u = src.trim();
 		if (u.startsWith('//')) u = `https:${u}`;
-		// hapus -150x200 / -WxH
 		u = u.replace(/-\d+x\d+(\.(jpg|jpeg|png|webp))/i, '$1');
 		return u;
 	}
@@ -98,7 +95,6 @@ export class HentailoopSource extends BaseSource {
 		const out: Manga[] = [];
 		const seen = new Set<string>();
 
-		// link /manga/{slug}/
 		const re =
 			/href="(?:https?:\/\/hentailoop\.com)?\/manga\/([a-z0-9][a-z0-9\-_%]+)\/"/gi;
 		let m: RegExpExecArray | null;
@@ -107,7 +103,6 @@ export class HentailoopSource extends BaseSource {
 			if (!slug || seen.has(slug) || slug === 'page' || slug.startsWith('page/')) continue;
 			seen.add(slug);
 
-			// cari cover di sekitar link (approximate)
 			const start = Math.max(0, m.index - 800);
 			const chunk = html.slice(start, m.index + 1200);
 			const imgM =
@@ -273,7 +268,6 @@ title = title
 			const urls: string[] = [];
 			const seen = new Set<string>();
 
-			// preview thumbs di detail page
 			const imgRe =
 				/(?:data-src|data-lazy-src|src)=["'](https?:\/\/i\d*\.hentailoop\.com[^"']+\.(?:jpg|jpeg|png|webp)[^"']*)["']/gi;
 			let m: RegExpExecArray | null;
@@ -284,7 +278,6 @@ title = title
 				urls.push(src);
 			}
 
-			// fallback: generate dari page count kalau cuma dapat sedikit
 			if (urls.length < 3) {
 				const pagesM = html.match(/Pages:\s*(\d+)/i);
 				const total = pagesM ? parseInt(pagesM[1], 10) : 0;

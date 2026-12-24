@@ -243,11 +243,25 @@ Episode stream responses are not cached because stream URLs may expire quickly.
 
 ## Adding a source
 
-1. Create `src/sources/impl/manga/YourSource.ts` or `impl/novel/…` implementing `IMangaSource` / novel interface. For anime, implement `IAnimeSource` in `impl/anime/` and extend `BaseAnimeSource`.
-2. Register it in the manga or novel registry used by `getAllMangaSources` / `getAllNovelSources`, or the anime registry used by `getAllAnimeSources`.
-3. Test the corresponding manga/novel routes, or anime routes under `/anime/:sourceId/`.
-4. For manga or novel sources, if the site blocks the scraper host but not Cloudflare’s edge, add the id to **`frontend/scripts/worker-sources.json`** and run `pnpm sync-worker-sources` in `frontend/`. Built-in anime sources are also Worker-compatible; keep the scraper and Worker implementations equivalent when changing them.
-5. Prefer resilient selectors; handle missing optional fields (`lang`, `cover`, …).
+1. Create `src/sources/impl/manga/YourSource.ts`, `impl/novel/…`, `impl/anime/…`, or `impl/movie/…` implementing the matching source interface.
+2. Declare `meta` on the source class:
+
+```ts
+meta = {
+	flag: 'id',
+	lang: 'ID',
+	isR18: false
+};
+```
+
+Supported flags include `jp`, `gb`, `id`, `es`, `cn`, `ru`, `un`, `kr`, `tw`, `hk`, `th`, `vn`, `ph`, `my`, `sg`, `in`, `fr`, `de`, `it`, `pt`, `br`, `pl`, `nl`, `tr`, `ua`, `ar`, and `ir`.
+Supported languages include `JP`, `EN`, `ID`, `ES`, `CN`, `RU`, `Multi`, `KR`, `TW`, `HK`, `TH`, `VN`, `PH`, `MY`, `SG`, `IN`, `FR`, `DE`, `IT`, `PT`, `BR`, `PL`, `NL`, `TR`, `UA`, `AR`, `IR`, and `Other`.
+
+Optional metadata fields are `isR18`, `isGL`, `isBL`, and `isError`.
+3. Register the source in the manga, novel, anime, or movie registry used by its corresponding `getAll…Sources` / source-list function.
+4. Test the corresponding routes.
+5. If the site blocks the scraper host but not Cloudflare’s edge, add the ID to **`frontend/scripts/worker-sources.json`** and run `pnpm sync-worker-sources` in `frontend/`. The sync copies the adapter and its `meta`.
+6. Prefer resilient selectors; handle missing optional fields (`lang`, `cover`, …).
 
 `BaseSource` already routes HTML through `fetchWithCf` — do not bypass it unless you have a special case.
 

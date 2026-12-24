@@ -32,8 +32,6 @@ export class ArtLapsaSource extends BaseSource {
 	private readonly PER_PAGE = 24;
 	private readonly DEFAULT_LANG = 'en';
 
-	// ── HTTP ─────────────────────────────────────────────────────────────────
-
 	protected override async fetchHtml(path: string): Promise<string> {
 		const url = path.startsWith('http') ? path : `${this.baseUrl}${path}`;
 		return fetchWithCf(url, {
@@ -45,8 +43,6 @@ export class ArtLapsaSource extends BaseSource {
 			}
 		});
 	}
-
-	// ── Helpers ──────────────────────────────────────────────────────────────
 
 	private absUrl(href: string): string {
 		if (!href) return '';
@@ -268,8 +264,6 @@ export class ArtLapsaSource extends BaseSource {
 		return res;
 	}
 
-	// ── Catalog ──────────────────────────────────────────────────────────────
-
 	async getLatestManga(
 		page: number,
 		_opts?: { lang?: string; type?: string }
@@ -308,7 +302,6 @@ export class ArtLapsaSource extends BaseSource {
 		}
 	}
 
-	// ── Details ──────────────────────────────────────────────────────────────
 
 	async getMangaDetails(
 		mangaId: string,
@@ -442,8 +435,6 @@ export class ArtLapsaSource extends BaseSource {
 					: undefined
 		};
 	}
-
-	// ── Pages ────────────────────────────────────────────────────────────────
 
 	private buildPageUrls(
 		baseDir: string,

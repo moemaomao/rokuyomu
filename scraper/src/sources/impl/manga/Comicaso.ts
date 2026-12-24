@@ -33,8 +33,6 @@ export class ComicasoSource extends BaseSource {
 	private readonly DEFAULT_LANG = 'id';
 	private readonly DEFAULT_SOURCE = 'comicazen';
 
-	// ── Cookie ───────────────────────────────────────────────────────────────
-
 private getCookie(): string {
 	const raw =
 		(typeof process !== 'undefined' ? process.env?.COMICASO_COOKIE : undefined) ||
@@ -42,7 +40,6 @@ private getCookie(): string {
 	return String(raw).trim();
 }
 
-	// ── HTTP ─────────────────────────────────────────────────────────────────
 
 	private async apiGet<T = any>(
 	path: string,
@@ -97,7 +94,6 @@ private getCookie(): string {
 	return json as T;
 }
 
-	// ── Helpers ──────────────────────────────────────────────────────────────
 
 	private toMangaId(source: string, slug: string): string {
 		const s =
@@ -166,7 +162,6 @@ private getCookie(): string {
 
 	private formatDate(raw: unknown): string {
 		if (raw == null || raw === '') return '';
-		// unix seconds
 		if (typeof raw === 'number' || /^\d{10,13}$/.test(String(raw))) {
 			const n = Number(raw);
 			const ms = n < 1e12 ? n * 1000 : n;
@@ -214,8 +209,6 @@ private getCookie(): string {
 			lang: this.DEFAULT_LANG
 		} as Manga & { lang?: string };
 	}
-
-	// ── Catalog ──────────────────────────────────────────────────────────────
 
 	async getLatestManga(
 		page: number,
@@ -287,8 +280,6 @@ private getCookie(): string {
 			return [];
 		}
 	}
-
-	// ── Details ──────────────────────────────────────────────────────────────
 
 	async getMangaDetails(mangaId: string): Promise<MangaDetails> {
 		const { source, slug } = this.parseMangaId(mangaId);

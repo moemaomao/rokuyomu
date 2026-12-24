@@ -119,8 +119,6 @@ export class DrakeComicSource extends BaseSource {
 		};
 	}
 
-	// ── List ─────────────────────────────────────────────────────────────────
-
 	async getLatestManga(
 		page: number,
 		_opts?: { lang?: string; type?: string }
@@ -216,8 +214,6 @@ export class DrakeComicSource extends BaseSource {
 		return bySlug.get(key) || null;
 	}
 
-	// ── Chapters (paginated) ─────────────────────────────────────────────────
-
 	private async fetchAllChapters(seriesId: string, slug: string): Promise<Chapter[]> {
 		const byNum = new Map<number, Chapter>();
 		let after = 0;
@@ -254,8 +250,6 @@ export class DrakeComicSource extends BaseSource {
 
 		return [...byNum.values()].sort((a, b) => b.number - a.number);
 	}
-
-	// ── Details ──────────────────────────────────────────────────────────────
 
 	async getMangaDetails(mangaId: string): Promise<MangaDetails> {
 		const slug = this.parseSlug(mangaId);
@@ -303,8 +297,6 @@ export class DrakeComicSource extends BaseSource {
 		if (m) return this.seriesPath(m[1]);
 		return null;
 	}
-
-	// ── Pages ────────────────────────────────────────────────────────────────
 
 	private async resolveChapterApiId(
 		slug: string,
