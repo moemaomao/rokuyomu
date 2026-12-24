@@ -31,7 +31,6 @@ import type {
 
 const PER_PAGE = 24;
 const REST = '/wp-json/hianime/v1';
-
 const MEGACLOUD_HOSTS = [
 	'megacloud.tv',
 	'megacloud.blog',
@@ -90,7 +89,8 @@ export class AniwatchCoAtSource extends BaseAnimeSource implements IAnimeSource 
 	private detectStreamType(url: string): AnimeStreamType {
 		const u = url.toLowerCase();
 		if (u.includes('.m3u8') || u.includes('/hls') || u.includes('playlist')) return 'hls';
-		if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return 'mp4';
+		if (/\.(mp4|mkv|webm)(\?|$)/i.test(u) || /\/stream\/[a-f0-9]{16,}/i.test(u) || /\/videos\/.+\.mp4/i.test(u))
+			return 'mp4';
 		return 'embed';
 	}
 
@@ -234,7 +234,6 @@ export class AniwatchCoAtSource extends BaseAnimeSource implements IAnimeSource 
 				u.pathname.match(/\/embed\/([A-Za-z0-9_-]+)/i) ||
 				u.pathname.match(/\/([A-Za-z0-9_-]{6,})\/?$/);
 			if (m?.[1]) return m[1];
-			// query param fallback
 			const q = u.searchParams.get('id') || u.searchParams.get('v');
 			if (q) return q;
 		} catch {
@@ -270,95 +269,113 @@ export class AniwatchCoAtSource extends BaseAnimeSource implements IAnimeSource 
 			return results;
 		}
 
-		const id = this.extractEmbedId(embedUrl);
-		if (!id) {
+		let host = '';
+		let pathname = '';
+		try {
+			const u = new URL(embedUrl);
+			host = u.origin;
+			pathname = u.pathname;
+		} catch {
 			push(`${labelPrefix} (embed)`, embedUrl, this.baseUrl + '/');
 			return results;
 		}
 
-		let host = '';
-		try {
-			host = new URL(embedUrl).origin;
-		} catch {
-			host = 'https://megacloud.tv';
-		}
-
-		const sourcesUrls = [
-			`${host}/embed-2/ajax/e-1/getSources?id=${encodeURIComponent(id)}`,
-			`${host}/ajax/embed-2/getSources?id=${encodeURIComponent(id)}`,
-			`${host}/embed-1/ajax/e-1/getSources?id=${encodeURIComponent(id)}`,
-			`https://megacloud.tv/embed-2/ajax/e-1/getSources?id=${encodeURIComponent(id)}`,
-			`https://megacloud.blog/embed-2/ajax/e-1/getSources?id=${encodeURIComponent(id)}`
-		];
-
-		const savedHeaders = { ...this.headers };
-		this.headers = {
-			...this.headers,
-			Referer: embedUrl,
-			'X-Requested-With': 'XMLHttpRequest',
-			Accept: 'application/json, text/plain, */*'
-		};
-
-		try {
-		for (const srcUrl of sourcesUrls) {
+		if (/1anime\.site$/i.test(new URL(host).hostname) || /1anime\.site/i.test(host)) {
 			try {
-				const raw = await this.fetchHtml(srcUrl);
-
-				let data: any;
-				try {
-					data = JSON.parse(raw);
-				} catch {
-					continue;
+				const html = await this.fetchHtml(embedUrl);
+				const m =
+					html.match(/<source[^>]+src=["']([^"']+)["']/i) ||
+					html.match(/src=["'](https?:\/\/[^"']*\/stream\/[^"']+)["']/i);
+				if (m?.[1]) {
+					const streamUrl = m[1].startsWith('http') ? m[1] : `${host}${m[1]}`;
+					push(labelPrefix, streamUrl, host + '/');
+					return results;
 				}
-
-				if (!data) continue;
-
-				const sources: any[] = Array.isArray(data.sources)
-					? data.sources
-					: Array.isArray(data)
-						? data
-						: [];
-
-				if (!sources.length && data.file) {
-					sources.push({ file: data.file, type: data.type || 'hls' });
+				const idM = pathname.match(/\/play\/([A-Za-z0-9_-]+)/i);
+				if (idM?.[1]) {
+					push(labelPrefix, `${host}/stream/${idM[1]}`, host + '/');
+					return results;
 				}
-				if (!sources.length && data.link) {
-					sources.push({ file: data.link, type: 'hls' });
-				}
-
-				if (data.encrypted && typeof data.sources === 'string') {
-					try {
-						const decrypted = await this.tryDecryptSources(data.sources);
-						if (decrypted?.length) {
-							for (const s of decrypted) {
-								const file = s.file || s.url || '';
-								if (file) {
-									const q = s.label || s.quality || 'auto';
-									push(`${labelPrefix} · ${q}`, file, host + '/');
-								}
-							}
-						}
-					} catch {
-						/* ignore decrypt failure */
-					}
-				}
-
-				for (const s of sources) {
-					const file = (s.file || s.url || s.src || '').trim();
-					if (!file) continue;
-					const q = s.label || s.quality || s.type || 'auto';
-					push(`${labelPrefix} · ${q}`, file, host + '/');
-				}
-
-				if (Array.isArray(data.tracks)) {
-				}
-
-				if (results.length) break;
 			} catch {
+				/* fall through */
 			}
 		}
-		} finally {
-			this.headers = savedHeaders;
+
+		const id = this.extractEmbedId(embedUrl);
+		if (id) {
+			const sourcesUrls = [
+				`${host}/embed-2/ajax/e-1/getSources?id=${encodeURIComponent(id)}`,
+				`${host}/ajax/embed-2/getSources?id=${encodeURIComponent(id)}`,
+				`${host}/embed-1/ajax/e-1/getSources?id=${encodeURIComponent(id)}`,
+				`https://megacloud.tv/embed-2/ajax/e-1/getSources?id=${encodeURIComponent(id)}`,
+				`https://megacloud.blog/embed-2/ajax/e-1/getSources?id=${encodeURIComponent(id)}`
+			];
+
+			const savedHeaders = { ...this.headers };
+			this.headers = {
+				...this.headers,
+				Referer: embedUrl,
+				'X-Requested-With': 'XMLHttpRequest',
+				Accept: 'application/json, text/plain, */*'
+			};
+
+			try {
+				for (const srcUrl of sourcesUrls) {
+					try {
+						const raw = await this.fetchHtml(srcUrl);
+						let data: any;
+						try {
+							data = JSON.parse(raw);
+						} catch {
+							continue;
+						}
+						if (!data) continue;
+
+						const sources: any[] = Array.isArray(data.sources)
+							? data.sources
+							: Array.isArray(data)
+								? data
+								: [];
+
+						if (!sources.length && data.file) {
+							sources.push({ file: data.file, type: data.type || 'hls' });
+						}
+						if (!sources.length && data.link) {
+							sources.push({ file: data.link, type: 'hls' });
+						}
+
+						if (data.encrypted && typeof data.sources === 'string') {
+							try {
+								const decrypted = await this.tryDecryptSources(data.sources);
+								if (decrypted?.length) {
+									for (const s of decrypted) {
+										const file = s.file || s.url || '';
+										if (file) {
+											const q = s.label || s.quality || 'auto';
+											push(`${labelPrefix} · ${q}`, file, host + '/');
+										}
+									}
+								}
+							} catch {
+								/* ignore */
+							}
+						}
+
+						for (const s of sources) {
+							const file = (s.file || s.url || s.src || '').trim();
+							if (!file) continue;
+							const q = s.label || s.quality || s.type || 'auto';
+							push(`${labelPrefix} · ${q}`, file, host + '/');
+						}
+
+						if (results.length) break;
+					} catch {
+						/* try next */
+					}
+				}
+			} finally {
+				this.headers = savedHeaders;
+			}
 		}
 
 		if (!results.length) {
