@@ -25,6 +25,7 @@ import {
 import { getCached } from '$lib/server/cache';
 import type { PageServerLoad } from './$types';
 import type { Manga } from '$lib/server/sources/types';
+import type { SourceMeta } from '$lib/server/sources/types';
 
 const MAX_MANGAS = 24;
 const MAX_PREFERRED = 4;
@@ -211,15 +212,15 @@ export const load: PageServerLoad = async ({ url, request, setHeaders, depends, 
 	const query = (url.searchParams.get('q') || '').trim();
 	const lang = (url.searchParams.get('lang') || 'all').toLowerCase();
 	const type = (url.searchParams.get('type') || 'all').toLowerCase();
-	let animeSources: Array<{ id: string; name: string }> = [];
+	let animeSources: Array<{ id: string; name: string; meta?: SourceMeta }> = [];
 	let animeSourcesError: string | null = null;
 	let animeBrowseError: string | null = null;
-	let movieSources: Array<{ id: string; name: string }> = [];
+	let movieSources: Array<{ id: string; name: string; meta?: SourceMeta }> = [];
 	let movieSourcesError: string | null = null;
 	let movieBrowseError: string | null = null;
 	let novelSources = availableSources
 		.filter((source) => source.kind === 'novel')
-		.map(({ id, name }) => ({ id, name }));
+		.map(({ id, name, meta }) => ({ id, name, meta }));
 	let novelSourcesError: string | null = null;
 	let novelBrowseError: string | null = null;
 	if (isAnime || !sourceParam) {

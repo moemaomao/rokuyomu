@@ -889,9 +889,14 @@
 	}
 
 	function cardLanguageFlag(manga: PageData['mangas'][number]): string {
-		return isAnimeSource(manga.sourceId)
-			? getSourceMeta(sourceWithMeta(manga.sourceId)).flag
-			: listChapterFlag(manga.lang);
+		if (
+			isAnimeSource(manga.sourceId) ||
+			isNovelCatalogSource(manga.sourceId) ||
+			isMovieSource(manga.sourceId)
+		) {
+			return getSourceMeta(sourceWithMeta(manga.sourceId)).flag;
+		}
+		return listChapterFlag(manga.lang);
 	}
 
 	function sourceName(id: string) {

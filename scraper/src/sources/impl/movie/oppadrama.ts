@@ -694,6 +694,7 @@ export const oppadramaMovieSource: MovieRegistrySource = {
 	id: oppadramaSource.id,
 	name: oppadramaSource.name,
 	kind: 'movie',
+	meta: oppadramaSource.meta,
 	supportsSearch: true,
 	supportsLatest: true,
 	supportsDownload: true,

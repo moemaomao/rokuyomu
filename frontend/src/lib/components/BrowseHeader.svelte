@@ -24,7 +24,8 @@
 		getSourceMeta,
 		groupSourcesByLang,
 		LANG_LABELS,
-		LANG_FILTER_SOURCES
+		LANG_FILTER_SOURCES,
+		type SourceMeta
 	} from '$lib/utils/sourceMetadata';
 	import { isBrokenSource } from '$lib/stores/brokenSources.svelte';
 	import { isNsfwConfirmed, setNsfwConfirmed } from '$lib/utils/nsfw';
@@ -35,7 +36,7 @@
 	} from '$lib/stores/preferences';
 	import { shouldHideR18Source } from '$lib/utils/preferencesUi';
 
-	type SourceItem = { id: string; name: string };
+	type SourceItem = { id: string; name: string; meta?: SourceMeta };
 	let {
 		sources,
 		animeSources: initialAnimeSources = [],

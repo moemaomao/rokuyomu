@@ -719,6 +719,7 @@ export const nontongoMovieSource: MovieRegistrySource = {
   id: nontongoSource.id,
   name: nontongoSource.name,
   kind: 'movie',
+  meta: nontongoSource.meta,
   supportsSearch: nontongoSource.supportsSearch,
   supportsLatest: nontongoSource.supportsLatest,
   supportsDownload: nontongoSource.supportsDownload,

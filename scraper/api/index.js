@@ -101429,11 +101429,11 @@ var import_whatwg_mimetype = __toESM(require_mime_type(), 1);
 
 // src/sources/impl/manga/Asura.ts
 var AsuraSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "asura";
   name = "Asura Scans";
   baseUrl = "https://asurascans.com";
   DEFAULT_LANG = "en";
-  // ── Helpers ──────────────────────────────────────────────────────────────
   absUrl(href) {
     if (!href) return "";
     if (href.startsWith("http")) return href;
@@ -101535,7 +101535,6 @@ var AsuraSource = class extends BaseSource {
     });
     return res;
   }
-  // ── Catalog ──────────────────────────────────────────────────────────────
   async getLatestManga(page) {
     const path = page <= 1 ? "/browse" : `/browse?page=${page}`;
     const html3 = await this.fetchHtml(path);
@@ -101577,7 +101576,6 @@ var AsuraSource = class extends BaseSource {
     }
     return list.slice(0, 24);
   }
-  // ── Manga Details ────────────────────────────────────────────────────────
   async getMangaDetails(mangaId) {
     let path = mangaId;
     if (!path.startsWith("/comics/") && !path.startsWith("/comics")) {
@@ -101701,7 +101699,6 @@ var AsuraSource = class extends BaseSource {
       latestChapter
     };
   }
-  /** Parse chapter list dari Astro island props (is_premium = locked) */
   parseAstroChapters(html3, mangaPath) {
     const out = [];
     let rawJson = "";
@@ -101763,7 +101760,6 @@ var AsuraSource = class extends BaseSource {
     }
     return out;
   }
-  /** Astro serial: [0, value] atau [1, [...]] */
   unwrapAstroObj(node) {
     if (Array.isArray(node)) {
       if (node.length >= 2 && (node[0] === 0 || node[0] === 1)) {
@@ -101788,7 +101784,6 @@ var AsuraSource = class extends BaseSource {
     }
     return unwrapped.map((x) => this.unwrapAstroObj(x));
   }
-  // ── Chapter Pages ────────────────────────────────────────────────────────
   async getChapterPages(chapterId) {
     let path = chapterId;
     if (!path.startsWith("/comics/")) {
@@ -101877,6 +101872,7 @@ var AsuraSource = class extends BaseSource {
 
 // src/sources/impl/manga/weloma.ts
 var WelomaSource = class extends BaseSource {
+  meta = { flag: "jp", lang: "JP", isR18: false };
   id = "weloma";
   name = "WeLoMa";
   baseUrl = "https://weloma.net";
@@ -102233,6 +102229,7 @@ var WelomaSource = class extends BaseSource {
 
 // src/sources/impl/manga/Hitomi.ts
 var HitomiSource = class extends BaseSource {
+  meta = { flag: "un", lang: "Multi", isR18: true };
   id = "hitomi";
   name = "Hitomi.la";
   baseUrl = "https://hitomi.la";
@@ -102264,7 +102261,6 @@ var HitomiSource = class extends BaseSource {
     if (!res.ok && res.status !== 206) throw new Error(`HTTP ${res.status} ${url}`);
     return res.arrayBuffer();
   }
-  // ── Nozomi / gg.js ───────────────────────────────────────────────────────
   parseNozomi(buf) {
     const view = new DataView(buf);
     const ids = [];
@@ -102273,7 +102269,6 @@ var HitomiSource = class extends BaseSource {
     }
     return ids;
   }
-  // ── galleriesindex (title search B-tree) ─────────────────────────────────
   galleriesIndexVersion = "";
   galleriesIndexLoadedAt = 0;
   async ensureGalleriesIndexVersion() {
@@ -102438,7 +102433,6 @@ var HitomiSource = class extends BaseSource {
     u = u.replace(/\/avifsmallbigtn\//g, "/avifsmalltn/");
     return u;
   }
-  // ── Gallery parsing ──────────────────────────────────────────────────────
   parseGalleryInfo(js) {
     const idx = js.indexOf("{");
     if (idx < 0) throw new Error("no JSON in galleryinfo");
@@ -102627,7 +102621,6 @@ var HitomiSource = class extends BaseSource {
       return null;
     }
   }
-  // ── Catalog ──────────────────────────────────────────────────────────────
   nozomiType(raw) {
     const t = (raw || "all").toLowerCase().trim();
     if (!t || t === "all") return "all";
@@ -102820,7 +102813,6 @@ var HitomiSource = class extends BaseSource {
       return [];
     }
   }
-  // ── Details ──────────────────────────────────────────────────────────────
   async getMangaDetails(mangaId) {
     const gid = this.extractGid(mangaId);
     if (!gid) throw new Error(`Invalid Hitomi id: ${mangaId}`);
@@ -102868,7 +102860,6 @@ var HitomiSource = class extends BaseSource {
       ]
     };
   }
-  // ── Pages ────────────────────────────────────────────────────────────────
   async getChapterPages(chapterId) {
     const gid = this.extractGid(chapterId);
     if (!gid) return [];
@@ -102886,6 +102877,7 @@ var HitomiSource = class extends BaseSource {
 
 // src/sources/impl/manga/Nhentai.ts
 var NhentaiSource = class extends BaseSource {
+  meta = { flag: "un", lang: "Multi", isR18: true };
   id = "nhentai";
   name = "nhentai.net";
   baseUrl = "https://nhentai.net";
@@ -103332,6 +103324,7 @@ var NhentaiSource = class extends BaseSource {
 
 // src/sources/impl/manga/Hentaifox.ts
 var HentaifoxSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "hentaifox";
   name = "HentaiFox";
   baseUrl = "https://hentaifox.com";
@@ -103750,6 +103743,7 @@ var HentaifoxSource = class extends BaseSource {
 
 // src/sources/impl/manga/pornhwa.ts
 var PornhwaSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "pornhwa";
   name = "Pornhwa";
   baseUrl = "https://pornhwa.me";
@@ -103969,6 +103963,7 @@ var PornhwaSource = class extends BaseSource {
 
 // src/sources/impl/manga/Kingkomix.ts
 var KingcomixSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "kingcomix";
   name = "KingComix";
   baseUrl = "https://kingcomix.com";
@@ -104188,6 +104183,7 @@ var KingcomixSource = class extends BaseSource {
 
 // src/sources/impl/manga/Ehentai.ts
 var EhentaiSource = class _EhentaiSource extends BaseSource {
+  meta = { flag: "un", lang: "Multi", isR18: true };
   id = "ehentai";
   name = "E-Hentai";
   baseUrl = "https://e-hentai.org";
@@ -104211,7 +104207,6 @@ var EhentaiSource = class _EhentaiSource extends BaseSource {
     nonh: 256,
     western: 512
   };
-  /** Cookie dari env — set EHENTAI_COOKIE di scraper / Worker */
   cookie() {
     const fromEnv = (typeof process !== "undefined" ? process.env?.EHENTAI_COOKIE : "") || "";
     return String(fromEnv).trim();
@@ -104424,7 +104419,6 @@ var EhentaiSource = class _EhentaiSource extends BaseSource {
     if (!res.ok) throw new Error(`EH API ${res.status}`);
     return res.json();
   }
-  // ── List parsing ─────────────────────────────────────────────────────────
   parseList($2) {
     const res = [];
     const seen = /* @__PURE__ */ new Set();
@@ -104562,7 +104556,6 @@ var EhentaiSource = class _EhentaiSource extends BaseSource {
       return [];
     }
   }
-  // ── Details ──────────────────────────────────────────────────────────────
   async getMangaDetails(mangaId) {
     const parsed = this.parseGalleryId(mangaId);
     if (!parsed) throw new Error(`Invalid E-Hentai id: ${mangaId}`);
@@ -104778,6 +104771,7 @@ var EhentaiSource = class _EhentaiSource extends BaseSource {
 
 // src/sources/impl/manga/klmanga.ts
 var KlmangaSource = class extends BaseSource {
+  meta = { flag: "jp", lang: "JP", isR18: false };
   id = "klmanga";
   name = "KLManga";
   baseUrl = "https://klmanga.me";
@@ -104976,6 +104970,7 @@ var KlmangaSource = class extends BaseSource {
 
 // src/sources/impl/manga/komiku.ts
 var KomikuSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "komiku";
   name = "Komiku";
   baseUrl = "https://komiku.org";
@@ -105260,6 +105255,7 @@ var KomikuSource = class extends BaseSource {
 // src/sources/impl/manga/imhentai.ts
 var import_node_https = __toESM(require("node:https"));
 var ImhentaiSource = class extends BaseSource {
+  meta = { flag: "un", lang: "Multi", isR18: true };
   id = "imhentai";
   name = "ImHentai";
   baseUrl = "https://imhentai.to";
@@ -105614,6 +105610,7 @@ var ImhentaiSource = class extends BaseSource {
 
 // src/sources/impl/manga/hentai2read.ts
 var Hentai2readSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "hentai2read";
   name = "Hentai2Read";
   baseUrl = "https://hentai2read.com";
@@ -105869,6 +105866,7 @@ var Hentai2readSource = class extends BaseSource {
 
 // src/sources/impl/manga/Hentaiera.ts
 var HentaieraSource = class extends BaseSource {
+  meta = { flag: "un", lang: "Multi", isR18: true };
   id = "hentaiera";
   name = "HentaiEra";
   baseUrl = "https://hentaiera.com";
@@ -106368,6 +106366,7 @@ var HentaieraSource = class extends BaseSource {
 
 // src/sources/impl/manga/Hentairead.ts
 var HentaireadSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "hentairead";
   name = "HentaiRead";
   baseUrl = "https://hentairead.com";
@@ -106647,12 +106646,11 @@ var HentaireadSource = class extends BaseSource {
 
 // src/sources/impl/manga/Simplyhentai.ts
 var SimplyHentaiSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "simplyhentai";
   name = "Simply Hentai";
   baseUrl = "https://www.simply-hentai.com";
   api = "https://api-v3.simply-hentai.com/v3";
-  // ── HTTP ─────────────────────────────────────────────────────────────────
-  /** Jangan namai `headers` — bentrok BaseSource */
   h(extra) {
     return {
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:121.0) Gecko/20100101 Firefox/121.0",
@@ -106677,14 +106675,12 @@ var SimplyHentaiSource = class extends BaseSource {
     }
     return JSON.parse(text3);
   }
-  // ── Helpers ──────────────────────────────────────────────────────────────
   toId(slug) {
     return `/${String(slug).replace(/^\/+|\/+$/g, "")}`;
   }
   extractSlug(mangaId) {
     return String(mangaId).replace(/^\/+|\/+$/g, "").split("/").filter(Boolean).pop() || "";
   }
-  /** ISO / datetime → YYYY-MM-DD */
   formatDate(raw) {
     if (!raw) return "";
     try {
@@ -106715,11 +106711,6 @@ var SimplyHentaiSource = class extends BaseSource {
       status: "Completed"
     };
   }
-  // ── Catalog ──────────────────────────────────────────────────────────────
-  /**
-   * Latest / newest — sync update lewat sort=newest + created_at
-   * Endpoint mirror UI /web2 & /2-mangas
-   */
   async getLatestManga(page, _opts) {
     try {
       const p = Math.max(1, Number(page) || 1);
@@ -106752,7 +106743,6 @@ var SimplyHentaiSource = class extends BaseSource {
       return [];
     }
   }
-  // ── Details ──────────────────────────────────────────────────────────────
   async getMangaDetails(mangaId) {
     const slug = this.extractSlug(mangaId);
     if (!slug) throw new Error(`Invalid simplyhentai id: ${mangaId}`);
@@ -106804,7 +106794,6 @@ var SimplyHentaiSource = class extends BaseSource {
       ]
     };
   }
-  // ── Pages ────────────────────────────────────────────────────────────────
   async getChapterPages(chapterId) {
     const slug = this.extractSlug(chapterId);
     if (!slug) {
@@ -107002,6 +106991,7 @@ var ApiJsonSource = class extends BaseSource {
 
 // src/sources/impl/manga/Klz9.ts
 var Klz9Source = class extends ApiJsonSource {
+  meta = { flag: "jp", lang: "JP", isR18: false };
   id = "klz9";
   name = "KLZ9";
   baseUrl = "https://klz9.com";
@@ -107136,6 +107126,7 @@ var Klz9Source = class extends ApiJsonSource {
 
 // src/sources/impl/manga/Love4u.ts
 var Love4uSource = class extends BaseSource {
+  meta = { flag: "jp", lang: "JP", isR18: false };
   id = "love4u";
   name = "Love4u";
   baseUrl = "https://love4u.net";
@@ -107432,6 +107423,7 @@ var Love4uSource = class extends BaseSource {
 
 // src/sources/impl/manga/Rawkuma.ts
 var RawkumaSource = class extends BaseSource {
+  meta = { flag: "jp", lang: "JP", isR18: false };
   id = "rawkuma";
   name = "Rawkuma";
   baseUrl = "https://rawkuma.net";
@@ -107746,6 +107738,7 @@ var RawkumaSource = class extends BaseSource {
 
 // src/sources/impl/manga/Mangakatana.ts
 var MangaKatanaSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "mangakatana";
   name = "MangaKatana";
   baseUrl = "https://mangakatana.com";
@@ -108082,6 +108075,7 @@ var MangaKatanaSource = class extends BaseSource {
 
 // src/sources/impl/manga/MangaBats.ts
 var MangaBatsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "mangabats";
   name = "MangaBats.xyz";
   baseUrl = "https://mangabats.xyz";
@@ -108383,6 +108377,7 @@ var MangaBatsSource = class extends BaseSource {
 
 // src/sources/impl/manga/MangaBatsCom.ts
 var MangaBatsComSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "mangabatscom";
   name = "MangaBats.com";
   baseUrl = "https://www.mangabats.com";
@@ -108699,6 +108694,7 @@ var MangaBatsComSource = class extends BaseSource {
 
 // src/sources/impl/manga/DoujinDesu.ts
 var DoujinDesuSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: true };
   id = "doujindesu";
   name = "DoujinDesu";
   baseUrl = "https://doujin.desu.xxx";
@@ -108708,7 +108704,6 @@ var DoujinDesuSource = class extends BaseSource {
   APP_SECRET = "dfdf72051dbfdc7d76889ebd31324e74";
   SALT = "doujindesu-scrapers-cannot-read-this-super-secret-salt-2026-v2";
   WINDOW_MS = 36e5;
-  // ── Crypto (port dari JS situs) ──────────────────────────────────────────
   i32(v) {
     return v | 0;
   }
@@ -108760,7 +108755,6 @@ var DoujinDesuSource = class extends BaseSource {
     }
     throw new Error("Failed to decrypt API payload");
   }
-  // ── HTTP ─────────────────────────────────────────────────────────────────
   async apiGet(path) {
     const url = path.startsWith("http") ? path : `${this.baseUrl}${path}`;
     const res = await fetch(url, {
@@ -108810,7 +108804,6 @@ var DoujinDesuSource = class extends BaseSource {
     if (s.includes("HIATUS")) return "Hiatus";
     return "Ongoing";
   }
-  // ── Map API row → Manga ──────────────────────────────────────────────────
   mapManga(row) {
     const slug = row?.slug;
     if (!slug) return null;
@@ -108832,7 +108825,6 @@ var DoujinDesuSource = class extends BaseSource {
       lang: this.DEFAULT_LANG
     };
   }
-  // ── Public API ───────────────────────────────────────────────────────────
   async getLatestManga(page, _opts) {
     try {
       const p = Math.max(1, Number(page) || 1);
@@ -108976,6 +108968,7 @@ var DoujinDesuSource = class extends BaseSource {
 
 // src/sources/impl/manga/Crotpedia.ts
 var CrotpediaSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: true };
   id = "crotpedia";
   name = "CrotPedia";
   baseUrl = "https://crotpedia.net";
@@ -109270,6 +109263,7 @@ var CrotpediaSource = class extends BaseSource {
 
 // src/sources/impl/manga/Bacakomik.ts
 var BacaKomikSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: true };
   id = "bacakomik";
   name = "BacaKomik";
   baseUrl = "https://bacakomik.pics";
@@ -109697,6 +109691,7 @@ var BacaKomikSource = class extends BaseSource {
 
 // src/sources/impl/manga/PixHentai.ts
 var PixHentaiSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: true };
   id = "pixhentai";
   name = "PixHentai";
   baseUrl = "https://pixhentai.com";
@@ -110286,6 +110281,7 @@ var MadaraSource = class extends BaseSource {
 
 // src/sources/impl/manga/Mgkomik.ts
 var MgkomikSource = class extends MadaraSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "mgkomik";
   name = "MGKomik";
   baseUrl = "https://web1.mgkomik.cc";
@@ -110361,6 +110357,7 @@ var MgkomikSource = class extends MadaraSource {
 
 // src/sources/impl/manga/Komikindo.ts
 var KomikindoSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "komikindo";
   name = "Komikindo";
   baseUrl = "https://komikindo.ch";
@@ -111132,6 +111129,7 @@ var ThemesiaSource = class extends BaseSource {
 
 // src/sources/impl/manga/Mangaindo.ts
 var MangaindoSource = class extends ThemesiaSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "mangaindo";
   name = "Mangaindo";
   baseUrl = "https://mangaindo.best";
@@ -111181,6 +111179,7 @@ var MangaindoSource = class extends ThemesiaSource {
 
 // src/sources/impl/manga/Voratoon.ts
 var VoratoonSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "voratoon";
   name = "Voratoon";
   baseUrl = "https://v4.voratoon.com";
@@ -111479,6 +111478,7 @@ var VoratoonSource = class extends BaseSource {
 
 // src/sources/impl/manga/ZonaTmo.ts
 var ZonaTmoSource = class extends BaseSource {
+  meta = { flag: "es", lang: "ES", isR18: false };
   id = "zonatmo";
   name = "ZonaTMO";
   baseUrl = "https://zonatmo.org";
@@ -111856,6 +111856,7 @@ var ZonaTmoSource = class extends BaseSource {
 
 // src/sources/impl/manga/LectorTmo.ts
 var LectorTmoSource = class extends BaseSource {
+  meta = { flag: "es", lang: "ES", isR18: false };
   id = "lectortmo";
   name = "LectorTMO";
   baseUrl = "https://lectortmo.vip";
@@ -112122,6 +112123,7 @@ var LectorTmoSource = class extends BaseSource {
 // src/sources/impl/manga/MangaCopy.ts
 var import_crypto = require("crypto");
 var MangaCopySource = class extends BaseSource {
+  meta = { flag: "cn", lang: "CN", isR18: false };
   id = "mangacopy";
   name = "MangaCopy";
   baseUrl = "https://www.mangacopy.com";
@@ -112421,6 +112423,7 @@ var MangaCopySource = class extends BaseSource {
 
 // src/sources/impl/manga/OmegaScans.ts
 var OmegaScansSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "omegascans";
   name = "Omega Scans";
   baseUrl = "https://omegascans.org";
@@ -112673,6 +112676,7 @@ var OmegaScansSource = class extends BaseSource {
 
 // src/sources/impl/manga/MangaDex.ts
 var MangaDexSource = class extends BaseSource {
+  meta = { flag: "un", lang: "Multi", isR18: false };
   id = "mangadex";
   name = "MangaDex";
   baseUrl = "https://mangadex.org";
@@ -113231,6 +113235,7 @@ var MangaDexSource = class extends BaseSource {
 
 // src/sources/impl/manga/Luvyaa.ts
 var LuvyaaSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: true };
   id = "luvyaa";
   name = "Luvyaa";
   baseUrl = "https://v5.luvyaa.co";
@@ -113540,6 +113545,7 @@ var LuvyaaSource = class extends BaseSource {
 
 // src/sources/impl/manga/Softkomik.ts
 var SoftkomikSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "softkomik";
   name = "Softkomik";
   baseUrl = "https://softkomik.co";
@@ -114059,6 +114065,7 @@ var SoftkomikSource = class extends BaseSource {
 
 // src/sources/impl/manga/Kiryuu.ts
 var KiryuuSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "kiryuu";
   name = "Kiryuu";
   baseUrl = "https://v7.kiryuu.to";
@@ -114285,6 +114292,7 @@ var KiryuuSource = class extends BaseSource {
 
 // src/sources/impl/manga/KomikStation.ts
 var KomikStationSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "komikstation";
   name = "KomikStation";
   baseUrl = "https://komikstation.org";
@@ -114599,6 +114607,7 @@ var KomikStationSource = class extends BaseSource {
 
 // src/sources/impl/manga/Shinigami.ts
 var ShinigamiSource = class extends ApiJsonSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "shinigami";
   name = "Shinigami";
   baseUrl = "https://app.shinigami.asia";
@@ -114745,6 +114754,7 @@ var AinzScansSource = class extends ApiJsonSource {
   id = "ainzscans";
   name = "Ainz Scans";
   baseUrl = "https://v3.ainzscans01.com";
+  meta = { flag: "id", lang: "ID", isR18: false };
   apiBase = "https://v3.ainzscans01.com";
   perPage = 24;
   slug(id) {
@@ -114888,6 +114898,7 @@ var AinzScansSource = class extends ApiJsonSource {
 
 // src/sources/impl/manga/Bacami.ts
 var BacamiSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "bacami";
   name = "BacaMi";
   baseUrl = "https://v1.bacami.site";
@@ -114977,7 +114988,6 @@ var BacamiSource = class extends BaseSource {
     });
     return found ? this.absUrl(found.split("?")[0]) : "";
   }
-  // ── List cards (homepage / page-n) ───────────────────────────────────────
   parseMangaCards($2, root2) {
     const out = [];
     const seen = /* @__PURE__ */ new Set();
@@ -115015,7 +115025,6 @@ var BacamiSource = class extends BaseSource {
     });
     return out;
   }
-  // ── Search cards (genre-card) ────────────────────────────────────────────
   parseSearchCards($2) {
     const out = [];
     const seen = /* @__PURE__ */ new Set();
@@ -115052,7 +115061,6 @@ var BacamiSource = class extends BaseSource {
     });
     return out;
   }
-  // ── Catalog ──────────────────────────────────────────────────────────────
   async getLatestManga(page, _opts) {
     try {
       const p = Math.max(1, Number(page) || 1);
@@ -115138,7 +115146,6 @@ var BacamiSource = class extends BaseSource {
       return [];
     }
   }
-  // ── Details ──────────────────────────────────────────────────────────────
   async getMangaDetails(mangaId) {
     let path = this.cleanId(mangaId);
     if (/-chapter-/i.test(path) && !path.startsWith("/komik/")) {
@@ -115233,7 +115240,6 @@ var BacamiSource = class extends BaseSource {
       latestChapter: chapters.length ? chapters[chapters.length - 1].number : void 0
     };
   }
-  // ── Pages ────────────────────────────────────────────────────────────────
   async getChapterPages(chapterId) {
     const path = this.cleanId(
       chapterId.startsWith("/") ? chapterId : `/${chapterId}`
@@ -115286,6 +115292,7 @@ var BacamiSource = class extends BaseSource {
 
 // src/sources/impl/manga/Comicaso.ts
 var ComicasoSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "comicaso";
   name = "Comicaso";
   baseUrl = "https://v3.comicaso.pro";
@@ -115293,12 +115300,10 @@ var ComicasoSource = class extends BaseSource {
   PER_PAGE = 24;
   DEFAULT_LANG = "id";
   DEFAULT_SOURCE = "comicazen";
-  // ── Cookie ───────────────────────────────────────────────────────────────
   getCookie() {
     const raw = (typeof process !== "undefined" ? process.env?.COMICASO_COOKIE : void 0) || "";
     return String(raw).trim();
   }
-  // ── HTTP ─────────────────────────────────────────────────────────────────
   async apiGet(path, params) {
     const url = new URL(
       path.startsWith("http") ? path : `${this.apiBase}${path}`
@@ -115338,7 +115343,6 @@ var ComicasoSource = class extends BaseSource {
     }
     return json;
   }
-  // ── Helpers ──────────────────────────────────────────────────────────────
   toMangaId(source, slug) {
     const s = String(source || this.DEFAULT_SOURCE).trim() || this.DEFAULT_SOURCE;
     const sl = String(slug || "").replace(/^\/+|\/+$/g, "");
@@ -115418,7 +115422,6 @@ var ComicasoSource = class extends BaseSource {
       lang: this.DEFAULT_LANG
     };
   }
-  // ── Catalog ──────────────────────────────────────────────────────────────
   async getLatestManga(page, opts) {
     const p = Math.max(1, Number(page) || 1);
     const offset = (p - 1) * this.PER_PAGE;
@@ -115471,7 +115474,6 @@ var ComicasoSource = class extends BaseSource {
       return [];
     }
   }
-  // ── Details ──────────────────────────────────────────────────────────────
   async getMangaDetails(mangaId) {
     const { source, slug } = this.parseMangaId(mangaId);
     if (!slug) throw new Error(`Invalid comicaso id: ${mangaId}`);
@@ -115577,6 +115579,7 @@ var ComicasoSource = class extends BaseSource {
 
 // src/sources/impl/manga/Dojing.ts
 var DojingSource = class extends ThemesiaSource {
+  meta = { flag: "id", lang: "ID", isR18: true };
   id = "dojing";
   name = "Dojing";
   baseUrl = "https://dojing.net";
@@ -115629,6 +115632,7 @@ var DojingSource = class extends ThemesiaSource {
 
 // src/sources/impl/manga/Doujinku.ts
 var DoujinkuSource = class extends ThemesiaSource {
+  meta = { flag: "id", lang: "ID", isR18: true };
   id = "doujinku";
   name = "Doujinku";
   baseUrl = "https://doujinku.org";
@@ -115651,6 +115655,7 @@ var DoujinkuSource = class extends ThemesiaSource {
 
 // src/sources/impl/manga/Holodek.ts
 var HolodekSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "holodek";
   name = "Holodek";
   baseUrl = "https://holodek.run";
@@ -116056,6 +116061,7 @@ ${bits.join(" \xB7 ")}` : bits.join(" \xB7 ");
 
 // src/sources/impl/manga/Ikiru.ts
 var IkiruSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "ikiru";
   name = "Ikiru";
   baseUrl = "https://09.ikiru.wtf/";
@@ -116478,6 +116484,7 @@ var IkiruSource = class extends BaseSource {
 
 // src/sources/impl/manga/IsekaiKomik.ts
 var IsekaiKomikSource = class extends ThemesiaSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "isekaikomik";
   name = "IsekaiKomik";
   baseUrl = "https://ch1.isekaikomik.site";
@@ -116522,6 +116529,7 @@ var IsekaiKomikSource = class extends ThemesiaSource {
 
 // src/sources/impl/manga/Maid.ts
 var MaidSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "maid";
   name = "Maid";
   baseUrl = "https://www.maid.my.id";
@@ -116822,6 +116830,7 @@ var MaidSource = class extends BaseSource {
 
 // src/sources/impl/manga/Mangakuri.ts
 var MangakuriSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: true };
   id = "mangakuri";
   name = "Mangakuri";
   baseUrl = "https://lc2.mangakuri.online";
@@ -117172,6 +117181,7 @@ var MangakuriSource = class extends BaseSource {
 
 // src/sources/impl/manga/Lumos.ts
 var LumosSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "lumos";
   name = "LumosKomik";
   baseUrl = "https://03.lumosgg.com";
@@ -117658,6 +117668,7 @@ var LumosSource = class extends BaseSource {
 
 // src/sources/impl/manga/Lunarx.ts
 var LunarxSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "lunarx";
   name = "Lunarx";
   baseUrl = "https://lunarx.to";
@@ -117989,6 +118000,7 @@ var LunarxSource = class extends BaseSource {
 
 // src/sources/impl/manga/Mangasusu.ts
 var MangasusuSource = class extends ThemesiaSource {
+  meta = { flag: "id", lang: "ID", isR18: true };
   id = "mangasusu";
   name = "Mangasusu";
   baseUrl = "https://mangasusuku.com";
@@ -118010,6 +118022,7 @@ var MangasusuSource = class extends ThemesiaSource {
 
 // src/sources/impl/manga/Manhuarmtl.ts
 var ManhuarmtlSource = class extends MadaraSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "manhuarmtl";
   name = "ManhuaRMTL";
   baseUrl = "https://manhuarmtl.com";
@@ -118026,6 +118039,7 @@ var ManhuarmtlSource = class extends MadaraSource {
 
 // src/sources/impl/manga/ManhwaIndo.ts
 var ManhwaIndoSource = class extends ThemesiaSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "manhwaindo";
   name = "ManhwaIndo";
   baseUrl = "https://www.manhwaindo.my";
@@ -118338,6 +118352,7 @@ var ManhwaIndoSource = class extends ThemesiaSource {
 
 // src/sources/impl/manga/ManhwaDesu.ts
 var ManhwaDesuSource = class extends ThemesiaSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "manhwadesu";
   name = "ManhwaDesu";
   baseUrl = "https://manhwadesu.wiki";
@@ -118517,6 +118532,7 @@ var ManhwaDesuSource = class extends ThemesiaSource {
 
 // src/sources/impl/manga/Natsu.ts
 var NatsuSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "natsu";
   name = "Natsu";
   baseUrl = "https://natsu.one";
@@ -118932,6 +118948,7 @@ var NatsuSource = class extends BaseSource {
 
 // src/sources/impl/manga/Ngomik.ts
 var NgomikSource = class extends ThemesiaSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "ngomik";
   name = "Ngomik";
   baseUrl = "https://02.ngomik.cc";
@@ -118964,6 +118981,7 @@ var NgomikSource = class extends ThemesiaSource {
 
 // src/sources/impl/manga/Noromax.ts
 var NoromaxSource = class extends ThemesiaSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "noromax";
   name = "Noromax";
   baseUrl = "https://noromax02.my.id";
@@ -119023,6 +119041,7 @@ var NoromaxSource = class extends ThemesiaSource {
 
 // src/sources/impl/manga/Pornhwa18.ts
 var Pornhwa18Source = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "pornhwa18";
   name = "Pornhwa18";
   baseUrl = "https://pornhwa18.com";
@@ -119366,6 +119385,7 @@ var Pornhwa18Source = class extends BaseSource {
 
 // src/sources/impl/manga/Ryukomik.ts
 var RyukomikSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "ryukomik";
   name = "Ryukomik";
   baseUrl = "https://ryukomik.com";
@@ -119881,6 +119901,7 @@ var RyukomikSource = class extends BaseSource {
 
 // src/sources/impl/manga/Sasangeyou.ts
 var SasangeyouSource = class extends ThemesiaSource {
+  meta = { flag: "id", lang: "ID", isR18: true };
   id = "sasangeyou";
   name = "Sasangeyou";
   baseUrl = "https://sasangeyou.net";
@@ -119952,6 +119973,7 @@ var SasangeyouSource = class extends ThemesiaSource {
 
 // src/sources/impl/manga/Sektedoujin.ts
 var SektedoujinSource = class extends ThemesiaSource {
+  meta = { flag: "id", lang: "ID", isR18: true };
   id = "sektedoujin";
   name = "Sektedoujin";
   baseUrl = "https://sektedoujin.cc";
@@ -119994,6 +120016,7 @@ var SektedoujinSource = class extends ThemesiaSource {
 
 // src/sources/impl/manga/Siikomik.ts
 var SiikomikSource = class extends MadaraSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "siikomik";
   name = "Siikomik";
   baseUrl = "https://siikomik.id";
@@ -120211,6 +120234,7 @@ var SiikomikSource = class extends MadaraSource {
 
 // src/sources/impl/manga/SoulScans.ts
 var SoulScansSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "soulscans";
   name = "Soul Scans";
   baseUrl = "https://v1.soulscans.org";
@@ -120539,6 +120563,7 @@ var SoulScansSource = class extends BaseSource {
 
 // src/sources/impl/manga/WestManga.ts
 var WestMangaSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "westmanga";
   name = "West Manga";
   baseUrl = "https://v1.westmanga.my";
@@ -121082,6 +121107,7 @@ var NextDataSource = class extends BaseSource {
 
 // src/sources/impl/manga/FlameComics.ts
 var FlameComicsSource = class extends NextDataSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "flamecomics";
   name = "Flame Comics";
   baseUrl = "https://flamecomics.xyz";
@@ -121212,6 +121238,7 @@ var FlameComicsSource = class extends NextDataSource {
 
 // src/sources/impl/manga/MangaFire.ts
 var MangaFireSource = class _MangaFireSource extends BaseSource {
+  meta = { flag: "un", lang: "Multi", isR18: false };
   id = "mangafire";
   name = "MangaFire";
   baseUrl = "https://mangafire.to";
@@ -121759,6 +121786,7 @@ var AsmHentaiSource = class extends BaseSource {
   id = "asmhentai";
   name = "AsmHentai";
   baseUrl = "https://asmhentai.com";
+  meta = { flag: "un", lang: "Multi", isR18: true };
   PER_PAGE = 24;
   reqHeaders() {
     return {
@@ -122096,6 +122124,7 @@ var AsmHentaiSource = class extends BaseSource {
 // src/sources/impl/manga/OneManga.ts
 init_fetchWithCf();
 var OneMangaSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "onemanga";
   name = "1Manga";
   baseUrl = "https://1manga.co";
@@ -122407,6 +122436,7 @@ var OneMangaSource = class extends BaseSource {
 
 // src/sources/impl/manga/KaynScans.ts
 var KaynScansSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "kaynscans";
   name = "Kayn Scans";
   baseUrl = "https://kaynscans.com";
@@ -122609,6 +122639,7 @@ var KaynScansSource = class extends BaseSource {
 
 // src/sources/impl/manga/AthreaScans.ts
 var AthreaScansSource = class extends ThemesiaSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "athreascans";
   name = "Athrea Scans";
   baseUrl = "https://athreascans.com";
@@ -122641,6 +122672,7 @@ var AthreaScansSource = class extends ThemesiaSource {
 
 // src/sources/impl/manga/WeebCentral.ts
 var WeebCentralSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "weebcentral";
   name = "Weeb Central";
   baseUrl = "https://weebcentral.com";
@@ -122949,6 +122981,7 @@ var WeebCentralSource = class extends BaseSource {
 
 // src/sources/impl/manga/CucumberManga.ts
 var CucumberMangaSource = class extends MadaraSource {
+  meta = { flag: "gb", lang: "EN", isR18: true, isBL: true };
   id = "cucumbermanga";
   name = "Cucumber Manga";
   baseUrl = "https://cucumbermanga.com";
@@ -122974,6 +123007,7 @@ var CucumberMangaSource = class extends MadaraSource {
 // src/sources/impl/manga/Doujins.ts
 var import_node_https2 = __toESM(require("node:https"));
 var DoujinsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "doujins";
   name = "Doujins.com";
   baseUrl = "https://doujins.com";
@@ -122982,7 +123016,6 @@ var DoujinsSource = class extends BaseSource {
   insecureAgent = new import_node_https2.default.Agent({
     rejectUnauthorized: false
   });
-  // ── HTTP ─────────────────────────────────────────────────────────────────
   h() {
     return {
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -123021,7 +123054,6 @@ var DoujinsSource = class extends BaseSource {
       });
     });
   }
-  // ── Helpers ──────────────────────────────────────────────────────────────
   absUrl(url) {
     if (!url) return "";
     let u = url.trim().replace(/&amp;/g, "&");
@@ -123080,7 +123112,6 @@ var DoujinsSource = class extends BaseSource {
     });
     return res;
   }
-  // ── Catalog ──────────────────────────────────────────────────────────────
   parseFoldersJson(html3) {
     const res = [];
     const seen = /* @__PURE__ */ new Set();
@@ -123377,6 +123408,7 @@ var DoujinsSource = class extends BaseSource {
 
 // src/sources/impl/manga/MangaKakalot.ts
 var MangaKakalotSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "mangakakalot";
   name = "MangaKakalot";
   baseUrl = "https://www.mangakakalove.com";
@@ -123825,6 +123857,7 @@ var MangaKakalotSource = class extends BaseSource {
 
 // src/sources/impl/manga/MangaRead.ts
 var MangaReadSource = class extends MadaraSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "mangaread";
   name = "MangaRead";
   baseUrl = "https://www.mangaread.org";
@@ -123839,6 +123872,7 @@ var MangaReadSource = class extends MadaraSource {
 
 // src/sources/impl/manga/MangaSushi.ts
 var MangaSushiSource = class extends MadaraSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "mangasushi";
   name = "MangaSushi";
   baseUrl = "https://mangasushi.org";
@@ -123854,6 +123888,7 @@ var MangaSushiSource = class extends MadaraSource {
 // src/sources/impl/manga/MangaTaro.ts
 var import_node_crypto = require("node:crypto");
 var MangaTaroSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "mangataro";
   name = "MangaTaro";
   baseUrl = "https://mangataro.org";
@@ -124224,6 +124259,7 @@ ${description}` : altLine;
 // src/sources/impl/manga/Kumopoi.ts
 var import_crypto2 = require("crypto");
 var KumopoiSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: true };
   id = "kumopoi";
   name = "Kumopoi";
   baseUrl = "https://beta.kumopoi.com";
@@ -124478,6 +124514,7 @@ var KumopoiSource = class extends BaseSource {
 
 // src/sources/impl/manga/MadaraScans.ts
 var MadaraScansSource = class extends ThemesiaSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "madarascans";
   name = "MadaraScans";
   baseUrl = "https://madarascans.org";
@@ -124557,6 +124594,7 @@ var MadaraScansSource = class extends ThemesiaSource {
 
 // src/sources/impl/manga/Manhuagui.ts
 var ManhuaguiSource = class extends BaseSource {
+  meta = { flag: "cn", lang: "CN", isR18: false };
   id = "manhuagui";
   name = "Manhuagui";
   baseUrl = "https://www.manhuagui.com";
@@ -125148,6 +125186,7 @@ var ManhuaguiSource = class extends BaseSource {
 // src/sources/impl/manga/Jmcomic.ts
 var import_node_crypto2 = require("node:crypto");
 var JmcomicSource = class extends BaseSource {
+  meta = { flag: "cn", lang: "CN", isR18: false };
   id = "jmcomic";
   name = "18comic";
   baseUrl = "https://18comic.vip";
@@ -125388,6 +125427,7 @@ var JmcomicSource = class extends BaseSource {
 
 // src/sources/impl/manga/GDScans.ts
 var GDScansSource = class extends MadaraSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "gdscans";
   name = "GD Scans";
   baseUrl = "https://gdscans.com";
@@ -125605,6 +125645,7 @@ var GDScansSource = class extends MadaraSource {
 
 // src/sources/impl/manga/KSGroupScans.ts
 var KSGroupScansSource = class extends MadaraSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "ksgroupscans";
   name = "KS Group Scans";
   baseUrl = "https://ksgroupscans.com";
@@ -125620,6 +125661,7 @@ var KSGroupScansSource = class extends MadaraSource {
 
 // src/sources/impl/manga/VortexScans.ts
 var VortexScansSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "vortexscans";
   name = "Vortex Scans";
   baseUrl = "https://vortexscans.org";
@@ -125894,6 +125936,7 @@ var VortexScansSource = class extends BaseSource {
 
 // src/sources/impl/manga/MangaMura.ts
 var MangaMuraSource = class extends BaseSource {
+  meta = { flag: "jp", lang: "JP", isR18: false };
   id = "mangamura";
   name = "MangaMura";
   baseUrl = "https://mangamura.me";
@@ -126167,6 +126210,7 @@ var MangaMuraSource = class extends BaseSource {
 
 // src/sources/impl/manga/RawUwU.ts
 var RawUwUSource = class extends BaseSource {
+  meta = { flag: "jp", lang: "JP", isR18: false };
   id = "rawuwu";
   name = "RawUwU";
   baseUrl = "https://rawuwu.net";
@@ -126415,6 +126459,7 @@ var RawUwUSource = class extends BaseSource {
 
 // src/sources/impl/manga/RavenScans.ts
 var RavenScansSource = class extends ThemesiaSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "ravenscans";
   name = "Raven Scans";
   baseUrl = "https://ravenscans.org";
@@ -126447,11 +126492,11 @@ var RavenScansSource = class extends ThemesiaSource {
 
 // src/sources/impl/manga/DemonicScans.ts
 var DemonicScansSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "demonicscans";
   name = "Demonic Scans";
   baseUrl = "https://demonicscans.org";
   DEFAULT_LANG = "en";
-  // ── Helpers ──────────────────────────────────────────────────────────────
   absUrl(url) {
     if (!url) return "";
     if (url.startsWith("http")) return url;
@@ -126504,7 +126549,6 @@ var DemonicScansSource = class extends BaseSource {
     if (/drop|cancel/.test(s)) return "Dropped";
     return "Ongoing";
   }
-  // ── Catalog parsers ──────────────────────────────────────────────────────
   parseUpdateCards($2) {
     const res = [];
     const seen = /* @__PURE__ */ new Set();
@@ -126574,7 +126618,6 @@ var DemonicScansSource = class extends BaseSource {
     });
     return res;
   }
-  // ── API methods ──────────────────────────────────────────────────────────
   async getLatestManga(page, _opts) {
     try {
       const p = Math.max(1, Number(page) || 1);
@@ -126729,6 +126772,7 @@ var DemonicScansSource = class extends BaseSource {
 
 // src/sources/impl/manga/RenaScans.ts
 var RenaScansSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "renascans";
   name = "Rena Scans";
   baseUrl = "https://renascans.net";
@@ -127002,6 +127046,7 @@ var RenaScansSource = class extends BaseSource {
 
 // src/sources/impl/manga/Hentailoop.ts
 var HentailoopSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "hentailoop";
   name = "HentaiLoop";
   baseUrl = "https://hentailoop.com";
@@ -127041,7 +127086,6 @@ var HentailoopSource = class extends BaseSource {
     cover = cover.replace(/-\d+x\d+(\.(jpg|jpeg|png|webp))/i, "$1");
     return cover;
   }
-  /** Full page image dari thumb hentailoop */
   toFullImage(src) {
     if (!src) return "";
     let u = src.trim();
@@ -127213,6 +127257,7 @@ var HentailoopSource = class extends BaseSource {
 
 // src/sources/impl/manga/SilentQuill.ts
 var SilentQuillSource = class extends NextDataSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "silentquill";
   name = "SilentQuill";
   baseUrl = "https://silentquill.net";
@@ -127415,6 +127460,7 @@ var SilentQuillSource = class extends NextDataSource {
 
 // src/sources/impl/manga/Areakomik.ts
 var AreakomikSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: true };
   id = "areakomik";
   name = "Areakomik";
   baseUrl = "https://areakomik.com";
@@ -127790,6 +127836,7 @@ var AreakomikSource = class extends BaseSource {
 
 // src/sources/impl/manga/GenzToons.ts
 var GenzToonsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "genztoons";
   name = "Genz Toons";
   baseUrl = "https://genztoons.org";
@@ -128210,6 +128257,7 @@ var GenzToonsSource = class extends BaseSource {
 
 // src/sources/impl/manga/SetsuScans.ts
 var SetsuScansSource = class extends MadaraSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "setsuscans";
   name = "Setsu Scans";
   baseUrl = "https://setsuscans.com";
@@ -128267,6 +128315,7 @@ var SetsuScansSource = class extends MadaraSource {
 
 // src/sources/impl/manga/VioletManga.ts
 var VioletMangaSource = class extends ThemesiaSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "violetmanga";
   name = "Violet Manga";
   baseUrl = "https://violetmanga.com";
@@ -128351,6 +128400,7 @@ var VioletMangaSource = class extends ThemesiaSource {
 
 // src/sources/impl/manga/KappaBeast.ts
 var KappaBeastSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "kappabeast";
   name = "KappaBeast";
   baseUrl = "https://kappabeast.com";
@@ -128678,6 +128728,7 @@ var KappaBeastSource = class extends BaseSource {
 
 // src/sources/impl/manga/HiveToons.ts
 var HiveToonsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "hivetoons";
   name = "HiveToons";
   baseUrl = "https://hivetoons.org";
@@ -128969,6 +129020,7 @@ var HiveToonsSource = class extends BaseSource {
 
 // src/sources/impl/manga/ThunderScans.ts
 var ThunderScansSource = class extends ThemesiaSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "thunderscans";
   name = "ThunderScans";
   baseUrl = "https://en-thunderscans.com";
@@ -129080,12 +129132,12 @@ var ThunderScansSource = class extends ThemesiaSource {
 
 // src/sources/impl/manga/AsmoToon.ts
 var AsmoToonSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "asmotoon";
   name = "AsmoToon";
   baseUrl = "https://asmotoon.com";
   PER_PAGE = 24;
   DEFAULT_LANG = "en";
-  // ── Helpers ──────────────────────────────────────────────────────────────
   absUrl(href) {
     if (!href) return "";
     if (href.startsWith("http")) return href;
@@ -129142,10 +129194,6 @@ var AsmoToonSource = class extends BaseSource {
     const t = `${dataType || ""} ${text3 || ""}`.toLowerCase();
     return /\bnovel\b/.test(t);
   }
-  /**
-   * KeyoApp cards: links to /series/{id}, often inside button or div.group
-   * Cover via background-image style or img
-   */
   parseCards($2, limit = this.PER_PAGE) {
     const res = [];
     const seen = /* @__PURE__ */ new Set();
@@ -129195,7 +129243,6 @@ var AsmoToonSource = class extends BaseSource {
     });
     return res;
   }
-  // ── Catalog ──────────────────────────────────────────────────────────────
   async getLatestManga(page, _opts) {
     try {
       const p = Math.max(1, Number(page) || 1);
@@ -129250,7 +129297,6 @@ var AsmoToonSource = class extends BaseSource {
       return [];
     }
   }
-  // ── Details ──────────────────────────────────────────────────────────────
   async getMangaDetails(mangaId, _opts) {
     const id = this.cleanId(mangaId);
     const path = id.endsWith("/") ? id : `${id}/`;
@@ -129367,7 +129413,6 @@ var AsmoToonSource = class extends BaseSource {
       latestChapter: chapters.length > 0 ? String(chapters[chapters.length - 1].number) : void 0
     };
   }
-  // ── Pages ────────────────────────────────────────────────────────────────
   async getChapterPages(chapterId) {
     const path = this.cleanId(chapterId);
     if (!path || !/\/chapter\//.test(path)) {
@@ -129427,6 +129472,7 @@ var AsmoToonSource = class extends BaseSource {
 
 // src/sources/impl/manga/OrionScans.ts
 var OrionScansSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "orionscans";
   name = "Orion Scans";
   baseUrl = "https://orion-scans.com";
@@ -129718,6 +129764,7 @@ var OrionScansSource = class extends BaseSource {
 
 // src/sources/impl/manga/LHTranslation.ts
 var LHTranslationSource = class extends MadaraSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "lhtranslation";
   name = "LHTranslation";
   baseUrl = "https://lhtranslation.net";
@@ -129753,13 +129800,13 @@ var LHTranslationSource = class extends MadaraSource {
 
 // src/sources/impl/manga/EZManga.ts
 var EZMangaSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "ezmanga";
   name = "EZManga";
   baseUrl = "https://ezmanga.org";
   apiBase = "https://vapi.ezmanga.org/api/v1";
   PER_PAGE = 24;
   DEFAULT_LANG = "en";
-  // ── HTTP ─────────────────────────────────────────────────────────────────
   async apiGet(path) {
     const url = path.startsWith("http") ? path : `${this.apiBase}${path}`;
     const res = await fetch(url, {
@@ -129776,7 +129823,6 @@ var EZMangaSource = class extends BaseSource {
     }
     return await res.json();
   }
-  // ── Helpers ──────────────────────────────────────────────────────────────
   toMangaId(slug) {
     return `/series/${String(slug).replace(/^\/+|\/+$/g, "")}`;
   }
@@ -129854,7 +129900,6 @@ var EZMangaSource = class extends BaseSource {
     }
     return manga;
   }
-  // ── Catalog ──────────────────────────────────────────────────────────────
   async getLatestManga(page, _opts) {
     try {
       const p = Math.max(1, Number(page) || 1);
@@ -129891,7 +129936,6 @@ var EZMangaSource = class extends BaseSource {
       return [];
     }
   }
-  // ── Details ──────────────────────────────────────────────────────────────
   async getMangaDetails(mangaId, _opts) {
     const slug = this.extractSlug(mangaId);
     if (!slug) throw new Error(`Invalid ezmanga id: ${mangaId}`);
@@ -129966,7 +130010,6 @@ var EZMangaSource = class extends BaseSource {
       latestChapter: chapters.length > 0 ? String(chapters[chapters.length - 1].number) : void 0
     };
   }
-  // ── Pages ────────────────────────────────────────────────────────────────
   async getChapterPages(chapterId) {
     const { seriesSlug, chapterSlug } = this.parseChapterParts(chapterId);
     if (!seriesSlug || !chapterSlug) {
@@ -129996,12 +130039,12 @@ var EZMangaSource = class extends BaseSource {
 
 // src/sources/impl/manga/Comix.ts
 var ComixSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "comix";
   name = "Comix";
   baseUrl = "https://comix.to";
   PER_PAGE = 24;
   DEFAULT_LANG = "en";
-  // ── Helpers ──────────────────────────────────────────────────────────────
   absUrl(href) {
     if (!href) return "";
     if (href.startsWith("http")) return href;
@@ -130151,7 +130194,6 @@ var ComixSource = class extends BaseSource {
     }
     return null;
   }
-  // ── Catalog ──────────────────────────────────────────────────────────────
   async getLatestManga(page, _opts) {
     try {
       const p = Math.max(1, Number(page) || 1);
@@ -130185,7 +130227,6 @@ var ComixSource = class extends BaseSource {
       return [];
     }
   }
-  // ── Details ──────────────────────────────────────────────────────────────
   async getMangaDetails(mangaId, _opts) {
     const id = this.cleanId(mangaId);
     const path = id.startsWith("/title/") ? id : `/title/${id.replace(/^\//, "")}`;
@@ -130261,7 +130302,6 @@ var ComixSource = class extends BaseSource {
       latestChapter: detail.latestChapter != null ? String(detail.latestChapter) : chapters.length ? String(chapters[chapters.length - 1].number) : void 0
     };
   }
-  // ── Pages ────────────────────────────────────────────────────────────────
   async getChapterPages(chapterId) {
     const path = this.cleanId(chapterId);
     if (!path.includes("/title/")) {
@@ -130330,6 +130370,7 @@ var ComixSource = class extends BaseSource {
 // src/sources/impl/manga/QiManga.ts
 init_fetchWithCf();
 var QiMangaSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "qimanga";
   name = "QiManga";
   baseUrl = "https://qimanga.com";
@@ -130598,12 +130639,12 @@ var QiMangaSource = class extends BaseSource {
 // src/sources/impl/manga/ArtLapsa.ts
 init_fetchWithCf();
 var ArtLapsaSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "artlapsa";
   name = "Art Lapsa";
   baseUrl = "https://artlapsa.com";
   PER_PAGE = 24;
   DEFAULT_LANG = "en";
-  // ── HTTP ─────────────────────────────────────────────────────────────────
   async fetchHtml(path) {
     const url = path.startsWith("http") ? path : `${this.baseUrl}${path}`;
     return fetchWithCf(url, {
@@ -130614,7 +130655,6 @@ var ArtLapsaSource = class extends BaseSource {
       }
     });
   }
-  // ── Helpers ──────────────────────────────────────────────────────────────
   absUrl(href) {
     if (!href) return "";
     if (href.startsWith("http")) return href;
@@ -130772,7 +130812,6 @@ var ArtLapsaSource = class extends BaseSource {
     }
     return res;
   }
-  // ── Catalog ──────────────────────────────────────────────────────────────
   async getLatestManga(page, _opts) {
     try {
       const p = Math.max(1, Number(page) || 1);
@@ -130802,7 +130841,6 @@ var ArtLapsaSource = class extends BaseSource {
       return [];
     }
   }
-  // ── Details ──────────────────────────────────────────────────────────────
   async getMangaDetails(mangaId, _opts) {
     const uuid = this.extractUuid(mangaId);
     if (!uuid) throw new Error(`Invalid artlapsa id: ${mangaId}`);
@@ -130888,7 +130926,6 @@ var ArtLapsaSource = class extends BaseSource {
       latestChapter: chapters.length > 0 ? String(chapters[chapters.length - 1].number) : void 0
     };
   }
-  // ── Pages ────────────────────────────────────────────────────────────────
   buildPageUrls(baseDir, pageCount, ext) {
     const urls = [];
     const e = (ext || "jpg").replace(/^\./, "").toLowerCase();
@@ -130998,6 +131035,7 @@ var ArtLapsaSource = class extends BaseSource {
 // src/sources/impl/manga/LuaComic.ts
 init_fetchWithCf();
 var LuaComicSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "luacomic";
   name = "Lua Comic";
   baseUrl = "https://luacomic.org";
@@ -131453,6 +131491,7 @@ var LuaComicSource = class extends BaseSource {
 
 // src/sources/impl/manga/RokariComics.ts
 var RokariComicsSource = class extends ThemesiaSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "rokaricomics";
   name = "Rokari Comics";
   baseUrl = "https://rokaricomics.com";
@@ -131475,6 +131514,7 @@ var RokariComicsSource = class extends ThemesiaSource {
 
 // src/sources/impl/manga/Hentaicrot.ts
 var HentaicrotSource = class extends BaseSource {
+  meta = { flag: "id", lang: "ID", isR18: true };
   id = "hentaicrot";
   name = "HentaiCrot";
   baseUrl = "https://hentaicrot.com";
@@ -131751,6 +131791,7 @@ var HentaicrotSource = class extends BaseSource {
 
 // src/sources/impl/manga/HentaiPaw.ts
 var HentaiPawSource = class extends BaseSource {
+  meta = { flag: "jp", lang: "JP", isR18: true };
   id = "hentaipaw";
   name = "HentaiPaw";
   baseUrl = "https://ja.hentaipaw.com";
@@ -132104,6 +132145,7 @@ var HentaiPawSource = class extends BaseSource {
 // src/sources/impl/manga/Manta.ts
 init_fetchWithCf();
 var MantaSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "manta";
   name = "Manta";
   baseUrl = "https://manta.net";
@@ -132340,6 +132382,7 @@ var MantaSource = class extends BaseSource {
 // src/sources/impl/manga/ValirScans.ts
 init_fetchWithCf();
 var ValirScansSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "valirscans";
   name = "ValirScans";
   baseUrl = "https://valirscans.org";
@@ -132587,6 +132630,7 @@ var ValirScansSource = class extends BaseSource {
 // src/sources/impl/manga/DrakeComic.ts
 init_fetchWithCf();
 var DrakeComicSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "drakecomic";
   name = "DrakeComic";
   baseUrl = "https://drakecomic.net";
@@ -132666,7 +132710,6 @@ var DrakeComicSource = class extends BaseSource {
       lang: this.LIST_LANG
     };
   }
-  // ── List ─────────────────────────────────────────────────────────────────
   async getLatestManga(page, _opts) {
     try {
       const p = Math.max(1, Number(page) || 1);
@@ -132741,7 +132784,6 @@ var DrakeComicSource = class extends BaseSource {
     this.seriesIndex = { at: now, bySlug };
     return bySlug.get(key) || null;
   }
-  // ── Chapters (paginated) ─────────────────────────────────────────────────
   async fetchAllChapters(seriesId2, slug) {
     const byNum = /* @__PURE__ */ new Map();
     let after2 = 0;
@@ -132771,7 +132813,6 @@ var DrakeComicSource = class extends BaseSource {
     }
     return [...byNum.values()].sort((a, b) => b.number - a.number);
   }
-  // ── Details ──────────────────────────────────────────────────────────────
   async getMangaDetails(mangaId) {
     const slug = this.parseSlug(mangaId);
     if (!slug) throw new Error(`Invalid drakecomic id: ${mangaId}`);
@@ -132809,7 +132850,6 @@ var DrakeComicSource = class extends BaseSource {
     if (m) return this.seriesPath(m[1]);
     return null;
   }
-  // ── Pages ────────────────────────────────────────────────────────────────
   async resolveChapterApiId(slug, chapterNum) {
     const item = await this.findSeriesBySlug(slug);
     if (!item?.id) return null;
@@ -132860,6 +132900,7 @@ var DrakeComicSource = class extends BaseSource {
 // src/sources/impl/manga/ErisScans.ts
 init_fetchWithCf();
 var ErisScansSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "erisscans";
   name = "ErisScans";
   baseUrl = "https://erisscans.com";
@@ -132929,7 +132970,6 @@ var ErisScansSource = class extends BaseSource {
       lang: this.LIST_LANG
     };
   }
-  // ── List ─────────────────────────────────────────────────────────────────
   async getLatestManga(page, _opts) {
     try {
       const p = Math.max(1, Number(page) || 1);
@@ -133011,7 +133051,6 @@ var ErisScansSource = class extends BaseSource {
       return [];
     }
   }
-  // ── Details ──────────────────────────────────────────────────────────────
   async getMangaDetails(mangaId) {
     const sid = this.parseSeriesId(mangaId);
     if (!sid) throw new Error(`Invalid erisscans id: ${mangaId}`);
@@ -133097,7 +133136,6 @@ var ErisScansSource = class extends BaseSource {
     if (tail) return `/series/${tail[1]}`;
     return null;
   }
-  // ── Pages ────────────────────────────────────────────────────────────────
   async getChapterPages(chapterId) {
     const path = this.parseChapterPath(chapterId);
     if (!/\/chapter\/[a-f0-9]+-[a-f0-9]+/i.test(path)) {
@@ -133142,6 +133180,7 @@ var ErisScansSource = class extends BaseSource {
 // src/sources/impl/manga/KitsuneDawn.ts
 init_fetchWithCf();
 var KitsuneDawnSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "kitsunedawn";
   name = "Kitsune Dawn";
   baseUrl = "https://kitsunedawn.com";
@@ -133610,6 +133649,7 @@ var KitsuneDawnSource = class extends BaseSource {
 // src/sources/impl/manga/LunaToons.ts
 init_fetchWithCf();
 var LunaToonsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "lunatoons";
   name = "Luna Toons";
   baseUrl = "https://lunatoons.net";
@@ -134135,6 +134175,7 @@ var XOR_KEY = "/fuCkYou!!!";
 var AES_SALT = "202508055d0db38bae2e86cc41649f90";
 var DEFAULT_SEARCH_INDEX_MAX = 25;
 var SorarawSource = class extends BaseSource {
+  meta = { flag: "jp", lang: "JP", isR18: true };
   id = "soraraw";
   name = "Soraraw";
   baseUrl = "https://soraraw.com";
@@ -134528,6 +134569,7 @@ var API_IMAGE = "https://api.mangarawgo.site";
 var XOR_KEY2 = "/fuCkYou!!!";
 var AES_SALT2 = "202508055d0db38bae2e86cc41649f90";
 var MangarswSource = class extends BaseSource {
+  meta = { flag: "jp", lang: "JP", isR18: true };
   id = "mangarsw";
   name = "Mangarsw";
   baseUrl = "https://mangarsw.com";
@@ -134862,6 +134904,7 @@ var MangarswSource = class extends BaseSource {
 // src/sources/impl/manga/Jmanga.ts
 init_fetchWithCf();
 var JmangaSource = class extends BaseSource {
+  meta = { flag: "jp", lang: "JP", isR18: false };
   id = "jmanga";
   name = "JManga";
   baseUrl = "https://jmanga.gripe";
@@ -135230,6 +135273,7 @@ ${description}`.trim();
 init_fetchWithCf();
 var PER_PAGE3 = 24;
 var MangarwSource = class extends BaseSource {
+  meta = { flag: "jp", lang: "JP", isR18: false };
   id = "mangarw";
   name = "Mangarw";
   baseUrl = "https://mangarw.com";
@@ -135554,6 +135598,7 @@ init_fetchWithCf();
 var PER_PAGE4 = 24;
 var API_BASE = "https://api.mangarw.com";
 var MangarawUkSource = class extends BaseSource {
+  meta = { flag: "jp", lang: "JP", isR18: false };
   id = "mangarawuk";
   name = "Mangaraw UK";
   baseUrl = "https://mangaraw.co.uk";
@@ -135885,6 +135930,7 @@ ${description}` : metaBits.join(" \xB7 ");
 init_fetchWithCf();
 var PER_PAGE5 = 24;
 var MomongaSource = class extends BaseSource {
+  meta = { flag: "jp", lang: "JP", isR18: true };
   id = "momonga";
   name = "momon:GA";
   baseUrl = "https://momon-ga.la";
@@ -136108,6 +136154,7 @@ var MomongaSource = class extends BaseSource {
 init_fetchWithCf();
 var PER_PAGE6 = 24;
 var DokirawSource = class extends BaseSource {
+  meta = { flag: "jp", lang: "JP", isR18: false };
   id = "dokiraw";
   name = "Dokiraw";
   baseUrl = "https://dokiraw.net";
@@ -136545,7 +136592,8 @@ function getMangaSource(sourceId) {
 function getMangaSourceList() {
   return Object.values(mangaSources).map((s) => ({
     id: s.id,
-    name: s.name
+    name: s.name,
+    meta: s.meta
   }));
 }
 function hasMangaSource(sourceId) {
@@ -136554,6 +136602,7 @@ function hasMangaSource(sourceId) {
 
 // src/sources/impl/novel/Noveltoon.ts
 var Noveltoon = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "noveltoon";
   name = "Noveltoon";
   baseUrl = "https://www.noveltoon.mobi";
@@ -136735,6 +136784,7 @@ var SakuranovelSource = class extends BaseSource {
   id = "sakuranovel";
   name = "Sakuranovel";
   baseUrl = "https://sakuranovel.id";
+  meta = { flag: "id", lang: "ID", isR18: false };
   /**
    * Latest list for homepage.
    * Halaman /series/ sering hanya ~10–12 kartu → gabung homepage + page 1–3.
@@ -137393,6 +137443,7 @@ function escapeHtml2(s) {
 
 // src/sources/impl/novel/Meionovel.ts
 var MeionovelSource = class extends MadaraNovelSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "meionovel";
   name = "MeioNovel";
   baseUrl = "https://meionovels.com";
@@ -137408,6 +137459,7 @@ var MeionovelSource = class extends MadaraNovelSource {
 
 // src/sources/impl/novel/BacaLightNovel.ts
 var BacaLightNovelSource = class extends ThemesiaSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "bacalightnovel";
   name = "BacaLightNovel";
   baseUrl = "https://bacalightnovel.co";
@@ -137529,6 +137581,7 @@ var BacaLightNovelSource = class extends ThemesiaSource {
 
 // src/sources/impl/novel/LovelyBlossoms.ts
 var LovelyBlossomsSource = class extends MadaraNovelSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "lovelyblossoms";
   name = "Lovely Blossoms";
   baseUrl = "https://lovelyblossoms.com";
@@ -137592,6 +137645,7 @@ function bookIdFromPath(path) {
   return m ? m[1] : null;
 }
 var BotiTranslationSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "botitranslation";
   name = "BotiTranslation";
   baseUrl = "https://botitranslation.com";
@@ -137974,6 +138028,7 @@ function extractChapterNum3(text3) {
   return Number.isNaN(n) ? void 0 : n;
 }
 var GoldenNovelSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "goldennovel";
   name = "GoldenNovel";
   baseUrl = "https://goldennovel.com";
@@ -138335,6 +138390,7 @@ function novelPathFromChapter(href) {
   return null;
 }
 var ShanghaiFantasySource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "shanghaifantasy";
   name = "Shanghai Fantasy";
   baseUrl = "https://shanghaifantasy.com";
@@ -138757,6 +138813,7 @@ function extractStatus(text3) {
   return void 0;
 }
 var YumeNeijiWorksSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "yumeneijiworks";
   name = "Yume Neiji Works";
   baseUrl = "https://yumeneijiworks.com";
@@ -139144,6 +139201,7 @@ function mapSeriesCard(s, sourceId, base) {
   };
 }
 var BrightNovelsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "brightnovels";
   name = "Bright Novels";
   baseUrl = "https://brightnovels.com";
@@ -139424,6 +139482,7 @@ function parseFromPath(path) {
   return { number: 0, label: "Chapter" };
 }
 var TinyTranslationSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "tinytranslation";
   name = "TinyTranslation";
   baseUrl = "https://www.tinytranslation.xyz";
@@ -139830,6 +139889,7 @@ function seriesPathFromLink(link, slug) {
   return p;
 }
 var DragonholicSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true, isBL: true };
   id = "dragonholic";
   name = "Dragonholic";
   baseUrl = "https://dragonholictranslations.com";
@@ -140214,6 +140274,7 @@ function seriesFolder(seriesId2) {
   return p.replace(/\/[^/]+\.html$/i, "");
 }
 var FlenserSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true, isGL: true };
   id = "flenser";
   name = "Flenser";
   baseUrl = "https://flenser-tl.nz";
@@ -140622,6 +140683,7 @@ function shortChapterTitle3(num, raw) {
   return cleanTitle(raw || "Chapter") || "Chapter";
 }
 var SkyDemonOrderSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "skydemonorder";
   name = "Sky Demon Order";
   baseUrl = BASE;
@@ -141076,6 +141138,7 @@ async function computeRevealProof(chapterId, ticket) {
   }
 }
 var CherryMistSource = class _CherryMistSource extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "cherrymist";
   name = "Cherrymist Cafe";
   baseUrl = "https://cherrymist.cafe";
@@ -141412,6 +141475,7 @@ function cleanTitle2(raw) {
   return decodeEntities4(raw || "").replace(/\s+/g, " ").replace(/\s*(?:[–—|]|-)\s*Kari Studio\s*$/i, "").trim();
 }
 var KariStudioSource = class _KariStudioSource extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "karistudio";
   name = "Kari Studio";
   baseUrl = "https://karistudio.com";
@@ -141864,6 +141928,7 @@ function seriesIdFromUrl(url) {
   return m ? m[1] : null;
 }
 var StorySeedlingSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "storyseedling";
   name = "Story Seedling";
   baseUrl = "https://storyseedling.com";
@@ -142194,6 +142259,7 @@ function isChapterLocked2(ch) {
   return false;
 }
 var AzureChroniclesSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "azurechronicles";
   name = "Azure Chronicles";
   baseUrl = "https://azurechronicles.com";
@@ -142555,6 +142621,7 @@ function unescapeRsc(html3) {
   return html3.replace(/\\"/g, '"').replace(/\\\\/g, "\\");
 }
 var NovelsHavenSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "novelshaven";
   name = "Novels Haven";
   baseUrl = "https://novelshaven.com";
@@ -143125,6 +143192,7 @@ function escapeHtml12(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 var NullTranslationSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "nulltranslation";
   name = "Null Translation";
   baseUrl = BASE2;
@@ -143449,6 +143517,7 @@ function escapeHtml13(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 var NovelsPyramidSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "novelspyramid";
   name = "Novels Pyramid";
   baseUrl = BASE3;
@@ -143911,6 +143980,7 @@ function extractContentFromChapterHtml(html3) {
   return "";
 }
 var FenrirRealmSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "fenrirealm";
   name = "Fenrir Realm";
   baseUrl = BASE4;
@@ -144421,6 +144491,7 @@ function shortChapterTitle4(number, raw) {
   return n > 0 ? `Chapter ${n}` : "Chapter";
 }
 var MarineTLSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "marinetl";
   name = "MarineTL";
   baseUrl = "https://marinetl.xyz";
@@ -144796,6 +144867,7 @@ function isPremiumHtml(html3) {
 }
 var SKIP_AUTHOR = /^(ruby|ruby\s*novels?|atlas\s*haven|atlas|wahab|red\s*rose|admin|martin)$/i;
 var RubyNovelsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "rubynovels";
   name = "Ruby Novels";
   baseUrl = "https://rubynovels.com";
@@ -145169,6 +145241,7 @@ function isNovelHubPath(path) {
   return NOVEL_HUBS.some((h) => h.path === p) || /^\/[a-z0-9-]+$/i.test(p);
 }
 var KrakenBitesSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "krakenbites";
   name = "Kraken Bites";
   baseUrl = BASE5;
@@ -145436,6 +145509,7 @@ var KrakenBitesSource = class extends BaseSource {
 
 // src/sources/impl/novel/lazygirltranslations.ts
 var LazyGirlTranslationsSource = class extends ThemesiaSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "lazygirltranslations";
   name = "Lazy Girl Translations";
   baseUrl = "https://lazygirltranslations.com";
@@ -145557,6 +145631,7 @@ function seriesIdFromChapter(chapterPath4) {
   return m ? m[1] : "";
 }
 var CurspeSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "curspe";
   name = "Curspe";
   baseUrl = BASE6;
@@ -145928,6 +146003,7 @@ ${description}` : metaBits.join("\n");
 
 // src/sources/impl/novel/Foxaholic.ts
 var FoxaholicSource = class extends MadaraNovelSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "foxaholic";
   name = "Foxaholic";
   baseUrl = "https://www.foxaholic.com";
@@ -145948,6 +146024,7 @@ var FoxaholicSource = class extends MadaraNovelSource {
 
 // src/sources/impl/novel/RedPandaTranslations.ts
 var RedPandaTranslationsSource = class extends ThemesiaSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "redpandatranslations";
   name = "Red Panda Translations";
   baseUrl = "https://redpanda-translations.com";
@@ -146047,6 +146124,7 @@ function seriesPathFromHref(href) {
   return null;
 }
 var SkyNovelVaultSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "skynovelvault";
   name = "SkyNovel Vault";
   baseUrl = BASE7;
@@ -146488,6 +146566,7 @@ function isChapterPath3(path) {
   return /^\/chapter\//.test(p) || /^\/story\/[^/]+\/\d+-c[\d.]+$/i.test(p);
 }
 var MochiStarSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "mochistar";
   name = "MochiStar";
   baseUrl = BASE8;
@@ -146868,6 +146947,7 @@ var MochiStarSource = class extends BaseSource {
 
 // src/sources/impl/novel/DobyTranslations.ts
 var DobyTranslationsSource = class extends ThemesiaSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "dobytranslations";
   name = "Doby Translations";
   baseUrl = "https://dobytranslations.com";
@@ -146975,6 +147055,7 @@ function slugFromSeriesPath(path) {
   return m ? m[1] : path.replace(/^\/+|\/+$/g, "");
 }
 var RaysVaultSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "raysvault";
   name = "Ray's Vault";
   baseUrl = BASE9;
@@ -147337,6 +147418,7 @@ function isChapterPath5(path) {
   return /^\/webnovel\/[^/]+\/[^/]+$/.test(p) && !/\/feed$/i.test(p);
 }
 var HarishTranslationSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "harishtranslation";
   name = "Harish Translation";
   baseUrl = BASE10;
@@ -147674,6 +147756,7 @@ function isChapterPath6(path) {
   return /^\/[^/]+\/[^/]*chapter[^/]*$/i.test(p);
 }
 var NomadTranslationsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "nomadtranslations";
   name = "Nomad Translations";
   baseUrl = BASE11;
@@ -147923,6 +148006,7 @@ function htmlToParagraphs(html3) {
   return chunks.map((s) => `<p>${escapeHtml21(s)}</p>`).join("\n");
 }
 var WeTriedTLsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "wetriedtls";
   name = "We Tried TLs";
   baseUrl = SITE;
@@ -148232,6 +148316,7 @@ function isChapterPath7(path) {
   return /^\/[^/]+\/chapter[-\d]/i.test(p);
 }
 var KaysTLsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "kaystls";
   name = "Kay's Translations";
   baseUrl = BASE12;
@@ -148636,6 +148721,7 @@ var KNOWN_SERIES = [
   }
 ];
 var StabbingWithASyringeSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "stabbingwithasyringe";
   name = "Stabbing with a Syringe";
   baseUrl = BASE13;
@@ -149266,6 +149352,7 @@ function extractChapterHtml(html3) {
   return fallback.join("\n");
 }
 var ZeusTranslationsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "zeustranslations";
   name = "Zeus Translations";
   baseUrl = BASE14;
@@ -149795,6 +149882,7 @@ function imgFromEl($2, el) {
   return "";
 }
 var DrowsicSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "drowsic";
   name = "Drowsic";
   baseUrl = BASE15;
@@ -150220,6 +150308,7 @@ function shortChapterTitle10(n, raw) {
   return "Chapter";
 }
 var MachineSlicedBreadSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "machineslicedbread";
   name = "Machine Sliced Bread";
   baseUrl = BASE16;
@@ -150694,6 +150783,7 @@ var MachineSlicedBreadSource = class extends BaseSource {
 
 // src/sources/impl/novel/Transweaver.ts
 var TransweaverSource = class extends ThemesiaSource {
+  meta = { flag: "gb", lang: "EN", isR18: true, isBL: true };
   id = "transweaver";
   name = "Transweaver";
   baseUrl = "https://transweaver.com";
@@ -150821,6 +150911,7 @@ function seriesPathFromHref3(href) {
   return null;
 }
 var DasuiTLSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "dasuitl";
   name = "DasuiTL";
   baseUrl = BASE17;
@@ -151269,6 +151360,7 @@ var DasuiTLSource = class extends BaseSource {
 
 // src/sources/impl/novel/Melreads.ts
 var MelreadsSource = class extends ThemesiaSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "melreads";
   name = "Melreads";
   baseUrl = "https://melreads.com";
@@ -151430,6 +151522,7 @@ function seriesIdFromPath(path) {
   return `/${parts[0]}`;
 }
 var MainichiTLSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "mainichitl";
   name = "MainichiTL";
   baseUrl = "https://mainichitl.com";
@@ -151940,6 +152033,7 @@ function seriesSlugFromChapterPath(path) {
   return last2.replace(/-v\d+c\d+(?:\.\d+)?$/i, "").replace(/-\d+(?:\.\d+)?$/i, "");
 }
 var ToastefulSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "toasteful";
   name = "Toasteful";
   baseUrl = "https://www.toasteful.com";
@@ -152484,6 +152578,7 @@ function shortChapterTitle14(number, raw) {
   return n > 0 ? `Chapter ${n}` : "Chapter";
 }
 var NovelibSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "novelib";
   name = "Novelib";
   baseUrl = "https://novelib.com";
@@ -152881,6 +152976,7 @@ function isChapterPath11(path) {
   return /^\/novel\/[a-z0-9\-]+\/chapter-[\d.]+$/i.test(path);
 }
 var HostedNovelSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "hostednovel";
   name = "Hosted Novel";
   baseUrl = "https://hostednovel.com";
@@ -153238,6 +153334,7 @@ var HostedNovelSource = class extends BaseSource {
 
 // src/sources/impl/novel/Bcatranslation.ts
 var BcatranslationSource = class extends MadaraNovelSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "bcatranslation";
   name = "Bcatranslation";
   baseUrl = "https://bcatranslation.com";
@@ -153253,6 +153350,7 @@ var BcatranslationSource = class extends MadaraNovelSource {
 
 // src/sources/impl/novel/DuskBlossoms.ts
 var DuskBlossomsSource = class extends MadaraNovelSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "duskblossoms";
   name = "Dusk Blossoms";
   baseUrl = "https://duskblossoms.com";
@@ -153313,6 +153411,7 @@ function formatDate(iso) {
   }
 }
 var WordExcerptSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "wordexcerpt";
   name = "WordExcerpt";
   baseUrl = "https://wordexcerpt.com";
@@ -153658,6 +153757,7 @@ function escapeHtml32(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 var SaiHirotoSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "saihiroto";
   name = "SaiHiroto";
   baseUrl = "https://saihiroto.blogspot.com";
@@ -154066,6 +154166,7 @@ function isValidTitle3(title) {
   return true;
 }
 var AkkNovelSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "akknovel";
   name = "AkkNovel";
   baseUrl = "https://www.akknovel.com";
@@ -154652,6 +154753,7 @@ function isJunkTitle2(title) {
   );
 }
 var NhvNovelsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "nhvnovels";
   name = "NHV Novels";
   baseUrl = "https://nhvnovels.com";
@@ -155222,6 +155324,7 @@ function isChapterPostPath(path) {
   return /\/\d{4}\/\d{2}\/\d{2}\/[a-z0-9\-]+-chapter-[\d.]+/i.test(path);
 }
 var ZkyTLSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "zkytl";
   name = "Zky Translates";
   baseUrl = "https://zkytl.wordpress.com";
@@ -155506,6 +155609,7 @@ var ZkyTLSource = class extends BaseSource {
 
 // src/sources/impl/novel/OssanTL.ts
 var OssanTLSource = class extends ThemesiaSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "ossantl";
   name = "OssanTL";
   baseUrl = "https://ossantl.my.id";
@@ -155608,6 +155712,7 @@ function mapNovelCard(n, sourceId) {
   };
 }
 var StarlitTalesSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "starlittales";
   name = "Starlit Tales";
   baseUrl = SITE2;
@@ -155971,6 +156076,7 @@ function mapNovel(n, sourceId, latestChapter) {
   };
 }
 var SekaiTranslationsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "sekaitranslations";
   name = "SekaiTranslations";
   baseUrl = SITE3;
@@ -156353,6 +156459,7 @@ function isChapterPath13(path) {
   return /^\/series\/[a-z0-9\-]+\/chapter-\d+/i.test(path);
 }
 var NoBadNovelSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "nobadnovel";
   name = "No Bad Novel";
   baseUrl = BASE18;
@@ -156671,6 +156778,7 @@ var NoBadNovelSource = class extends BaseSource {
 
 // src/sources/impl/novel/NoiceTranslations.ts
 var NoiceTranslationsSource = class extends MadaraNovelSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "noicetranslations";
   name = "Noice Translations";
   baseUrl = "https://noicetranslations.com";
@@ -156790,6 +156898,7 @@ function isSeriesPath11(path) {
   return /^\/[a-z0-9][a-z0-9\-]+$/i.test(p);
 }
 var TigerTranslationsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "tigertranslations";
   name = "Tiger Translations";
   baseUrl = BASE19;
@@ -157289,6 +157398,7 @@ function extractFlightText(raw) {
   return body.replace(/\u00a0/g, " ").trim();
 }
 var MythoriaTalesSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "mythoriatales";
   name = "Mythoria Tales";
   baseUrl = BASE20;
@@ -157632,6 +157742,7 @@ function contentHtmlToParagraphs(html3) {
   return parts;
 }
 var MilousArchiveSource = class _MilousArchiveSource extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "milousarchive";
   name = "Milou's Archive";
   baseUrl = BASE21;
@@ -158141,6 +158252,7 @@ var MilousArchiveSource = class _MilousArchiveSource extends BaseSource {
 
 // src/sources/impl/novel/PrimodialTranslation.ts
 var PrimodialTranslationSource = class extends ThemesiaSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "primodialtranslation";
   name = "Primodial Translation";
   baseUrl = "https://primodialtranslation.com";
@@ -158263,6 +158375,7 @@ var PrimodialTranslation_default = PrimodialTranslationSource;
 
 // src/sources/impl/novel/TangerineArchive.ts
 var TangerineArchiveSource = class extends MadaraNovelSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "tangerinearchive";
   name = "Tangerine Archive";
   baseUrl = "https://tangerinearchive.com";
@@ -158351,6 +158464,7 @@ function isBlockedHtml(status, html3) {
   return lower.includes("sgcaptcha") || lower.includes("just a moment") || lower.includes("cf-browser-verification") || lower.includes("challenge-platform");
 }
 var CrimsonScrollsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "crimsonscrolls";
   name = "CrimsonScrolls";
   baseUrl = BASE22;
@@ -158747,6 +158861,7 @@ function storyIdFromHref(href) {
   return `/story/${m[1]}`;
 }
 var FlyOnTheWallsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "flyonthewalls";
   name = "Fly on the Walls";
   baseUrl = BASE23;
@@ -159203,6 +159318,7 @@ function isChapterLocked4(c) {
   return !!(c.is_premium || c.coin_cost != null && c.coin_cost > 0);
 }
 var SakurazeSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "sakuraze";
   name = "Sakuraze";
   baseUrl = "https://sakuraze.vercel.app";
@@ -159437,6 +159553,7 @@ function isChapterLocked5(c) {
   return !!(c.isLocked || c.price != null && c.price > 0);
 }
 var NovelsOceanSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "novelsocean";
   name = "NovelsOcean";
   baseUrl = "https://novelsocean.com";
@@ -159638,6 +159755,7 @@ ${metaLines.join("\n")}` : metaLines.join("\n");
 
 // src/sources/impl/novel/KnoxT.ts
 var KnoxTSource = class extends ThemesiaSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "knoxt";
   name = "KnoxT";
   baseUrl = "https://knoxt.space";
@@ -159783,6 +159901,7 @@ function isChallengeHtml(html3) {
   return head.includes("just a moment") || head.includes("cf-browser-verification") || head.includes("challenge-platform") || head.includes("checking your browser") || head.includes("cloudflare") && head.includes("enable javascript");
 }
 var EasternWordsmithSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "easternwordsmith";
   name = "Eastern Wordsmith";
   baseUrl = BASE24;
@@ -160214,6 +160333,7 @@ function isChapterPath15(id) {
   return /^\/story\/[^/]+\/[^/]+\/?$/.test(id);
 }
 var PuffberrySource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true, isBL: true };
   id = "puffberry";
   name = "Puffberry";
   baseUrl = BASE25;
@@ -160710,6 +160830,7 @@ function textToHtml(text3) {
   return t.split(/\n{2,}/).map((p) => `<p>${escapeHtml46(p.trim()).replace(/\n/g, "<br>")}</p>`).join("");
 }
 var MboogNovelSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "mboognovel";
   name = "MboogNovel";
   baseUrl = BASE26;
@@ -160942,6 +161063,7 @@ function escapeHtml47(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 var RazureSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "razure";
   name = "Razure";
   baseUrl = BASE27;
@@ -161393,6 +161515,7 @@ var RazureSource = class extends BaseSource {
 
 // src/sources/impl/novel/EtherReads.ts
 var EtherReadsSource = class extends ThemesiaSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "etherreads";
   name = "EtherReads";
   baseUrl = "https://etherreads.com";
@@ -161563,6 +161686,7 @@ function parseRelativeDate(text3) {
   return d.toISOString();
 }
 var FreeWebNovelSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "freewebnovel";
   name = "FreeWebNovel";
   baseUrl = BASE28;
@@ -161997,6 +162121,7 @@ function textToHtml2(text3) {
   return t.split(/\n{2,}/).map((p) => `<p>${escapeHtml49(p.trim()).replace(/\n/g, "<br/>")}</p>`).join("");
 }
 var GenesisStudioSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "genesistudio";
   name = "GenesisStudio";
   baseUrl = BASE29;
@@ -162394,6 +162519,7 @@ function decodeFlightString(s) {
   }
 }
 var OpheliaScansSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "opheliascans";
   name = "OpheliaScans";
   baseUrl = BASE30;
@@ -162710,6 +162836,7 @@ function parseChapterNumber44(text3) {
   return 0;
 }
 var XianhuaTalesSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "xianhuatales";
   name = "XianhuaTales";
   baseUrl = BASE31;
@@ -163103,6 +163230,7 @@ function parseChapterNumber45(text3, href = "") {
   return 0;
 }
 var ReadGonSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "readgon";
   name = "ReadGon";
   baseUrl = BASE32;
@@ -163496,6 +163624,7 @@ function extractCover(html3, $2) {
   return "";
 }
 var KJNovelsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "kjnovels";
   name = "KJNovels";
   baseUrl = BASE33;
@@ -163867,6 +163996,7 @@ function extractImg4($el) {
   return best;
 }
 var BaiLianTalesSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "bailiantales";
   name = "BaiLianTales";
   baseUrl = BASE34;
@@ -164329,6 +164459,7 @@ function rscField(html3, key) {
   return cleanText30(decodeRsc(m[1]));
 }
 var NightjarReadsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "nightjarreads";
   name = "NightjarReads";
   baseUrl = BASE35;
@@ -164671,6 +164802,7 @@ var NightjarReadsSource = class extends BaseSource {
 
 // src/sources/impl/novel/NoveoStories.ts
 var NoveoStoriesSource = class extends ThemesiaSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "noveostories";
   name = "Noveo Stories";
   baseUrl = "https://noveostories.com";
@@ -164771,6 +164903,7 @@ function storyIdFromHref2(href) {
   return `/story/${m[1]}`;
 }
 var LittlePandaTranslationsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "littlepandatranslations";
   name = "Little Panda Translations";
   baseUrl = BASE36;
@@ -165291,6 +165424,7 @@ function parseRelativeDate2(text3) {
   return Date.now() - n * (mult[unit] || 0);
 }
 var MzNovelsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "mznovels";
   name = "MZ Novels";
   baseUrl = BASE37;
@@ -165788,6 +165922,7 @@ function parseMonthDay(text3) {
   return Number.isNaN(ts) ? void 0 : ts;
 }
 var ZirusMusingsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "zirusmusings";
   name = "Ziru's Musings";
   baseUrl = BASE38;
@@ -166251,6 +166386,7 @@ function isLockedChapterClass(className) {
   return /premium|paid|lock|paywall|bluecoin|coin_chap|locked/.test(c);
 }
 var LiteratureCitySource = class _LiteratureCitySource extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "literaturecity";
   name = "Literature City";
   baseUrl = "https://literaturecity.com";
@@ -167007,6 +167143,7 @@ var SKIP_PATHS = /* @__PURE__ */ new Set([
   "support"
 ]);
 var SecondLifeTranslationsSource = class extends BaseSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "secondlifetranslations";
   name = "Second Life Translations";
   baseUrl = "https://secondlifetranslations.com";
@@ -167655,7 +167792,8 @@ function getNovelSource(sourceId) {
 function getNovelSourceList() {
   return Object.values(novelSources).map((s) => ({
     id: s.id,
-    name: s.name
+    name: s.name,
+    meta: s.meta
   }));
 }
 function hasNovelSource(sourceId) {
@@ -167698,6 +167836,7 @@ var BaseAnimeSource = class {
 
 // src/sources/impl/anime/Samehadaku.ts
 var SamehadakuSource = class extends BaseAnimeSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "samehadaku";
   name = "Samehadaku";
   baseUrl = "https://v2.samehadaku.how";
@@ -168249,6 +168388,7 @@ var SamehadakuSource = class extends BaseAnimeSource {
 
 // src/sources/impl/anime/Anisail.ts
 var AnisailSource = class extends BaseAnimeSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "anisail";
   name = "Anisail";
   baseUrl = "https://anisail.com";
@@ -168968,6 +169108,7 @@ var NekoPoiSource = class extends BaseAnimeSource {
   id = "nekopoi";
   name = "NekoPoi";
   baseUrl = "https://nekopoi.care";
+  meta = { flag: "id", lang: "ID", isR18: true };
   absUrl(url) {
     if (!url) return "";
     if (url.startsWith("http")) return url;
@@ -169433,6 +169574,7 @@ var NekoPoiSource = class extends BaseAnimeSource {
 
 // src/sources/impl/anime/Hanime.ts
 var HanimeSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "hanime";
   name = "Hanime";
   baseUrl = "https://hanime.tv";
@@ -169674,6 +169816,7 @@ var HanimeSource = class extends BaseAnimeSource {
 // src/sources/impl/anime/Kuramanime.ts
 init_cfCookieJar();
 var KuramanimeSource = class extends BaseAnimeSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "kuramanime";
   name = "Kuramanime";
   baseUrl = "https://v21.kuramanime.bet";
@@ -170471,6 +170614,7 @@ var KuramanimeSource = class extends BaseAnimeSource {
 // src/sources/impl/anime/HentaiTv.ts
 var PER_PAGE31 = 24;
 var HentaiTvSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "hentaitv";
   name = "Hentai.tv";
   baseUrl = "https://hentai.tv";
@@ -170802,6 +170946,7 @@ var HentaiTvSource = class extends BaseAnimeSource {
 // src/sources/impl/anime/NontonAnimeID.ts
 init_cfCookieJar();
 var NontonAnimeIDSource = class extends BaseAnimeSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "nontonanimeid";
   name = "NontonAnimeID";
   baseUrl = "https://s13.nontonanimeid.boats";
@@ -171563,6 +171708,7 @@ var NontonAnimeIDSource = class extends BaseAnimeSource {
 // src/sources/impl/anime/Otakudesu.ts
 init_cfCookieJar();
 var OtakudesuSource = class extends BaseAnimeSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "otakudesu";
   name = "Otakudesu";
   baseUrl = "https://otakudesu.blog";
@@ -172105,6 +172251,7 @@ var OtakudesuSource = class extends BaseAnimeSource {
 
 // src/sources/impl/anime/Oploverz.ts
 var OploverzSource = class extends BaseAnimeSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "oploverz";
   name = "Oploverz";
   baseUrl = "https://aku.oploverz.diy";
@@ -172496,6 +172643,7 @@ var OploverzSource = class extends BaseAnimeSource {
 
 // src/sources/impl/anime/Sakunime.ts
 var SakunimeSource = class extends BaseAnimeSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "sakunime";
   name = "Sakunime";
   baseUrl = "https://sakunime.com";
@@ -172797,6 +172945,7 @@ var DOWNLOAD_HOST_RE = /filedon\.|pixeldrain\.|acefile\.|gofile\.|vikingfile\.|m
 var EMBED_PLAYER_RE = /vidhide|odvidhide|filemoon|mp4upload|streamtape|doodstream|dood\.|mega\.nz\/embed|ok\.ru\/videoembed|yourupload|streamwish|luluvdo/i;
 var DIRECT_VIDEO_RE = /stream-stor\.berkasdrive\.com|workers-anime\.berkasdrive\.com|video\.sumantritelnologi\.workers\.dev|\.m3u8(\?|$)/i;
 var NimegamiSource = class extends BaseAnimeSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "nimegami";
   name = "Nimegami";
   baseUrl = "https://nimegami.id";
@@ -173128,6 +173277,7 @@ var NimegamiSource = class extends BaseAnimeSource {
 // src/sources/impl/anime/Anichin.ts
 var PER_PAGE_TARGET2 = 24;
 var AnichinSource = class extends BaseAnimeSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "anichin";
   name = "Anichin";
   baseUrl = "https://anichin.moe";
@@ -173574,6 +173724,7 @@ var AnichinSource = class extends BaseAnimeSource {
 // src/sources/impl/anime/Animeku.ts
 var PER_PAGE_TARGET3 = 24;
 var AnimekuSource = class extends BaseAnimeSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "animeku";
   name = "AnimeKU";
   baseUrl = "https://animeku.im";
@@ -174012,6 +174163,7 @@ var AnimekuSource = class extends BaseAnimeSource {
 // src/sources/impl/anime/Ylnime.ts
 var PER_PAGE_TARGET4 = 24;
 var YlnimeSource = class extends BaseAnimeSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "ylnime";
   name = "YLnime";
   baseUrl = "https://ylnime.com";
@@ -174373,6 +174525,7 @@ var YlnimeSource = class extends BaseAnimeSource {
 var PER_PAGE32 = 24;
 var REST = "/wp-json/v1/otakuthemes";
 var AniwatchTVSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "aniwatchtv";
   name = "AniwatchTV";
   baseUrl = "https://aniwatchtv.ro";
@@ -174708,6 +174861,7 @@ var AniwatchTVSource = class extends BaseAnimeSource {
 var PER_PAGE33 = 24;
 var REST2 = "/wp-json/hianime/v1";
 var AniwatchCoAtSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "aniwatchcoat";
   name = "Aniwatch.co.at";
   baseUrl = "https://aniwatch.co.at";
@@ -174988,7 +175142,6 @@ var AniwatchCoAtSource = class extends BaseAnimeSource {
       episodes
     };
   }
-  /** Try several episode URL suffixes used by this mirror. */
   episodeUrlCandidates(slug, epn) {
     const n = Math.floor(epn);
     const base = `${this.baseUrl}/${slug}-episode-${n}`;
@@ -175078,6 +175231,7 @@ var HiAnimesSource = class extends BaseAnimeSource {
   id = "hianimes";
   name = "HiAnimes";
   baseUrl = SITE4;
+  meta = { flag: "gb", lang: "EN", isR18: false };
   metaCache = /* @__PURE__ */ new Map();
   streamCache = /* @__PURE__ */ new Map();
   constructor() {
@@ -175401,6 +175555,7 @@ var HiAnimesSource = class extends BaseAnimeSource {
 var PER_PAGE_TARGET5 = 24;
 var DEFAULT_BASE = "https://aniwave.so";
 var AniwaveSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "aniwave";
   name = "Aniwave";
   baseUrl = DEFAULT_BASE;
@@ -175833,6 +175988,7 @@ function pickTitle(t) {
   return (t.english || t.romaji || t.native || t.userPreferred || "").toString().trim();
 }
 var AniwaveCxSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "aniwavecx";
   name = "Aniwave.cx";
   baseUrl = DEFAULT_BASE2;
@@ -176072,6 +176228,7 @@ function toStreamProxyUrl(rawUrl, opts = {}) {
   return `/api/stream-proxy?${params.toString()}`;
 }
 var AnimegoSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "animego";
   name = "AnimeGO";
   baseUrl = "https://animego.net";
@@ -176577,6 +176734,7 @@ var AnimegoSource = class extends BaseAnimeSource {
 // src/sources/impl/anime/Anichinmyid.ts
 var PER_PAGE_TARGET7 = 24;
 var AnichinmyidSource = class extends BaseAnimeSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "anichinmyid";
   name = "Anichin my id";
   baseUrl = "https://anichin.my";
@@ -177081,6 +177239,7 @@ var insecureAgent = new https3.Agent({
   keepAlive: true
 });
 var HentaiHavenSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "hentaihaven";
   name = "HentaiHaven";
   baseUrl = "https://hentaihaven.xxx";
@@ -177813,6 +177972,7 @@ var HentaiHavenSource = class extends BaseAnimeSource {
 // src/sources/impl/anime/Anoboy.ts
 var PER_PAGE_TARGET9 = 24;
 var AnoboySource = class extends BaseAnimeSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "anoboy";
   name = "Anoboy";
   baseUrl = "https://anoboy.be";
@@ -178247,6 +178407,7 @@ var AnoboySource = class extends BaseAnimeSource {
 
 // src/sources/impl/anime/Animeindo.ts
 var AnimeindoSource = class extends BaseAnimeSource {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "animeindo";
   name = "Animeindo";
   baseUrl = "https://anime-indo.lol";
@@ -178633,6 +178794,7 @@ var AnimeindoSource = class extends BaseAnimeSource {
 
 // src/sources/impl/anime/Gogoanime.ts
 var GogoanimeSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "gogoanime";
   name = "Gogoanime";
   baseUrl = "https://gogoanime.by";
@@ -179071,6 +179233,7 @@ var GogoanimeSource = class extends BaseAnimeSource {
 
 // src/sources/impl/anime/Gogoanimes.ts
 var GogoanimesSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "gogoanimes";
   name = "Gogoanimes";
   baseUrl = "https://gogoanimes.dk";
@@ -179548,6 +179711,7 @@ var GogoanimesSource = class extends BaseAnimeSource {
 init_fetchWithCf();
 var PER_PAGE_TARGET10 = 24;
 var AnikotoSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "anikoto";
   name = "Anikoto";
   baseUrl = "https://anikoto.cz";
@@ -179961,6 +180125,7 @@ var AnikotoSource = class extends BaseAnimeSource {
 init_fetchWithCf();
 var PER_PAGE36 = 24;
 var ReanimeSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "reanime";
   name = "Reanime";
   baseUrl = "https://reanime.cz";
@@ -180207,6 +180372,7 @@ var PER_PAGE_TARGET11 = 24;
 var MEGAPLAY_ENC_KEY = "i?LMTAx0Q6,:}50U";
 var MEGAPLAY_ENC_IV = "W0;27ToaUpl_P%'c";
 var AnichiSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "anichi";
   name = "Anichi";
   baseUrl = "https://anichi.cz";
@@ -180676,6 +180842,7 @@ var AnichiSource = class extends BaseAnimeSource {
 init_fetchWithCf();
 var PER_PAGE37 = 24;
 var AnikuraSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "anikura";
   name = "Anikura";
   baseUrl = "https://anikura.club";
@@ -181140,6 +181307,7 @@ var W7_B = Buffer.from([
   118
 ]);
 var GotakuSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "gotaku";
   name = "Gotaku";
   baseUrl = "https://gotaku.to";
@@ -181399,6 +181567,7 @@ var GotakuSource = class extends BaseAnimeSource {
 // src/sources/impl/anime/Kaa.ts
 init_fetchWithCf();
 var KaaSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "kaa";
   name = "KickAssAnime";
   baseUrl = "https://kaa.lt";
@@ -181668,6 +181837,7 @@ var SKIP_CATS = /* @__PURE__ */ new Set([
   "censored"
 ]);
 var MuchohentaiSource = class extends BaseAnimeSource {
+  meta = { flag: "un", lang: "Multi", isR18: true };
   id = "muchohentai";
   name = "MuchoHentai";
   baseUrl = "https://muchohentai.com";
@@ -182094,6 +182264,7 @@ var MuchohentaiSource = class extends BaseAnimeSource {
 // src/sources/impl/anime/HentaiMama.ts
 var PER_PAGE40 = 24;
 var HentaiMamaSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "hentaimama";
   name = "HentaiMama";
   baseUrl = "https://hentaimama.io";
@@ -182638,6 +182809,7 @@ var HentaiMamaSource = class extends BaseAnimeSource {
 // src/sources/impl/anime/HentaiSmile.ts
 var PER_PAGE_TARGET12 = 24;
 var HentaiSmileSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "hentaismile";
   name = "HentaiSmile";
   baseUrl = "https://www.hentaismile.com";
@@ -182994,6 +183166,7 @@ var HentaiSmileSource = class extends BaseAnimeSource {
 var PER_PAGE_TARGET13 = 24;
 var BAD_SERIES_TEXT = /random\s*hentai|all\s*series|view\s*all|more\s*series|tags?|discord|partner|sponsored|create\s*your|ai\s*slut|stripchat|live\s*cams/i;
 var OhentaiSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "ohentai";
   name = "Ohentai";
   baseUrl = "https://ohentai.org";
@@ -183553,6 +183726,7 @@ var OhentaiSource = class extends BaseAnimeSource {
 // src/sources/impl/anime/HentaiWorld.ts
 var PER_PAGE_TARGET14 = 24;
 var HentaiWorldSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "hentaiworld";
   name = "HentaiWorld";
   baseUrl = "https://hentaiworld.tv";
@@ -183971,6 +184145,7 @@ var HentaiWorldSource = class extends BaseAnimeSource {
 // src/sources/impl/anime/HentaiPlay.ts
 var PER_PAGE41 = 24;
 var HentaiPlaySource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "hentaiplay";
   name = "HentaiPlay";
   baseUrl = "https://hentaiplay.net";
@@ -184310,6 +184485,7 @@ var HentaiPlaySource = class extends BaseAnimeSource {
 // src/sources/impl/anime/AnimeSex.ts
 var PER_PAGE42 = 24;
 var AnimeSexSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "animesex";
   name = "AnimeSex";
   baseUrl = "https://animesex.club";
@@ -184633,6 +184809,7 @@ var AnimeSexSource = class extends BaseAnimeSource {
 
 // src/sources/impl/anime/AnimePahe.ts
 var AnimePaheSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "animepahe";
   name = "AnimePahe";
   baseUrl = "https://animepahe.ch";
@@ -185145,6 +185322,7 @@ var AnimePaheSource = class extends BaseAnimeSource {
 
 // src/sources/impl/anime/KissAnime.ts
 var KissAnimeSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = "kissanime";
   name = "KissAnime";
   baseUrl = "https://kissanime.org.ro";
@@ -185528,6 +185706,7 @@ var KissAnimeSource = class extends BaseAnimeSource {
 
 // src/sources/impl/anime/HentaiCop.ts
 var HentaiCopSource = class extends BaseAnimeSource {
+  meta = { flag: "id", lang: "ID", isR18: true };
   id = "hentaicop";
   name = "HentaiCop";
   baseUrl = "https://hentaicop.com";
@@ -185984,6 +186163,7 @@ init_fetchWithCf();
 var PER_PAGE43 = 24;
 var QUALITIES = ["1080p", "1080p-saver", "720p", "720p-saver", "480p", "360p"];
 var HanimuSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: true };
   id = "hanimu";
   name = "hanimu";
   baseUrl = "https://hanimu.tv";
@@ -186375,8 +186555,260 @@ var HanimuSource = class extends BaseAnimeSource {
   }
 };
 
+// src/sources/impl/anime/AnimeHeaven.ts
+var PER_PAGE44 = 24;
+var AnimeHeavenSource = class extends BaseAnimeSource {
+  meta = { flag: "gb", lang: "EN", isR18: false };
+  id = "animeheaven";
+  name = "AnimeHeaven";
+  baseUrl = "https://animeheaven.me";
+  epHashCache = /* @__PURE__ */ new Map();
+  constructor() {
+    super();
+    this.headers = {
+      ...this.headers,
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      Accept: "text/html,application/xhtml+xml,*/*",
+      "Accept-Language": "en-US,en;q=0.9",
+      Referer: "https://animeheaven.me/"
+    };
+  }
+  abs(url) {
+    if (!url) return "";
+    if (url.startsWith("http")) return url;
+    if (url.startsWith("//")) return `https:${url}`;
+    return `${this.baseUrl}/${url.replace(/^\//, "")}`;
+  }
+  cleanId(input) {
+    let s = String(input || "").trim();
+    s = s.replace(/^https?:\/\/[^/]+/i, "");
+    s = s.replace(/^\//, "").replace(/\/$/, "");
+    s = s.replace(/^anime\.php\?/i, "");
+    s = s.replace(/\/ep-\d+(?:\.\d+)?$/i, "");
+    const m = s.match(/^([a-z0-9]{3,12})$/i);
+    return m ? m[1] : s.split(/[/?#&]/)[0];
+  }
+  episodeParts(episodeId) {
+    const s = String(episodeId || "").replace(/^\//, "");
+    const m = s.match(/^(.+?)\/ep-(\d+(?:\.\d+)?)$/i);
+    if (m) return { code: this.cleanId(m[1]), ep: m[2] };
+    const m2 = s.match(/ep-(\d+(?:\.\d+)?)/i);
+    return { code: this.cleanId(s), ep: m2?.[1] || "" };
+  }
+  detectStreamType(url) {
+    const u = url.toLowerCase();
+    if (u.includes(".m3u8") || u.includes("/hls")) return "hls";
+    if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return "mp4";
+    return "embed";
+  }
+  parseCards(html3, limit = PER_PAGE44) {
+    const $2 = load(html3);
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    $2('a[href*="anime.php?"], .chart a, .chartimg a').each((_, el) => {
+      if (out.length >= limit) return;
+      const href = ($2(el).attr("href") || "").trim();
+      const m = href.match(/anime\.php\?([a-z0-9]+)/i);
+      if (!m) return;
+      const code = m[1];
+      if (seen.has(code)) return;
+      seen.add(code);
+      const $row = $2(el).closest(".chart, .chartinfo, .c, tr, .boxitem2");
+      const title = $row.find(".charttitle, .infotitle, .linetitle").first().text().replace(/\s+/g, " ").trim() || $2(el).find(".charttitle").text().replace(/\s+/g, " ").trim() || $codeTitleFallback(code);
+      const img = $row.find("img.coverimg, img").first().attr("src") || $2(el).find("img").attr("src") || "";
+      let latest;
+      const epTxt = $row.find(".chartep, .chartepm, .watch2").first().text().replace(/\s+/g, " ").trim() || "";
+      const em = epTxt.match(/(\d+)/);
+      if (em) {
+        const n = parseInt(em[1], 10);
+        if (n > 0 && n < 1900) latest = n;
+      }
+      out.push({
+        id: code,
+        title: title || code,
+        cover: img ? this.abs(img) : "",
+        sourceId: this.id,
+        type: "Anime",
+        latestEpisode: latest
+      });
+    });
+    if (out.length < 5) {
+      $2('a[href*="anime.php?"]').each((_, el) => {
+        if (out.length >= limit) return;
+        const href = ($2(el).attr("href") || "").trim();
+        const m = href.match(/anime\.php\?([a-z0-9]+)/i);
+        if (!m) return;
+        const code = m[1];
+        if (seen.has(code)) return;
+        seen.add(code);
+        const $parent = $2(el).parent();
+        const title = $parent.find(".charttitle, .infotitle, .linetitle").text().replace(/\s+/g, " ").trim() || $2(el).text().replace(/\s+/g, " ").trim() || code;
+        const img = $parent.find("img").attr("src") || $2(el).find("img").attr("src") || "";
+        out.push({
+          id: code,
+          title: title || code,
+          cover: img ? this.abs(img) : "",
+          sourceId: this.id,
+          type: "Anime"
+        });
+      });
+    }
+    return out.slice(0, limit);
+  }
+  parseEpisodeMap(html3, code) {
+    const map2 = /* @__PURE__ */ new Map();
+    const re = /gatea\(\s*["']([a-f0-9]{16,})["'][\s\S]{0,400}?class\s*=\s*['"][^'"]*watch2[^'"]*['"][^>]*>(\d+)/gi;
+    let m;
+    while ((m = re.exec(html3)) !== null) {
+      const hash = m[1];
+      const n = parseInt(m[2], 10);
+      if (n > 0 && hash) map2.set(n, hash);
+    }
+    if (map2.size === 0) {
+      const re2 = /id\s*=\s*["']([a-f0-9]{16,})["'][\s\S]{0,200}?gatea\(\s*["']\1["'][\s\S]{0,300}?watch2[^>]*>(\d+)/gi;
+      while ((m = re2.exec(html3)) !== null) {
+        const n = parseInt(m[2], 10);
+        if (n > 0) map2.set(n, m[1]);
+      }
+    }
+    this.epHashCache.set(code, map2);
+    return map2;
+  }
+  async getLatestAnime(page, _opts) {
+    const p = Math.max(1, Number(page) || 1);
+    const path = p === 1 ? "/" : "/new.php";
+    const html3 = await this.fetchHtml(`${this.baseUrl}${path}`);
+    const all = this.parseCards(html3, PER_PAGE44 * Math.max(1, p));
+    if (p === 1) return all.slice(0, PER_PAGE44);
+    const start = (p - 1) * PER_PAGE44;
+    return all.slice(start, start + PER_PAGE44);
+  }
+  async searchAnime(query, opts) {
+    const q = String(query || "").trim();
+    if (!q) return [];
+    const html3 = await this.fetchHtml(
+      `${this.baseUrl}/search.php?s=${encodeURIComponent(q)}`
+    );
+    const cards = this.parseCards(html3, PER_PAGE44 * 2);
+    const p = Math.max(1, Number(opts?.page) || 1);
+    const start = (p - 1) * PER_PAGE44;
+    return cards.slice(start, start + PER_PAGE44);
+  }
+  async getAnimeDetails(animeId) {
+    const code = this.cleanId(animeId);
+    const html3 = await this.fetchHtml(`${this.baseUrl}/anime.php?${code}`);
+    const $2 = load(html3);
+    const title = $2(".infotitle").first().text().replace(/\s+/g, " ").trim() || $2("title").text().split("|")[0].replace(/Anime.*$/i, "").trim() || code;
+    const description = $2(".infodes").first().text().replace(/\s+/g, " ").trim();
+    const cover = this.abs(
+      $2(".infoimg img, .coverimg, img.coverimg").first().attr("src") || $2(".infoimg img").attr("src") || ""
+    ) || this.abs($2("img").first().attr("src") || "");
+    const genres = [];
+    $2('a[href*="tags.php?tag="]').each((_, a) => {
+      const g = $2(a).text().replace(/\s+/g, " ").trim();
+      if (g && !genres.includes(g)) genres.push(g);
+    });
+    let totalEpisodes;
+    const yearLine = $2(".infoyear").text().replace(/\s+/g, " ");
+    const em = yearLine.match(/Episodes?:\s*(\d+)/i);
+    if (em) totalEpisodes = em[1];
+    const epMap = this.parseEpisodeMap(html3, code);
+    const episodes = [];
+    for (const [num, hash] of epMap) {
+      episodes.push({
+        id: `${code}/ep-${num}`,
+        title: `Episode ${num}`,
+        number: num
+      });
+      void hash;
+    }
+    episodes.sort((a, b) => b.number - a.number);
+    if (!totalEpisodes && episodes.length) {
+      totalEpisodes = String(Math.max(...episodes.map((e) => e.number)));
+    }
+    return {
+      id: code,
+      title,
+      cover,
+      sourceId: this.id,
+      type: "Anime",
+      description: description || void 0,
+      genres: genres.length ? genres : void 0,
+      totalEpisodes,
+      latestEpisode: episodes[0]?.number,
+      episodes
+    };
+  }
+  async getEpisodeStreams(episodeId) {
+    const { code, ep } = this.episodeParts(episodeId);
+    const epn = Math.floor(parseFloat(ep));
+    if (!code || !Number.isFinite(epn) || epn <= 0) return [];
+    let epMap = this.epHashCache.get(code);
+    if (!epMap || !epMap.has(epn)) {
+      const html3 = await this.fetchHtml(`${this.baseUrl}/anime.php?${code}`);
+      epMap = this.parseEpisodeMap(html3, code);
+    }
+    const hash = epMap.get(epn);
+    if (!hash) return [];
+    const gateUrl = `${this.baseUrl}/gate.php`;
+    let gateHtml = "";
+    try {
+      const res = await fetch(gateUrl, {
+        method: "GET",
+        headers: {
+          ...this.headers,
+          Cookie: `key=${hash}`,
+          Referer: `${this.baseUrl}/anime.php?${code}`
+        }
+      });
+      gateHtml = await res.text();
+    } catch {
+      return [];
+    }
+    const streams = [];
+    const seen = /* @__PURE__ */ new Set();
+    const push = (label, url) => {
+      const u = (url || "").trim();
+      if (!u || !/^https?:\/\//i.test(u)) return;
+      if (/&bot(?:&|$)/i.test(u) && streams.length > 0) return;
+      if (seen.has(u)) return;
+      seen.add(u);
+      streams.push({
+        label,
+        url: u,
+        type: this.detectStreamType(u),
+        headers: {
+          Referer: this.baseUrl + "/",
+          "User-Agent": this.headers["User-Agent"]
+        }
+      });
+    };
+    const $2 = load(gateHtml);
+    $2("video source[src], source[src]").each((_, el) => {
+      const src = ($2(el).attr("src") || "").trim();
+      if (!src) return;
+      if (/&error/i.test(src)) return;
+      const host = src.includes("co.animeheaven") ? "CO" : src.includes("ct.animeheaven") ? "CT" : src.includes("ck.animeheaven") ? "CK" : "CDN";
+      push(`SUB \xB7 ${host}`, src);
+    });
+    if (!streams.length) {
+      const re = /https:\/\/c[a-z]\.animeheaven\.me\/video\.mp4\?[a-f0-9]+&[a-f0-9]+/gi;
+      let m;
+      while ((m = re.exec(gateHtml)) !== null) {
+        if (/&error/i.test(m[0])) continue;
+        push("SUB \xB7 MP4", m[0]);
+      }
+    }
+    return streams;
+  }
+};
+function $codeTitleFallback(code) {
+  return code;
+}
+
 // src/sources/anime/index.ts
 var animeSources = {
+  animeheaven: new AnimeHeavenSource(),
   hanimu: new HanimuSource(),
   animesex: new AnimeSexSource(),
   animepahe: new AnimePaheSource(),
@@ -186438,7 +186870,7 @@ function getAllAnimeSources() {
   return Object.values(animeSources);
 }
 function getAnimeSourceList() {
-  return getAllAnimeSources().map(({ id, name }) => ({ id, name }));
+  return getAllAnimeSources().map(({ id, name, meta }) => ({ id, name, meta }));
 }
 
 // src/sources/index.ts
@@ -186451,7 +186883,10 @@ function getSource(sourceId) {
   );
 }
 function getSourceList() {
-  return [...getMangaSourceList(), ...getNovelSourceList()];
+  return [
+    ...getMangaSourceList(),
+    ...getNovelSourceList()
+  ];
 }
 
 // src/sources/impl/movie/Lk21.ts
@@ -186870,6 +187305,7 @@ function extractDownloads($2) {
   return downloads;
 }
 var Lk21MovieSource = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = SOURCE_ID;
   name = SOURCE_NAME;
   kind = "movie";
@@ -187239,6 +187675,7 @@ function mapWpPosts(posts, filter4) {
   return results;
 }
 var NontonGoMovieSource = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = "nontongo";
   name = "NontonGo";
   kind = "movie";
@@ -187423,6 +187860,7 @@ var nontongoMovieSource = {
   id: nontongoSource.id,
   name: nontongoSource.name,
   kind: "movie",
+  meta: nontongoSource.meta,
   supportsSearch: nontongoSource.supportsSearch,
   supportsLatest: nontongoSource.supportsLatest,
   supportsDownload: nontongoSource.supportsDownload,
@@ -187665,6 +188103,7 @@ function embedPriority(url) {
   return 50;
 }
 var OppadramaSource = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = SOURCE_ID2;
   name = "Oppadrama";
   baseUrl = BASE41;
@@ -187895,6 +188334,7 @@ var oppadramaMovieSource = {
   id: oppadramaSource.id,
   name: oppadramaSource.name,
   kind: "movie",
+  meta: oppadramaSource.meta,
   supportsSearch: true,
   supportsLatest: true,
   supportsDownload: true,
@@ -188415,6 +188855,7 @@ function extractEpisodeLinks($2) {
   }));
 }
 var ZonaFilmMovieSource = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = SOURCE_ID3;
   name = SOURCE_NAME2;
   kind = "movie";
@@ -188767,6 +189208,7 @@ function parsePlayerMetadata(html3) {
   return result;
 }
 var OkRuMovieSource = class {
+  meta = { flag: "ru", lang: "RU", isR18: false };
   id = SOURCE_ID4;
   name = "OK.ru";
   kind = "movie";
@@ -189186,6 +189628,7 @@ function mergeTitles(primary, secondary, limit = PAGE_SIZE23) {
   return out;
 }
 var RebahinTVSource = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = SOURCE_ID5;
   name = SOURCE_NAME3;
   kind = "movie";
@@ -189674,6 +190117,7 @@ async function loadStreams2(postId, streamTabs, inlineStreams = []) {
   return streams;
 }
 var RebahinLK21Source = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = SOURCE_ID6;
   name = SOURCE_NAME4;
   kind = "movie";
@@ -190099,6 +190543,7 @@ function extractPostId($2) {
   return $2(".muvipro_player_content").attr("data-id") || $2("#muvipro_player_content_id").attr("data-id") || $2('article[id^="post-"]').attr("id")?.replace(/^post-/, "") || ($2("body").attr("class") || "").match(/postid-(\d+)/)?.[1] || "";
 }
 var SarangFilmSource = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = SOURCE_ID7;
   name = SOURCE_NAME5;
   kind = "movie";
@@ -190558,6 +191003,7 @@ async function loadStreamsFromPlayerLinks(playerLinks, inlineFirst) {
   return streams;
 }
 var DutaMovie21Source = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = SOURCE_ID8;
   name = SOURCE_NAME6;
   kind = "movie";
@@ -191075,6 +191521,7 @@ async function loadStreams4($2, pagePath) {
   };
 }
 var Dunia21Source = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = SOURCE_ID9;
   name = SOURCE_NAME7;
   kind = "movie";
@@ -191806,6 +192253,7 @@ async function resolveStreams(html3, pagePath, titleId, episodeId) {
   return streams;
 }
 var PusatFilm21Source = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = SOURCE_ID10;
   name = SOURCE_NAME8;
   kind = "movie";
@@ -192695,6 +193143,7 @@ function extractEpisodes($2, _seriesId) {
   return episodes;
 }
 var PusatMovie21Source = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = SOURCE_ID11;
   name = SOURCE_NAME9;
   kind = "movie";
@@ -193183,6 +193632,7 @@ async function loadStreams5(postId, streamTabs, staticStreams = []) {
   return streams;
 }
 var Moviemania21Source = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = SOURCE_ID12;
   name = SOURCE_NAME10;
   kind = "movie";
@@ -193698,6 +194148,7 @@ async function loadStreams6(basePath, tabs, postId, staticStreams = []) {
   return streams;
 }
 var Idlix21Source = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = SOURCE_ID13;
   name = SOURCE_NAME11;
   kind = "movie";
@@ -194226,6 +194677,7 @@ async function loadStreams7(basePath, tabs, postId, staticStreams = []) {
   return streams;
 }
 var RebahinBeautySource = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = SOURCE_ID14;
   name = SOURCE_NAME12;
   kind = "movie";
@@ -194565,6 +195017,7 @@ function parseMetaRows($2) {
   return meta;
 }
 var Filmkeren21Source = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = SOURCE_ID15;
   name = SOURCE_NAME13;
   kind = "movie";
@@ -195060,6 +195513,7 @@ async function loadStreams8(basePath, tabs, postId, staticStreams = []) {
   return streams;
 }
 var KawanFilm21Source = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = SOURCE_ID16;
   name = SOURCE_NAME14;
   kind = "movie";
@@ -195588,6 +196042,7 @@ async function loadStreams9(basePath, tabs, postId, staticStreams = []) {
   return streams;
 }
 var Ngefilm21Source = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = SOURCE_ID17;
   name = SOURCE_NAME15;
   kind = "movie";
@@ -196246,6 +196701,7 @@ function extractEpisodeLinks2($2) {
   }));
 }
 var Film21MovieSource = class {
+  meta = { flag: "id", lang: "ID", isR18: false };
   id = SOURCE_ID18;
   name = SOURCE_NAME16;
   kind = "movie";
@@ -196694,6 +197150,7 @@ var RumahFilmMovieSource = class {
   name = SOURCE_NAME17;
   kind = "movie";
   baseUrl = BASE58;
+  meta = { flag: "id", lang: "ID", isR18: false };
   supportsSearch = true;
   supportsLatest = true;
   supportsDownload = false;
@@ -197059,6 +197516,7 @@ function serversFor() {
   }));
 }
 var Movies123PlaySource = class {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = SOURCE_ID20;
   name = SOURCE_NAME18;
   kind = "movie";
@@ -197687,6 +198145,7 @@ var FmovieMovieSource = class {
   id = SOURCE_ID21;
   name = SOURCE_NAME19;
   kind = "movie";
+  meta = { flag: "gb", lang: "EN", isR18: false };
   supportsSearch = true;
   supportsLatest = true;
   supportsDownload = true;
@@ -198023,6 +198482,7 @@ var Ww8FmoviesSource = class {
   id = SOURCE_ID22;
   name = SOURCE_NAME20;
   kind = "movie";
+  meta = { flag: "gb", lang: "EN", isR18: false };
   supportsSearch = true;
   supportsLatest = true;
   supportsDownload = false;
@@ -198796,6 +199256,7 @@ var SoapTodayMovieSource = class {
   id = SOURCE_ID23;
   name = SOURCE_NAME21;
   kind = "movie";
+  meta = { flag: "gb", lang: "EN", isR18: false };
   supportsSearch = true;
   supportsLatest = true;
   supportsDownload = true;
@@ -199371,6 +199832,7 @@ function extractDownloads13($2) {
   return downloads;
 }
 var FlixHQZMovieSource = class {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = SOURCE_ID24;
   name = SOURCE_NAME22;
   kind = "movie";
@@ -199826,6 +200288,7 @@ function extractIframeStreams($2, type, tmdbId) {
   return streamsFromContext({}, type, tmdbId);
 }
 var CinebySource = class {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = SOURCE_ID25;
   name = SOURCE_NAME23;
   kind = "movie";
@@ -200244,6 +200707,7 @@ async function loadWatchEmbeds(tmdbId, type, season, episode) {
   }
 }
 var CinebyMovieSource = class {
+  meta = { flag: "gb", lang: "EN", isR18: false };
   id = SOURCE_ID26;
   name = SOURCE_NAME24;
   kind = "movie";
@@ -200599,6 +201063,7 @@ var FilmzieMovieSource = class {
   id = SOURCE_ID27;
   name = SOURCE_NAME25;
   kind = "movie";
+  meta = { flag: "gb", lang: "EN", isR18: false };
   supportsSearch = true;
   supportsLatest = true;
   supportsDownload = false;
@@ -200925,6 +201390,7 @@ var FawesomeMovieSource = class {
   id = SOURCE_ID28;
   name = SOURCE_NAME26;
   kind = "movie";
+  meta = { flag: "gb", lang: "EN", isR18: false };
   supportsSearch = true;
   supportsLatest = true;
   supportsDownload = false;
@@ -201730,6 +202196,7 @@ var tokusatsuindoSource = {
   id: SOURCE_ID29,
   name: SOURCE_NAME27,
   kind: "movie",
+  meta: { flag: "id", lang: "ID", isR18: false },
   supportsSearch: true,
   supportsLatest: true,
   supportsDownload: true,
@@ -201828,7 +202295,7 @@ function getAllMovieSources() {
   return Object.values(movieSources);
 }
 function getMovieSourceList() {
-  return getAllMovieSources().map(({ id, name }) => ({ id, name }));
+  return getAllMovieSources().map(({ id, name, meta }) => ({ id, name, meta }));
 }
 
 // src/index.ts

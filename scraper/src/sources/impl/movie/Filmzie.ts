@@ -265,6 +265,7 @@ class FilmzieMovieSource implements IMovieSource {
 	id = SOURCE_ID;
 	name = SOURCE_NAME;
 	kind = 'movie' as const;
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	supportsSearch = true;
 	supportsLatest = true;
 	supportsDownload = false;

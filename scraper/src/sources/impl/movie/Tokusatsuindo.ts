@@ -634,7 +634,6 @@ class TokusatsuindoParser extends BaseAnimeSource implements IAnimeSource {
 			};
 		}
 
-		// Series: prefer series hub page
 		let seriesHub = '';
 		if (this.isSeriesHub(id)) {
 			seriesHub = id;
@@ -680,7 +679,6 @@ class TokusatsuindoParser extends BaseAnimeSource implements IAnimeSource {
 			});
 		}
 
-		// Recommendations — same series only
 		$('.gmp-recommendation-card, .gmp-recommendations article').each((_, el) => {
 			const $el = $(el);
 			const href =
@@ -973,6 +971,7 @@ export const tokusatsuindoSource: IMovieSource = {
 	id: SOURCE_ID,
 	name: SOURCE_NAME,
 	kind: 'movie',
+	meta: { flag: 'id', lang: 'ID', isR18: false },
 	supportsSearch: true,
 	supportsLatest: true,
 	supportsDownload: true,

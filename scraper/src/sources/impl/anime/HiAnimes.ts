@@ -48,6 +48,7 @@ export class HiAnimesSource extends BaseAnimeSource implements IAnimeSource {
 	id = 'hianimes';
 	name = 'HiAnimes';
 	baseUrl = SITE;
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 
 	private metaCache = new Map<
 		string,
