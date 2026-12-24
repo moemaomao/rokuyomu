@@ -10,6 +10,9 @@
  * Servers : inline on episode HTML (data-hash = base64 embed URL)
  *           optional REST episode/servers?episodeId={postId}
  *
+ * Stream resolution:
+ *   data-hash → embed URL → megacloud/rabbit-style getSources → m3u8 (HLS)
+ *
  * ID format:
  *   series  : {slug}                 e.g. one-piece
  *   episode : {slug}/ep-{n}          e.g. one-piece/ep-1
@@ -28,6 +31,17 @@ import type {
 
 const PER_PAGE = 24;
 const REST = '/wp-json/hianime/v1';
+
+const MEGACLOUD_HOSTS = [
+	'megacloud.tv',
+	'megacloud.blog',
+	'megacloud.club',
+	'megacloud.io',
+	'rapid-cloud.co',
+	'rabbitstream.net',
+	'dokicloud.one',
+	'watchsb.com'
+];
 
 export class AniwatchCoAtSource extends BaseAnimeSource implements IAnimeSource {
 	meta = { flag: 'gb', lang: 'EN', isR18: false };
@@ -75,7 +89,7 @@ export class AniwatchCoAtSource extends BaseAnimeSource implements IAnimeSource 
 
 	private detectStreamType(url: string): AnimeStreamType {
 		const u = url.toLowerCase();
-		if (u.includes('.m3u8') || u.includes('/hls')) return 'hls';
+		if (u.includes('.m3u8') || u.includes('/hls') || u.includes('playlist')) return 'hls';
 		if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return 'mp4';
 		return 'embed';
 	}
@@ -210,6 +224,179 @@ export class AniwatchCoAtSource extends BaseAnimeSource implements IAnimeSource 
 			}
 		});
 		return out;
+	}
+
+	private extractEmbedId(embedUrl: string): string | null {
+		try {
+			const u = new URL(embedUrl);
+			const m =
+				u.pathname.match(/\/(?:embed-2\/)?e-\d+\/([A-Za-z0-9_-]+)/i) ||
+				u.pathname.match(/\/embed\/([A-Za-z0-9_-]+)/i) ||
+				u.pathname.match(/\/([A-Za-z0-9_-]{6,})\/?$/);
+			if (m?.[1]) return m[1];
+			// query param fallback
+			const q = u.searchParams.get('id') || u.searchParams.get('v');
+			if (q) return q;
+		} catch {
+			/* ignore */
+		}
+		return null;
+	}
+
+	private async resolveEmbedToStreams(
+		embedUrl: string,
+		labelPrefix: string
+	): Promise<AnimeStreamSource[]> {
+		const results: AnimeStreamSource[] = [];
+		const seen = new Set<string>();
+
+		const push = (label: string, url: string, referer?: string) => {
+			const u = (url || '').trim();
+			if (!u || !/^https?:\/\//i.test(u) || seen.has(u)) return;
+			seen.add(u);
+			results.push({
+				label,
+				url: u,
+				type: this.detectStreamType(u),
+				headers: {
+					Referer: referer || embedUrl,
+					'User-Agent': this.headers['User-Agent']
+				}
+			});
+		};
+
+		if (this.detectStreamType(embedUrl) !== 'embed') {
+			push(labelPrefix, embedUrl, this.baseUrl + '/');
+			return results;
+		}
+
+		const id = this.extractEmbedId(embedUrl);
+		if (!id) {
+			push(`${labelPrefix} (embed)`, embedUrl, this.baseUrl + '/');
+			return results;
+		}
+
+		let host = '';
+		try {
+			host = new URL(embedUrl).origin;
+		} catch {
+			host = 'https://megacloud.tv';
+		}
+
+		const sourcesUrls = [
+			`${host}/embed-2/ajax/e-1/getSources?id=${encodeURIComponent(id)}`,
+			`${host}/ajax/embed-2/getSources?id=${encodeURIComponent(id)}`,
+			`${host}/embed-1/ajax/e-1/getSources?id=${encodeURIComponent(id)}`,
+			`https://megacloud.tv/embed-2/ajax/e-1/getSources?id=${encodeURIComponent(id)}`,
+			`https://megacloud.blog/embed-2/ajax/e-1/getSources?id=${encodeURIComponent(id)}`
+		];
+
+		const savedHeaders = { ...this.headers };
+		this.headers = {
+			...this.headers,
+			Referer: embedUrl,
+			'X-Requested-With': 'XMLHttpRequest',
+			Accept: 'application/json, text/plain, */*'
+		};
+
+		try {
+		for (const srcUrl of sourcesUrls) {
+			try {
+				const raw = await this.fetchHtml(srcUrl);
+
+				let data: any;
+				try {
+					data = JSON.parse(raw);
+				} catch {
+					continue;
+				}
+
+				if (!data) continue;
+
+				const sources: any[] = Array.isArray(data.sources)
+					? data.sources
+					: Array.isArray(data)
+						? data
+						: [];
+
+				if (!sources.length && data.file) {
+					sources.push({ file: data.file, type: data.type || 'hls' });
+				}
+				if (!sources.length && data.link) {
+					sources.push({ file: data.link, type: 'hls' });
+				}
+
+				if (data.encrypted && typeof data.sources === 'string') {
+					try {
+						const decrypted = await this.tryDecryptSources(data.sources);
+						if (decrypted?.length) {
+							for (const s of decrypted) {
+								const file = s.file || s.url || '';
+								if (file) {
+									const q = s.label || s.quality || 'auto';
+									push(`${labelPrefix} · ${q}`, file, host + '/');
+								}
+							}
+						}
+					} catch {
+						/* ignore decrypt failure */
+					}
+				}
+
+				for (const s of sources) {
+					const file = (s.file || s.url || s.src || '').trim();
+					if (!file) continue;
+					const q = s.label || s.quality || s.type || 'auto';
+					push(`${labelPrefix} · ${q}`, file, host + '/');
+				}
+
+				if (Array.isArray(data.tracks)) {
+				}
+
+				if (results.length) break;
+			} catch {
+			}
+		}
+		} finally {
+			this.headers = savedHeaders;
+		}
+
+		if (!results.length) {
+			push(`${labelPrefix} (embed)`, embedUrl, this.baseUrl + '/');
+		}
+
+		return results;
+	}
+
+	private async tryDecryptSources(encrypted: string): Promise<any[] | null> {
+		try {
+			const crypto = await import('crypto');
+			const keys = [
+				'37940560694040363830620593095159',
+				'1w1k4t5c3n2k4y6f',
+				'4Q8T7V3X6Z9B2N5M'
+			];
+
+			for (const key of keys) {
+				try {
+					const decipher = crypto.createDecipheriv(
+						'aes-256-cbc',
+						Buffer.from(key.padEnd(32, '0').slice(0, 32)),
+						Buffer.alloc(16, 0)
+					);
+					let decrypted = decipher.update(encrypted, 'base64', 'utf8');
+					decrypted += decipher.final('utf8');
+					const parsed = JSON.parse(decrypted);
+					if (Array.isArray(parsed)) return parsed;
+					if (parsed?.file) return [parsed];
+				} catch {
+					/* try next key */
+				}
+			}
+		} catch {
+			/* crypto not available or failed */
+		}
+		return null;
 	}
 
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
@@ -422,20 +609,12 @@ export class AniwatchCoAtSource extends BaseAnimeSource implements IAnimeSource 
 		const streams: AnimeStreamSource[] = [];
 		const seen = new Set<string>();
 
-		const push = (label: string, url: string) => {
-			const u = (url || '').trim();
-			if (!u || !/^https?:\/\//i.test(u)) return;
-			if (seen.has(u)) return;
-			seen.add(u);
-			streams.push({
-				label,
-				url: u,
-				type: this.detectStreamType(u),
-				headers: {
-					Referer: this.baseUrl + '/',
-					'User-Agent': this.headers['User-Agent']
-				}
-			});
+		const addAll = (list: AnimeStreamSource[]) => {
+			for (const s of list) {
+				if (!s.url || seen.has(s.url)) continue;
+				seen.add(s.url);
+				streams.push(s);
+			}
 		};
 
 		for (const url of this.episodeUrlCandidates(slug, epn)) {
@@ -444,11 +623,15 @@ export class AniwatchCoAtSource extends BaseAnimeSource implements IAnimeSource 
 				if (!html || html.length < 1000) continue;
 				const servers = this.extractServersFromHtml(html);
 				if (servers.length) {
-					for (const s of servers) push(`${s.type} · ${s.name}`, s.url);
-					break;
+					for (const s of servers) {
+						const label = `${s.type} · ${s.name}`;
+						const resolved = await this.resolveEmbedToStreams(s.url, label);
+						addAll(resolved);
+					}
+					if (streams.length) break;
 				}
 			} catch {
-				/* try next */
+				/* try next candidate URL */
 			}
 		}
 
@@ -477,8 +660,11 @@ export class AniwatchCoAtSource extends BaseAnimeSource implements IAnimeSource 
 							`${REST}/episode/servers?episodeId=${encodeURIComponent(epPostId)}`
 						);
 						if (data?.html) {
-							for (const s of this.extractServersFromHtml(data.html)) {
-								push(`${s.type} · ${s.name}`, s.url);
+							const servers = this.extractServersFromHtml(data.html);
+							for (const s of servers) {
+								const label = `${s.type} · ${s.name}`;
+								const resolved = await this.resolveEmbedToStreams(s.url, label);
+								addAll(resolved);
 							}
 						}
 					} catch {
@@ -487,6 +673,11 @@ export class AniwatchCoAtSource extends BaseAnimeSource implements IAnimeSource 
 				}
 			}
 		}
+
+		streams.sort((a, b) => {
+			const score = (t: AnimeStreamType) => (t === 'hls' ? 0 : t === 'mp4' ? 1 : 2);
+			return score(a.type) - score(b.type);
+		});
 
 		return streams;
 	}
