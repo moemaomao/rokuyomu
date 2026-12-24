@@ -43,8 +43,10 @@ import { KissAnimeSource } from '../impl/anime/KissAnime';
 import { HentaiCopSource } from '../impl/anime/HentaiCop';
 import { HanimuSource } from '../impl/anime/Hanimu';
 import { AnimeHeavenSource } from '../impl/anime/AnimeHeaven';
+import { MovieffmanimeSource } from '../impl/anime/Movieffm';
 
 const animeSources: Record<string, IAnimeSource> = {
+	movieffmanime: new MovieffmanimeSource(),
 	animeheaven: new AnimeHeavenSource(),
 	hanimu: new HanimuSource(),
 	animesex: new AnimeSexSource(),
