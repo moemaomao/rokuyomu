@@ -1,5 +1,5 @@
 /**
- * Otakudesu (otakudesu.blog)
+ * Otakudesu (otakudesu.show)
  *
  * Latest  : /ongoing-anime/  &  /ongoing-anime/page/{n}/
  *           (+ homepage #venkonten .detpost sebagai fallback page 1)
@@ -8,12 +8,16 @@
  * Episode : /episode/{slug}/
  * Streams : iframe (#pembed / .player-embed) + mirror AJAX (nonce)
  *           + download links (.download / .dlbox)
+ *           + resolve desustream embed → direct mp4/hls when possible
  *
  * ID format:
  *   anime   : /anime/{slug}
  *   episode : /episode/{slug}
  *
  * CF: BaseAnimeSource.fetchHtml → fetchWithCf
+ *
+ * Note: otakudesu.blog → 301 → otakudesu.show (Dec 2026)
+ *       desustream.net sets X-Frame-Options: SAMEORIGIN → iframe blocked
  */
 
 import * as cheerio from 'cheerio';
@@ -32,13 +36,13 @@ export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
 	meta = { flag: 'id', lang: 'ID', isR18: false };
 	id = 'otakudesu';
 	name = 'Otakudesu';
-	baseUrl = 'https://otakudesu.blog';
+	baseUrl = 'https://otakudesu.show';
 
 	private readonly targetPerPage = 24;
 
 	protected headers: Record<string, string> = {
 		'User-Agent':
-			'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+			'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
 		Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
 		'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
 		Cookie: 'sg=1'
@@ -100,7 +104,7 @@ export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
 
 	private detectStreamType(url: string): AnimeStreamType {
 		const u = url.toLowerCase();
-		if (u.includes('.m3u8') || u.includes('/hls')) return 'hls';
+		if (u.includes('.m3u8') || u.includes('/hls') || u.includes('playlist')) return 'hls';
 		if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return 'mp4';
 		return 'embed';
 	}
@@ -114,7 +118,20 @@ export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
 			.trim();
 	}
 
-	// ── Cards ────────────────────────────────────────────────────────────────
+	private isFrameBlockedHost(url: string): boolean {
+		try {
+			const h = new URL(url).hostname.toLowerCase();
+			return (
+				h.includes('desustream') ||
+				h.includes('desu-stream') ||
+				h.includes('desudrive') ||
+				h === 'vanfem.com' ||
+				h.endsWith('.vanfem.com')
+			);
+		} catch {
+			return false;
+		}
+	}
 
 	private parseCard($: cheerio.CheerioAPI, el: any): Anime | null {
 		const $el = $(el);
@@ -140,9 +157,7 @@ export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
 		);
 		if (!title || title.length < 2) return null;
 
-		const cover = this.absUrl(
-			this.imgSrc($el.find('.thumb img, img').first())
-		);
+		const cover = this.absUrl(this.imgSrc($el.find('.thumb img, img').first()));
 
 		const epBadgeRaw =
 			$el.find('.epz, .epztipe, .ep, .episode, .epx, .lastep, .numepisode').first().text() ||
@@ -204,12 +219,9 @@ export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
 		return out.slice(0, limit);
 	}
 
-	// ── Latest ───────────────────────────────────────────────────────────────
-
 	async getLatestAnime(page: number, _opts?: { type?: string }): Promise<Anime[]> {
 		const p = Math.max(1, Number(page) || 1);
-		const path =
-			p <= 1 ? '/ongoing-anime/' : `/ongoing-anime/page/${p}/`;
+		const path = p <= 1 ? '/ongoing-anime/' : `/ongoing-anime/page/${p}/`;
 
 		let html = await this.fetchHtml(path);
 		let cards = this.collectCards(cheerio.load(html), this.targetPerPage);
@@ -222,8 +234,6 @@ export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
 		return cards;
 	}
 
-	// ── Search ───────────────────────────────────────────────────────────────
-
 	async searchAnime(
 		query: string,
 		opts?: { page?: number; type?: string }
@@ -235,15 +245,11 @@ export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
 		const params = new URLSearchParams({ s: q, post_type: 'anime' });
 
 		const path =
-			p <= 1
-				? `/?${params.toString()}`
-				: `/page/${p}/?${params.toString()}`;
+			p <= 1 ? `/?${params.toString()}` : `/page/${p}/?${params.toString()}`;
 
 		const html = await this.fetchHtml(path);
 		return this.collectCards(cheerio.load(html), this.targetPerPage);
 	}
-
-	// ── Meta ─────────────────────────────────────────────────────────────────
 
 	private normalizeMetaKey(raw: string): string | null {
 		const k = raw
@@ -365,8 +371,6 @@ export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
 		return genres;
 	}
 
-	// ── Episodes ─────────────────────────────────────────────────────────────
-
 	private parseEpisodeList($: cheerio.CheerioAPI): AnimeEpisode[] {
 		const episodes: AnimeEpisode[] = [];
 		const seen = new Set<string>();
@@ -430,8 +434,6 @@ export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
 		return episodes;
 	}
 
-	// ── Details ──────────────────────────────────────────────────────────────
-
 	async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
 		const path = this.cleanId(animeId);
 		const pagePath = path.includes('/anime/')
@@ -453,7 +455,9 @@ export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
 
 		const cover = this.absUrl(
 			this.imgSrc(
-				$('.fotoanime img, .infozingle img, .thumb img, .bixbox .thumb img, img.attachment-post-thumbnail').first()
+				$(
+					'.fotoanime img, .infozingle img, .thumb img, .bixbox .thumb img, img.attachment-post-thumbnail'
+				).first()
 			)
 		);
 
@@ -516,8 +520,6 @@ export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
 		};
 	}
 
-	// ── Streams ──────────────────────────────────────────────────────────────
-
 	private extractPlayerUrl(raw: string): string | null {
 		const candidates = [raw.trim()];
 		const seen = new Set<string>();
@@ -574,6 +576,52 @@ export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
 		return null;
 	}
 
+	private async resolveEmbedToDirect(embedUrl: string): Promise<string | null> {
+		try {
+			const saved = { ...this.headers };
+			this.headers = {
+				...this.headers,
+				Referer: this.baseUrl + '/',
+				Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+			};
+			let html = '';
+			try {
+				html = await this.fetchHtml(embedUrl);
+			} finally {
+				this.headers = saved;
+			}
+			if (!html || html.length < 200) return null;
+
+			const sourceM = html.match(/<source[^>]+src=["']([^"']+)["']/i);
+			if (sourceM?.[1] && /^https?:\/\//i.test(sourceM[1])) return sourceM[1];
+
+			const videoM = html.match(/<video[^>]+src=["']([^"']+)["']/i);
+			if (videoM?.[1] && /^https?:\/\//i.test(videoM[1])) return videoM[1];
+
+			const fileM =
+				html.match(/["']file["']\s*:\s*["'](https?:\/\/[^"']+)["']/i) ||
+				html.match(/["']src["']\s*:\s*["'](https?:\/\/[^"']+\.(?:mp4|m3u8)[^"']*)["']/i) ||
+				html.match(/(https?:\/\/[^\s"'<>]+\.m3u8[^\s"'<>]*)/i) ||
+				html.match(/(https?:\/\/[^\s"'<>]+\.mp4[^\s"'<>]*)/i);
+			if (fileM?.[1]) return fileM[1];
+
+			const iframeM = html.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+			if (iframeM?.[1]) {
+				const nested = this.absUrl(iframeM[1]);
+				if (nested && !this.isFrameBlockedHost(nested) && nested !== embedUrl) {
+					return nested;
+				}
+	
+				if (nested && nested !== embedUrl && this.isFrameBlockedHost(nested)) {
+					return this.resolveEmbedToDirect(nested);
+				}
+			}
+		} catch {
+			/* ignore */
+		}
+		return null;
+	}
+
 	private collectMirrorOptions($: cheerio.CheerioAPI): Array<{
 		id: string;
 		label: string;
@@ -596,12 +644,13 @@ export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
 
 		$(selectors).each((_, el) => {
 			const $a = $(el);
-			const content =
-				($a.attr('data-content') ||
-					$a.attr('data-id') ||
-					$a.closest('[data-content]').attr('data-content') ||
-					$a.closest('[data-id]').attr('data-id') ||
-					'').trim();
+			const content = (
+				$a.attr('data-content') ||
+				$a.attr('data-id') ||
+				$a.closest('[data-content]').attr('data-content') ||
+				$a.closest('[data-id]').attr('data-id') ||
+				''
+			).trim();
 			if (!content || seen.has(content)) return;
 			seen.add(content);
 
@@ -697,7 +746,11 @@ export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
 		const pushStream = (label: string, url: string, forceType?: AnimeStreamType) => {
 			const abs = this.absUrl(url);
 			if (!abs || seen.has(abs)) return;
-			if (/chatango|discord\.com|doubleclick|googlesyndication|facebook\.com\/plugins/i.test(abs)) {
+			if (
+				/chatango|discord\.com|doubleclick|googlesyndication|facebook\.com\/plugins/i.test(
+					abs
+				)
+			) {
 				return;
 			}
 			seen.add(abs);
@@ -705,18 +758,38 @@ export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
 				label: label || 'Server',
 				url: abs,
 				type: forceType || this.detectStreamType(abs),
-				headers: { Referer: this.baseUrl + '/' }
+				headers: {
+					Referer: this.baseUrl + '/',
+					'User-Agent': this.headers['User-Agent']
+				}
 			});
 		};
 
+		const iframeSrcs: string[] = [];
 		$(
 			'#pembed iframe, #lightsVideo iframe, .player-embed iframe, .responsive-embed iframe, #embed_holder iframe, .video-content iframe, iframe'
-		).each((i, el) => {
+		).each((_, el) => {
 			const src = ($(el).attr('src') || $(el).attr('data-src') || '').trim();
 			if (!src) return;
 			if (/chatango|discord|ads|facebook|google/i.test(src)) return;
-			pushStream(`Embed ${i + 1}`, src);
+			iframeSrcs.push(src);
 		});
+
+		for (let i = 0; i < iframeSrcs.length; i++) {
+			const src = iframeSrcs[i];
+			const abs = this.absUrl(src);
+			const label = `Embed ${i + 1}`;
+
+			if (this.isFrameBlockedHost(abs)) {
+				const direct = await this.resolveEmbedToDirect(abs);
+				if (direct) {
+					pushStream(label, direct);
+				}
+				continue;
+			}
+
+			pushStream(label, abs);
+		}
 
 		const nonce = this.extractNonce($, html);
 		const mirrors = this.collectMirrorOptions($);
@@ -728,7 +801,14 @@ export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
 				})
 			);
 			for (const r of results) {
-				if (r) pushStream(r.label, r.src);
+				if (!r) continue;
+				const abs = this.absUrl(r.src);
+				if (this.isFrameBlockedHost(abs)) {
+					const direct = await this.resolveEmbedToDirect(abs);
+					if (direct) pushStream(r.label, direct);
+					continue;
+				}
+				pushStream(r.label, r.src);
 			}
 		}
 
@@ -757,6 +837,14 @@ export class OtakudesuSource extends BaseAnimeSource implements IAnimeSource {
 			else pushStream(label.startsWith('DL') ? label : `DL ${label}`, href, 'download');
 		});
 
+		streams.sort((a, b) => {
+			const score = (t: string) =>
+				t === 'hls' ? 0 : t === 'mp4' ? 1 : t === 'embed' ? 2 : 3;
+			return score(a.type) - score(b.type);
+		});
+
 		return streams;
 	}
 }
+
+export default OtakudesuSource;
