@@ -209,7 +209,8 @@ Key **harus sama** dengan `id` di class.
 ### 3.3 Restart & uji
 
 ```bash
-cd scraper && pnpm dev
+cd scraper && npx tsx src/index.ts
+cd scraper-worker && pnpm dev
 cd frontend && pnpm dev
 ```
 

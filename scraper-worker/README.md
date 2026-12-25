@@ -11,7 +11,8 @@ pnpm wrangler login
 pnpm wrangler kv namespace create SCRAPE_CACHE
 ```
 
-Put the generated namespace ID and preview ID in `wrangler.toml`.
+Put the generated namespace ID in `wrangler.toml`. For local previews, the namespace can be reused
+as `preview_id` or created separately.
 
 ## Environment
 

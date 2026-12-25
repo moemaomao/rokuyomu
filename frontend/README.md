@@ -1,6 +1,6 @@
 # Rokuyomu — Frontend
 
-SvelteKit app deployed as a **Cloudflare Worker**. UI, KV cache, hybrid scrape routing, and offline client (anime episodes, movies, Download, Bookmark, History).
+SvelteKit app deployed as a **Cloudflare Worker**. UI, KV cache, remote scrape routing, and offline client (anime episodes, movies, Download, Bookmark, History).
 
 Monorepo: [mikoroku/rokuyomu](https://github.com/mikoroku/rokuyomu) · package: `frontend/`
 
@@ -10,7 +10,7 @@ Monorepo: [mikoroku/rokuyomu](https://github.com/mikoroku/rokuyomu) · package: 
 
 - **SvelteKit** + **Svelte 5**
 - **Cloudflare Workers** + **KV** (`MIKOROKU_CACHE`)
-- **Cheerio** (Worker-side parsers only)
+- **HTTP client** for the separate scraper and scraper-worker services
 - **Firebase** (optional auth / cloud sync)
 - **idb**, **JSZip**, **lucide-svelte**
 
@@ -52,10 +52,10 @@ frontend/
 │   │   │   ├── offlineChapter.ts   # Offline manga, novel, and anime metadata
 │   │   │   └── …
 │   │   └── server/               # Worker-only
-│   │       ├── scraperClient.ts  # Hybrid: Worker Cheerio vs Node scraper HTTP
+│   │       ├── scraperClient.ts  # HTTP routing to scraper-worker and Node scraper
 │   │       ├── cache.ts          # KV helpers
 │   │       ├── warmCache.ts
-│   │       ├── workerSources/    # Generated / maintained Worker adapters
+│   │       ├── workerSourceIds.ts # Worker source ID sets
 │   │       └── …
 │   │
 │   └── routes/                   # SvelteKit file-based routing
@@ -92,7 +92,6 @@ frontend/
 │           └── admin/…
 │
 ├── static/
-├── scripts/                      # sync-worker-sources, deploy helpers
 ├── svelte.config.js
 ├── vite.config.ts
 ├── wrangler.jsonc                # CF Worker + KV + cron
@@ -178,7 +177,8 @@ pnpm install
 pnpm dev          # http://localhost:5173
 ```
 
-Point `SCRAPER_BASE_URL` at the scraper (env / `wrangler.jsonc`).
+Set `SCRAPER_BASE_URL` for the Node scraper and `WORKER_SCRAPER_URL` for the Cloudflare
+`scraper-worker` service (env / `wrangler.jsonc`). The frontend no longer contains source parsers.
 
 | Command | Purpose |
 |---------|---------|
@@ -189,24 +189,15 @@ Point `SCRAPER_BASE_URL` at the scraper (env / `wrangler.jsonc`).
 | `pnpm check:watch` | Svelte check in watch mode |
 | `pnpm format` | Format files with Prettier |
 | `pnpm lint` | Prettier check and ESLint |
-| `pnpm deploy` | Sync worker sources → build → Wrangler |
-| `pnpm sync-worker-sources` | Regenerate Worker adapters |
+| `pnpm deploy` | Build → Wrangler |
 | `pnpm cf-typegen` | Regenerate Cloudflare Worker types |
 
 ---
 
-## Syncing Worker source adapters
+## Worker source routing
 
-Run the sync command from `frontend/`:
-
-```bash
-pnpm sync-worker-sources
-```
-
-Each synchronized adapter retains the `meta` declared in
-`scraper/src/sources/impl/{manga,novel,anime,movie}/`. Metadata is also preserved for
-Worker-specific anime implementations. The sync script falls back to
-`{ flag: 'un', lang: 'Other', isR18: false }` only when an adapter has no metadata.
+Source IDs are maintained in `src/lib/server/workerSourceIds.ts`. Worker-source requests are sent
+to `WORKER_SCRAPER_URL`; all other requests use `SCRAPER_BASE_URL`.
 
 The frontend metadata labels support `JP`, `EN`, `ID`, `ES`, `CN`, `RU`, `Multi`,
 `KR`, `TW`, `HK`, `TH`, `VN`, `PH`, `MY`, `SG`, `IN`, `FR`, `DE`, `IT`, `PT`,
@@ -214,43 +205,16 @@ The frontend metadata labels support `JP`, `EN`, `ID`, `ES`, `CN`, `RU`, `Multi`
 language grouping, flag icons, R18 gates, and R18/GL/BL badges through
 `src/lib/utils/sourceMetadata.ts`.
 
-To add a manga, novel, anime, or movie adapter to the Cloudflare Worker:
-
-1. Make sure its adapter exists under `scraper/src/sources/impl/manga/`,
-   `scraper/src/sources/impl/novel/`, `scraper/src/sources/impl/anime/`, or
-   `scraper/src/sources/impl/movie/`, with an ID and an exported source class.
-2. Add `meta` to the source class with its flag, language, and optional R18/GL/BL/error flags.
-3. Add that ID to [`scripts/worker-sources.json`](./scripts/worker-sources.json).
-4. Run `pnpm sync-worker-sources`.
-5. Review the generated changes under `src/lib/server/workerSources/`, then run
-   `pnpm check` and `pnpm build`.
-
-The script copies the listed adapters, rewrites manga/novel imports for the Worker, syncs shared
-`family/` files, and regenerates `workerSources/index.ts`. Movie adapters are copied to
-`src/lib/server/workerSources/impl/movie/` and registered in `workerSources/movie.ts`.
-Anime adapters are copied to
-`src/lib/server/workerSources/impl/anime/`. The built-in anime adapters
-(`anisail`, `hanime`, `kuramanime`, `nekopoi`, and `samehadaku`) retain their
-Worker-specific implementations and are not overwritten by the sync. The Worker-specific MangaDex adapter is preserved the same
-way because the scraper version depends on Byparr and a cookie jar. The anime source picker also
-adds Worker-registered sources missing from the scraper's source list, so a newly synced Worker
-adapter can appear before the scraper service's catalogue is updated.
-
-The Worker `cfCookieJar` keeps cookies received from source responses in isolate memory for up to
-20 minutes and reuses them on later requests to that host. It does not solve Cloudflare challenges;
-those are detected and reported by `fetchWithCf`.
-
-The script also removes generated adapters and family files that are no longer in the manifest or
-source directories, so review the diff before committing. Except for the Worker-specific adapters
-listed above, do not edit generated files directly; update the scraper source or manifest and rerun
-the script.
+To add or update a manga, novel, anime, or movie adapter, edit it in
+[`../scraper-worker/src/sources/`](../scraper-worker/src/sources/) and add or update its ID in
+`workerSourceIds.ts`. Run `pnpm check` and `pnpm build` in `frontend/`, then deploy both services.
 
 ---
 
 ## Deploy
 
 1. KV binding `MIKOROKU_CACHE` + vars in `wrangler.jsonc`
-2. `pnpm sync-worker-sources` when adapters change
+2. Set `WORKER_SCRAPER_URL` when the scraper-worker deployment changes
 3. `pnpm deploy`
 
 Cloudflare Git deployments use the account API token or Git integration credentials. The token needs **Account > Workers Scripts: Edit** and **Account > Workers KV Storage: Edit** when `MIKOROKU_CACHE` is configured.

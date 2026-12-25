@@ -136,7 +136,9 @@ Open [http://localhost:5173](http://localhost:5173).
 
 ### Connect to a local scraper
 
-The frontend reads `SCRAPER_BASE_URL`. For development, point it to `http://localhost:3000` using the Wrangler/development environment configuration used by the project. The repository configuration may point to a public scraper; do not accidentally change the production value or commit a local URL.
+The frontend reads `SCRAPER_BASE_URL` for the Node scraper and `WORKER_SCRAPER_URL` for
+`scraper-worker/`. For development, point them to `http://localhost:3000` and
+`http://127.0.0.1:8787`.
 
 ### Frontend commands
 
@@ -151,8 +153,7 @@ Run these commands from `frontend/`:
 | `pnpm build` | Create a production build |
 | `pnpm format` | Format files with Prettier |
 | `pnpm lint` | Check formatting with Prettier and run ESLint |
-| `pnpm sync-worker-sources` | Sync source adapters for the Worker |
-| `pnpm deploy` | Sync adapters, build, then deploy with Wrangler |
+| `pnpm deploy` | Build, then deploy with Wrangler |
 | `pnpm cf-typegen` | Regenerate Cloudflare Worker types |
 
 ---
@@ -166,6 +167,7 @@ Configuration file: `frontend/wrangler.jsonc`.
 - `name`: Worker name in your Cloudflare account.
 - `kv_namespaces[0].id`: your KV namespace ID; create your own namespace and do not use someone else's ID.
 - `vars.SCRAPER_BASE_URL`: public scraper URL reachable by the Worker.
+- `vars.WORKER_SCRAPER_URL`: public `scraper-worker/` URL reachable by the frontend.
 - `triggers.crons`: schedule for cache warming and source synchronization.
 
 Create a KV namespace:
@@ -283,7 +285,8 @@ Set cookies and the user agent through **Worker > Settings > Variables**, not `w
    pnpm deploy
    ```
 
-`pnpm deploy` syncs Worker sources, builds the app, and runs `wrangler deploy`.
+`pnpm deploy` builds the frontend and runs `wrangler deploy`. Deploy `scraper-worker/` separately
+from that directory with `pnpm deploy`.
 
 ---
 
@@ -291,8 +294,8 @@ Set cookies and the user agent through **Worker > Settings > Variables**, not `w
 
 | Symptom | What to check |
 |---------|---------------|
-| Home page is empty or source requests fail | Check `SCRAPER_BASE_URL`, make sure the scraper is running and reachable by the Worker, then check `GET /health`. Some sources run directly in the Worker and do not need the scraper. |
-| NontonganimeID is empty in production but works locally | The Worker tries the source directly, then retries through the scraper if challenged. Make sure `BYPARR_URL` is active and reachable from the scraper; check for `byparr: true` in `GET /health`. |
+| Home page is empty or source requests fail | Check `SCRAPER_BASE_URL` and `WORKER_SCRAPER_URL`, then check `/health` on both services. Worker sources use `scraper-worker/`; remaining sources use the Node scraper. |
+| A Worker source is empty in production but works locally | Make sure `WORKER_SCRAPER_URL` points to the correct `scraper-worker/` deployment and the source is returned by `/sources`, `/anime/sources`, or `/movie/sources`. |
 | A source fails with a challenge | It may require Byparr; check `BYPARR_URL` and whether the scraper can reach Byparr. |
 | Offline folder is unavailable | Use Chrome/Edge, connect a folder, and grant access. Browser ZIP/file downloads remain an alternative. |
 | Anime cannot play or download | Check `/api/anime/sources`, try another source, and make sure the episode has an HLS, MP4, or embed stream. Direct MP4 is required for offline episode downloads. |
@@ -314,11 +317,19 @@ npx tsx src/index.ts
 
 ```bash
 # Terminal 2
+cd scraper-worker
+pnpm dev
+```
+
+```bash
+# Terminal 3
 cd frontend
 pnpm dev
 ```
 
-Scraper adapters are in `scraper/src/sources/impl/`. The UI is in `frontend/src/routes/`, with shared components in `frontend/src/lib/`. After changing the Worker source list, run `pnpm sync-worker-sources` from `frontend/`.
+Node scraper adapters are in `scraper/src/sources/impl/`. Worker adapters are in
+`scraper-worker/src/sources/`. The UI is in `frontend/src/routes/`, with shared components in
+`frontend/src/lib/`. The frontend no longer contains or synchronizes local Worker adapters.
 
 ---
 

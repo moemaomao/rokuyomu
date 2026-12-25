@@ -73,7 +73,7 @@ Untuk fork, ganti URL clone dengan URL fork milikmu.
 
 ## 2. Jalankan scraper
 
-Scraper dibutuhkan untuk sumber yang tidak diproses langsung oleh Worker.
+Scraper Node dibutuhkan untuk sumber yang tidak diproses oleh `scraper-worker/`.
 
 ```bash
 cd scraper
@@ -136,7 +136,9 @@ Buka [http://localhost:5173](http://localhost:5173).
 
 ### Hubungkan ke scraper lokal
 
-Frontend membaca `SCRAPER_BASE_URL`. Untuk development, arahkan variabel tersebut ke `http://localhost:3000` melalui konfigurasi environment Wrangler/dev yang digunakan proyek. Konfigurasi repo mungkin menunjuk ke scraper publik; jangan mengubah nilai production tanpa sengaja atau meng-commit URL lokal.
+Frontend membaca `SCRAPER_BASE_URL` untuk scraper Node dan `WORKER_SCRAPER_URL` untuk
+`scraper-worker/`. Untuk development, arahkan keduanya ke `http://localhost:3000` dan
+`http://127.0.0.1:8787` melalui environment Wrangler/dev yang digunakan proyek.
 
 ### Perintah frontend
 
@@ -151,8 +153,7 @@ Jalankan dari `frontend/`:
 | `pnpm build` | Membuat build production |
 | `pnpm format` | Memformat file dengan Prettier |
 | `pnpm lint` | Memeriksa format dengan Prettier dan ESLint |
-| `pnpm sync-worker-sources` | Menyinkronkan adapter sumber untuk Worker |
-| `pnpm deploy` | Menyinkronkan adapter, build, lalu deploy dengan Wrangler |
+| `pnpm deploy` | Build, lalu deploy dengan Wrangler |
 | `pnpm cf-typegen` | Memperbarui tipe konfigurasi Cloudflare Worker |
 
 ---
@@ -166,6 +167,7 @@ File konfigurasi: `frontend/wrangler.jsonc`.
 - `name`: nama Worker di akun Cloudflare.
 - `kv_namespaces[0].id`: ID namespace KV milikmu; buat namespace sendiri, jangan gunakan ID milik pihak lain.
 - `vars.SCRAPER_BASE_URL`: URL publik scraper yang bisa dijangkau Worker.
+- `vars.WORKER_SCRAPER_URL`: URL publik service `scraper-worker/` yang bisa dijangkau frontend.
 - `triggers.crons`: jadwal cron untuk proses pemanasan cache dan sinkronisasi sumber.
 
 Buat KV namespace:
@@ -285,7 +287,8 @@ Set cookie dan UA melalui **Worker > Settings > Variables**, bukan melalui `wran
    pnpm deploy
    ```
 
-`pnpm deploy` menjalankan sinkronisasi Worker sources, build, lalu `wrangler deploy`.
+`pnpm deploy` menjalankan build frontend, lalu `wrangler deploy`. Deploy `scraper-worker/`
+secara terpisah dari folder tersebut dengan `pnpm deploy`.
 
 ---
 
@@ -293,8 +296,8 @@ Set cookie dan UA melalui **Worker > Settings > Variables**, bukan melalui `wran
 
 | Gejala | Yang perlu dicek |
 |--------|------------------|
-| Beranda kosong atau request sumber gagal | Cek `SCRAPER_BASE_URL`, pastikan host scraper aktif dan dapat dijangkau Worker, lalu cek `GET /health`. Beberapa sumber berjalan langsung di Worker dan tidak membutuhkan scraper. |
-| NontonanimeID kosong di live, tetapi muncul lokal | Worker mencoba source secara langsung lalu mengulanginya melalui scraper jika terkena challenge. Pastikan `BYPARR_URL` aktif dan dapat dijangkau dari scraper; verifikasi `byparr: true` pada `GET /health`. |
+| Beranda kosong atau request sumber gagal | Cek `SCRAPER_BASE_URL` dan `WORKER_SCRAPER_URL`, lalu cek `/health` pada kedua service. Source Worker diproses oleh `scraper-worker/`; source lain diproses oleh scraper Node. |
+| Sumber Worker kosong di live, tetapi muncul lokal | Pastikan `WORKER_SCRAPER_URL` menunjuk ke deployment `scraper-worker/` yang benar dan source terdaftar di `/sources`, `/anime/sources`, atau `/movie/sources`. |
 | Sumber tertentu gagal karena challenge | Sumber tersebut mungkin memerlukan Byparr; cek `BYPARR_URL` dan keterjangkauan layanan Byparr dari scraper. |
 | Folder offline tidak tersedia | Gunakan Chrome/Edge, hubungkan folder, lalu berikan izin akses. ZIP/file browser tetap dapat digunakan sebagai mode download alternatif. |
 | Anime tidak dapat diputar atau diunduh | Cek daftar sumber `/api/anime/sources`, coba sumber lain, dan pastikan episode menyediakan stream HLS, MP4, atau embed. MP4 langsung diperlukan untuk fitur episode offline. |
@@ -316,11 +319,19 @@ npx tsx src/index.ts
 
 ```bash
 # Terminal 2
+cd scraper-worker
+pnpm dev
+```
+
+```bash
+# Terminal 3
 cd frontend
 pnpm dev
 ```
 
-Adapter scraper berada di `scraper/src/sources/impl/`. UI berada di `frontend/src/routes/` dan komponen bersama di `frontend/src/lib/`. Setelah mengubah daftar Worker sources, jalankan `pnpm sync-worker-sources` dari `frontend/`.
+Adapter Node berada di `scraper/src/sources/impl/`. Adapter Worker berada di
+`scraper-worker/src/sources/`. UI berada di `frontend/src/routes/` dan komponen bersama
+di `frontend/src/lib/`. Frontend tidak lagi memuat atau menyinkronkan adapter Worker secara lokal.
 
 ---
 

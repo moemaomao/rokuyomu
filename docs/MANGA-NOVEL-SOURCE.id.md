@@ -23,7 +23,7 @@ Panduan praktis menambah source manga baru, struktur yang wajib diikuti, dan mas
 ```
 Browser (RokuYomu frontend)
     │
-    ├─ Worker source  → parse di Cloudflare Worker (frontend/src/lib/server/workerSources/)
+    ├─ Worker source  → HTTP JSON → scraper-worker/ (Cloudflare)
     │
     └─ Scraper source → HTTP ke microservice scraper/
            GET /:sourceId/latest
@@ -39,7 +39,7 @@ Adapter manga hidup di:
 |--------|----------------|
 | `scraper/src/sources/impl/manga/NamaSource.ts` | Source lewat scraper service |
 | `scraper/src/sources/manga/index.ts` | Registrasi `id → instance` |
-| `frontend/.../workerSources/impl/manga/` | Hanya jika source dijalankan di Worker |
+| `scraper-worker/src/sources/impl/manga/NamaSource.ts` | Source lewat Cloudflare scraper Worker |
 
 Frontend **tidak** meng-import Cheerio untuk source scraper biasa. Semua parsing ada di adapter.
 
@@ -156,7 +156,7 @@ Key object **harus sama** dengan `id` di class.
 |-----------|------|------|
 | Chapter ID tidak bisa di-derive jadi series ID | `frontend/.../manga-reader/[source]/[...id]/+page.server.ts` | Tambah `'contohsite'` ke `NEEDS_REMOTE_MANGA_RESOLVE` |
 | Chapter di root domain (`/slug-chapter-12`) | file yang sama | Map di `ROOT_CHAPTER_PREFIX` |
-| Source jalan di Worker, bukan scraper | `WORKER_SOURCE_IDS` + mirror adapter di `workerSources/impl/manga/` | Ikuti pola source Worker yang sudah ada |
+| Source jalan di Worker, bukan scraper | Tambahkan ID di `frontend/src/lib/server/workerSourceIds.ts` dan adapter di `scraper-worker/src/sources/impl/manga/` | Ikuti pola registry scraper-worker |
 
 Tanpa `NEEDS_REMOTE_MANGA_RESOLVE` (untuk ID chapter numerik murni), reader akan:
 
@@ -168,8 +168,11 @@ Tanpa `NEEDS_REMOTE_MANGA_RESOLVE` (untuk ID chapter numerik murni), reader akan
 ### 3.4 Restart & uji
 
 ```bash
-# scraper
-cd scraper && pnpm dev   # atau sesuai script repo
+# scraper Node
+cd scraper && npx tsx src/index.ts
+
+# scraper Worker Cloudflare
+cd scraper-worker && pnpm dev
 
 # frontend
 cd frontend && pnpm dev
@@ -369,7 +372,10 @@ Beberapa link menuju manga yang sama (cover + judul). Gunakan `Set` pada `id` ya
 
 ### 7.9 Worker source vs scraper source
 
-Kalau source didaftarkan sebagai Worker source di frontend, perubahan di `scraper/src/...` **tidak** dipakai. Edit mirror di `frontend/src/lib/server/workerSources/impl/manga/` atau pindahkan ke jalur scraper saja.
+Kalau source didaftarkan sebagai Worker source, perubahan di `scraper/src/...` **tidak** dipakai.
+Edit adapter di `scraper-worker/src/sources/impl/manga/` dan ID di
+`frontend/src/lib/server/workerSourceIds.ts`. Untuk memakai scraper Node, hapus source tersebut
+dari set Worker dan pastikan terdaftar di `scraper/src/sources/manga/index.ts`.
 
 ---
 

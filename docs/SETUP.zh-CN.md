@@ -135,7 +135,8 @@ pnpm dev
 
 ### 连接本地 scraper
 
-前端读取 `SCRAPER_BASE_URL`。本地开发时，请通过项目使用的 Wrangler/开发环境配置将其指向 `http://localhost:3000`。仓库配置可能指向公共 scraper；请勿意外修改生产环境值，也不要将本地 URL 提交到 Git。
+前端读取 `SCRAPER_BASE_URL`（Node scraper）和 `WORKER_SCRAPER_URL`（`scraper-worker/`）。
+本地开发时，请分别指向 `http://localhost:3000` 和 `http://127.0.0.1:8787`。
 
 ### 前端命令
 
@@ -150,8 +151,7 @@ pnpm dev
 | `pnpm build` | 创建生产构建 |
 | `pnpm format` | 使用 Prettier 格式化文件 |
 | `pnpm lint` | 使用 Prettier 检查格式并运行 ESLint |
-| `pnpm sync-worker-sources` | 同步 Worker 使用的来源适配器 |
-| `pnpm deploy` | 同步适配器、构建并使用 Wrangler 部署 |
+| `pnpm deploy` | 构建并使用 Wrangler 部署 |
 | `pnpm cf-typegen` | 重新生成 Cloudflare Worker 类型 |
 
 ---
@@ -165,6 +165,7 @@ pnpm dev
 - `name`：Cloudflare 账户中的 Worker 名称。
 - `kv_namespaces[0].id`：你的 KV 命名空间 ID；请创建自己的命名空间，不要使用他人的 ID。
 - `vars.SCRAPER_BASE_URL`：Worker 可以访问的 scraper 公网 URL。
+- `vars.WORKER_SCRAPER_URL`：前端可以访问的 `scraper-worker/` 公网 URL。
 - `triggers.crons`：缓存预热和来源同步的定时任务。
 
 创建 KV 命名空间：
@@ -282,7 +283,8 @@ npx vercel
    pnpm deploy
    ```
 
-`pnpm deploy` 会同步 Worker 来源、构建应用，然后运行 `wrangler deploy`。
+`pnpm deploy` 会构建前端并运行 `wrangler deploy`。请在 `scraper-worker/` 目录中另外执行
+`pnpm deploy` 部署该 Worker 服务。
 
 ---
 
@@ -290,8 +292,8 @@ npx vercel
 
 | 问题 | 检查事项 |
 |------|----------|
-| 首页空白或来源请求失败 | 检查 `SCRAPER_BASE_URL`，确认 scraper 正在运行且 Worker 可以访问，然后检查 `GET /health`。部分来源直接在 Worker 中运行，不需要 scraper。 |
-| NontonganimeID 在生产环境为空，但本地正常 | Worker 会先直接请求来源，遇到 challenge 后再通过 scraper 重试。确认 `BYPARR_URL` 已启用且 scraper 可以访问；在 `GET /health` 中检查 `byparr: true`。 |
+| 首页空白或来源请求失败 | 检查 `SCRAPER_BASE_URL` 和 `WORKER_SCRAPER_URL`，并检查两个服务的 `/health`。Worker 来源使用 `scraper-worker/`，其余来源使用 Node scraper。 |
+| 某个 Worker 来源生产环境为空但本地正常 | 确认 `WORKER_SCRAPER_URL` 指向正确的 `scraper-worker/` 部署，并确认来源出现在 `/sources`、`/anime/sources` 或 `/movie/sources`。 |
 | 某个来源因 challenge 失败 | 该来源可能需要 Byparr；检查 `BYPARR_URL` 以及 scraper 是否能访问 Byparr。 |
 | 离线文件夹不可用 | 使用 Chrome/Edge，连接文件夹并授予访问权限。浏览器 ZIP/文件下载仍可作为替代方式。 |
 | Anime 无法播放或下载 | 检查 `/api/anime/sources`，尝试其他来源，并确认剧集提供 HLS、MP4 或 embed 视频流。离线剧集下载需要直接 MP4 流。 |
@@ -313,11 +315,19 @@ npx tsx src/index.ts
 
 ```bash
 # 终端 2
+cd scraper-worker
+pnpm dev
+```
+
+```bash
+# 终端 3
 cd frontend
 pnpm dev
 ```
 
-Scraper 适配器位于 `scraper/src/sources/impl/`。界面位于 `frontend/src/routes/`，共享组件位于 `frontend/src/lib/`。修改 Worker 来源列表后，请在 `frontend/` 中运行 `pnpm sync-worker-sources`。
+Node 适配器位于 `scraper/src/sources/impl/`。Worker 适配器位于
+`scraper-worker/src/sources/`。界面位于 `frontend/src/routes/`，共享组件位于
+`frontend/src/lib/`。前端不再本地包含或同步 Worker 适配器。
 
 ---
 

@@ -75,7 +75,7 @@ History can use **Browser cache** (IndexedDB, up to 80 titles) or **Local disk**
 - Cloudflare Workers **KV** cache (`MIKOROKU_CACHE`)
 - Optional **MongoDB** response cache for the Node scraper (not user or download storage)
 - Cron warm / sync (~every 20 minutes)
-- **Hybrid scrape:** some sources parse on the Worker (Cheerio); others call the Node scraper
+- **Dual scraper services:** the dedicated `scraper-worker/` handles Worker-source adapters; the Node `scraper/` handles remaining sources
 - Optional **Byparr** on the scraper for Cloudflare challenges
 
 ### Source metadata
@@ -97,8 +97,8 @@ Supported metadata values include:
 - Optional flags: `isR18`, `isGL`, `isBL`, `isError`.
 
 The frontend uses the metadata for flag icons, R18/GL/BL badges, language grouping, and source preferences.
-Metadata is included in scraper source lists and is copied into generated Worker adapters by
-`frontend/scripts/sync-worker-sources.mjs`. Sources without metadata use `Other` / `un` as fallback.
+Metadata is included in scraper source lists and is also returned by `scraper-worker/`.
+Sources without metadata use `Other` / `un` as fallback.
 
 The scraper uses MongoDB only to cache supported scrape responses. It continues without MongoDB;
 when `MONGODB_URI` is unset, the cache is disabled, and MongoDB failures fall back to live scraping.
@@ -114,22 +114,23 @@ support depend on the browser and source stream.
 
 ```
 Browser
-  └─ Cloudflare Worker (SvelteKit)
+  └─ Cloudflare Worker (SvelteKit frontend)
        ├─ KV cache (browse / detail / pages / novel)
        ├─ Client: IndexedDB + File System Access
        │    ├─ Download chapters / covers
        │    ├─ Bookmark JSON + covers
        │    ├─ History JSON + covers (disk mode)
        │    └─ Offline anime MP4/HLS files + cover and metadata
-       └─ scraperClient (hybrid)
-            ├─ manga/novel/anime source registered as Worker source → Cheerio on Worker
-            └─ other sources               → HTTP JSON → Node scraper
+       └─ scraperClient (HTTP routing)
+            ├─ Worker sources → HTTP JSON → scraper-worker/ (Cheerio + Cloudflare KV)
+            └─ other sources  → HTTP JSON → Node scraper/
                  └─ fetchWithCf → Byparr (optional)
 ```
 
 | Layer | Role | Deploy |
 |-------|------|--------|
-| **frontend/** | UI, KV, hybrid Worker sources, cron, offline client | Cloudflare Workers |
+| **frontend/** | UI, KV, remote scraper routing, cron, offline client | Cloudflare Workers |
+| **scraper-worker/** | Cloudflare-native manga, novel, anime, and movie adapters | Cloudflare Workers |
 | **scraper/** | Express + Cheerio, adapters, optional MongoDB response cache, Byparr client | Vercel / Render / Fly / Node |
 | **Byparr** (optional) | CF challenge solver | Docker `:8191` |
 
@@ -145,12 +146,17 @@ rokuyomu/
 │   ├── src/
 │   │   ├── lib/
 │   │   │   ├── db.ts                 # IndexedDB (bookmarks, history, library, covers, …)
-│   │   │   ├── server/               # scraperClient, cache, worker sources
+│   │   │   ├── server/               # scraperClient, cache, remote source lists
 │   │   │   ├── stores/               # auth, bookmark, download, history, preferences, …
 │   │   │   └── utils/                # localFs, cacheCover, downloadManga, downloadNovel, etc.
 │   │   └── routes/                   # pages + /api/*
-│   ├── scripts/
 │   └── wrangler.jsonc
+├── scraper-worker/           # Cloudflare Worker scraper service
+│   ├── README.md
+│   └── src/
+│       ├── index.ts
+│       ├── cache.ts
+│       └── sources/
 └── scraper/                  # Node microservice
     ├── README.md
     └── src/
@@ -196,7 +202,19 @@ The scraper loads local environment variables from `scraper/.env`. On Windows Po
 MongoDB is optional; set `MONGODB_URI` in `scraper/.env` to enable the response cache. See
 [`scraper/README.md`](./scraper/README.md) for the cache behavior and TTL setting.
 
-### 2. Frontend
+### 2. Scraper Worker
+
+```bash
+cd scraper-worker
+pnpm install
+pnpm dev
+# -> http://127.0.0.1:8787
+```
+
+Set `SCRAPE_CACHE` and deploy with Wrangler. See
+[`scraper-worker/README.md`](./scraper-worker/README.md).
+
+### 3. Frontend
 
 ```bash
 cd frontend
@@ -205,7 +223,9 @@ pnpm dev
 # → http://localhost:5173
 ```
 
-Point `SCRAPER_BASE_URL` at the local scraper (see `frontend/README.md` / `wrangler.jsonc`).
+Set `SCRAPER_BASE_URL` for the Node scraper and `WORKER_SCRAPER_URL` for the Cloudflare scraper Worker
+(see `frontend/README.md` / `wrangler.jsonc`). The frontend sends requests through HTTP and does not
+contain Worker-side source adapters.
 
 ---
 
@@ -227,6 +247,7 @@ Point `SCRAPER_BASE_URL` at the local scraper (see `frontend/README.md` / `wrang
 | Variable | Where | Purpose |
 |----------|--------|---------|
 | `SCRAPER_BASE_URL` | frontend / Wrangler | Node scraper base URL |
+| `WORKER_SCRAPER_URL` | frontend / Wrangler | Cloudflare `scraper-worker` base URL |
 | `MIKOROKU_CACHE` | Cloudflare KV binding | Cache namespace |
 | `BYPARR_URL` | scraper | e.g. `http://localhost:8191` — empty = off |
 | `MONGODB_URI` | scraper | Optional MongoDB connection string for the scrape response cache |
@@ -239,10 +260,12 @@ Point `SCRAPER_BASE_URL` at the local scraper (see `frontend/README.md` / `wrang
 
 | Package | Typical target | Notes |
 |---------|----------------|-------|
-| `frontend/` | Cloudflare Workers | `pnpm deploy` (sync worker sources → build → wrangler) |
+| `frontend/` | Cloudflare Workers | `pnpm deploy` |
+| `scraper-worker/` | Cloudflare Workers | `pnpm deploy` |
 | `scraper/` | Vercel | `vercel-build` → `api/index.js` |
 
-Keep `SCRAPER_BASE_URL` on the Worker pointed at the live scraper.
+Keep `SCRAPER_BASE_URL` pointed at the live Node scraper and `WORKER_SCRAPER_URL` pointed at the
+deployed Cloudflare scraper Worker.
 
 ---
 

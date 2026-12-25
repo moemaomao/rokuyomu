@@ -136,7 +136,9 @@ Abre [http://localhost:5173](http://localhost:5173).
 
 ### Conectar con un scraper local
 
-El frontend lee `SCRAPER_BASE_URL`. Para desarrollo, configúralo como `http://localhost:3000` mediante la configuración de entorno de Wrangler/desarrollo utilizada por el proyecto. La configuración del repositorio puede apuntar a un scraper público; no cambies accidentalmente el valor de producción ni subas una URL local al repositorio.
+El frontend lee `SCRAPER_BASE_URL` para el scraper Node y `WORKER_SCRAPER_URL` para
+`scraper-worker/`. Para desarrollo, apunta a `http://localhost:3000` y
+`http://127.0.0.1:8787`.
 
 ### Comandos del frontend
 
@@ -151,8 +153,7 @@ Ejecuta estos comandos desde `frontend/`:
 | `pnpm build` | Genera una compilación de producción |
 | `pnpm format` | Formatea los archivos con Prettier |
 | `pnpm lint` | Comprueba el formato con Prettier y ejecuta ESLint |
-| `pnpm sync-worker-sources` | Sincroniza los adaptadores de fuentes para el Worker |
-| `pnpm deploy` | Sincroniza los adaptadores, compila y despliega con Wrangler |
+| `pnpm deploy` | Compila y despliega con Wrangler |
 | `pnpm cf-typegen` | Regenera los tipos de Cloudflare Worker |
 
 ---
@@ -166,6 +167,7 @@ Archivo de configuración: `frontend/wrangler.jsonc`.
 - `name`: nombre del Worker en tu cuenta de Cloudflare.
 - `kv_namespaces[0].id`: ID de tu espacio de nombres KV; crea uno propio y no uses el ID de otra persona.
 - `vars.SCRAPER_BASE_URL`: URL pública del scraper accesible desde el Worker.
+- `vars.WORKER_SCRAPER_URL`: URL pública de `scraper-worker/` accesible desde el frontend.
 - `triggers.crons`: calendario para precalentar la caché y sincronizar fuentes.
 
 Crea un espacio de nombres KV:
@@ -283,7 +285,8 @@ Configura las cookies y el user agent en **Worker > Settings > Variables**, no e
    pnpm deploy
    ```
 
-`pnpm deploy` sincroniza las fuentes del Worker, compila la aplicación y ejecuta `wrangler deploy`.
+`pnpm deploy` compila el frontend y ejecuta `wrangler deploy`. Despliega `scraper-worker/`
+por separado desde esa carpeta con `pnpm deploy`.
 
 ---
 
@@ -291,8 +294,8 @@ Configura las cookies y el user agent en **Worker > Settings > Variables**, no e
 
 | Síntoma | Qué comprobar |
 |---------|---------------|
-| La página principal está vacía o fallan las solicitudes a fuentes | Comprueba `SCRAPER_BASE_URL`, que el scraper esté activo y sea accesible desde el Worker, y luego consulta `GET /health`. Algunas fuentes se ejecutan directamente en el Worker y no necesitan el scraper. |
-| NontonganimeID aparece vacío en producción, pero funciona localmente | El Worker prueba primero la fuente directamente y vuelve a intentarlo a través del scraper si encuentra un desafío. Comprueba que `BYPARR_URL` esté activo y sea accesible desde el scraper; verifica `byparr: true` en `GET /health`. |
+| La página principal está vacía o fallan las solicitudes a fuentes | Comprueba `SCRAPER_BASE_URL` y `WORKER_SCRAPER_URL`, y consulta `/health` en ambos servicios. Las fuentes Worker usan `scraper-worker/`; las demás usan el scraper Node. |
+| Una fuente Worker está vacía en producción pero funciona localmente | Comprueba que `WORKER_SCRAPER_URL` apunte al despliegue correcto de `scraper-worker/` y que la fuente aparezca en `/sources`, `/anime/sources` o `/movie/sources`. |
 | Una fuente falla por un desafío | Puede necesitar Byparr; comprueba `BYPARR_URL` y que el scraper pueda acceder a Byparr. |
 | La carpeta sin conexión no está disponible | Usa Chrome/Edge, conecta una carpeta y concede acceso. Las descargas ZIP/archivo del navegador siguen disponibles como alternativa. |
 | El anime no se reproduce o no se descarga | Comprueba `/api/anime/sources`, prueba otra fuente y confirma que el episodio ofrezca un stream HLS, MP4 o embed. Para descargar episodios sin conexión se necesita MP4 directo. |
@@ -314,11 +317,19 @@ npx tsx src/index.ts
 
 ```bash
 # Terminal 2
+cd scraper-worker
+pnpm dev
+```
+
+```bash
+# Terminal 3
 cd frontend
 pnpm dev
 ```
 
-Los adaptadores del scraper están en `scraper/src/sources/impl/`. La interfaz está en `frontend/src/routes/` y los componentes compartidos en `frontend/src/lib/`. Después de cambiar la lista de fuentes del Worker, ejecuta `pnpm sync-worker-sources` desde `frontend/`.
+Los adaptadores Node están en `scraper/src/sources/impl/`. Los adaptadores Worker están en
+`scraper-worker/src/sources/`. La interfaz está en `frontend/src/routes/` y los componentes compartidos
+en `frontend/src/lib/`. El frontend ya no contiene ni sincroniza adaptadores Worker localmente.
 
 ---
 

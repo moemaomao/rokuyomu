@@ -2,7 +2,8 @@
 
 **Node.js** microservice (**Express** + **Cheerio**) that scrapes external **anime, movie, manga/comic, and novel** sites and returns normalized JSON.
 
-The Cloudflare Worker frontend calls this service over HTTP so Worker CPU stays low on the free tier. Optional **Byparr** integration solves Cloudflare challenges.
+The frontend calls this service and the separate `scraper-worker/` Cloudflare Worker over HTTP.
+Optional **Byparr** integration solves Cloudflare challenges for Node scraper sources.
 
 Monorepo: [mikoroku/rokuyomu](https://github.com/mikoroku/rokuyomu) · this package: `scraper/`
 
@@ -24,7 +25,8 @@ downloads MP4/HLS streams and stores video files, a cover, and metadata under th
 `Download/Anime/<Title>/` or `Download/Movie/<Title>/` folder.
 The scraper only provides source data and stream URLs; it does not download or store media files.
 
-The frontend normally calls these APIs through `/api/...` routes and directly parses only sources registered as Worker sources. It calls:
+The frontend normally calls these APIs through `/api/...` routes. Worker-source IDs are routed to
+`scraper-worker/`; sources that remain on the Node scraper use this service:
 
 ```http
 GET /:sourceId/latest
@@ -36,7 +38,8 @@ GET /:sourceId/manga-from-chapter?chapter=
 GET /health
 ```
 
-Source IDs listed in the frontend’s `WORKER_SOURCE_IDS` are parsed **on the Worker** instead and never hit this service for those routes.
+Source IDs listed in `frontend/src/lib/server/workerSourceIds.ts` are sent to `scraper-worker/`
+instead of this Node service.
 
 Adapter scale changes as sources are added or removed. Each source has a dedicated TypeScript module under `impl/anime`, `impl/manga`, or `impl/novel`.
 
@@ -228,8 +231,8 @@ and `samehadaku`. The frontend supports browsing, searching, details,
 episode streams, and offline MP4/HLS downloads. Actual downloads and local-file storage are handled
 by the frontend; episode stream responses are source data and are not cached by the scraper.
 
-The five anime sources are registered as Worker sources, so the frontend can
-execute them on Cloudflare instead of routing them through the Node scraper.
+These anime sources are also available through `scraper-worker/`; the frontend routes their IDs
+to the Worker URL instead of this Node service.
 
 ```sh
 curl http://localhost:3000/anime/sources
@@ -260,7 +263,9 @@ Supported languages include `JP`, `EN`, `ID`, `ES`, `CN`, `RU`, `Multi`, `KR`, `
 Optional metadata fields are `isR18`, `isGL`, `isBL`, and `isError`.
 3. Register the source in the manga, novel, anime, or movie registry used by its corresponding `getAll…Sources` / source-list function.
 4. Test the corresponding routes.
-5. If the site blocks the scraper host but not Cloudflare’s edge, add the ID to **`frontend/scripts/worker-sources.json`** and run `pnpm sync-worker-sources` in `frontend/`. The sync copies the adapter and its `meta`.
+5. If the site blocks the scraper host but not Cloudflare’s edge, copy the adapter and its `meta`
+   to `scraper-worker/src/sources/`, register it in `scraper-worker/src/sources/index.ts`, and add
+   the ID to `frontend/src/lib/server/workerSourceIds.ts`.
 6. Prefer resilient selectors; handle missing optional fields (`lang`, `cover`, …).
 
 `BaseSource` already routes HTML through `fetchWithCf` — do not bypass it unless you have a special case.
@@ -283,7 +288,8 @@ Optional metadata fields are `isR18`, `isGL`, `isBL`, and `isError`.
 - Expose `PORT`  
 - Attach persistent Byparr on a private network if needed  
 
-Point the frontend Worker’s `SCRAPER_BASE_URL` at the public HTTPS origin of this service.
+Point the frontend `SCRAPER_BASE_URL` at the public HTTPS origin of this service and
+`WORKER_SCRAPER_URL` at the deployed `scraper-worker/` service.
 
 ---
 
