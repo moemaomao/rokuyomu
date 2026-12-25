@@ -9,7 +9,7 @@ import {
 import type { PageServerLoad } from "./$types";
 import type { MangaDetails } from "$lib/server/sources/types";
 import { error, redirect } from "@sveltejs/kit";
-import { isWorkerAnimeSource } from "$lib/server/workerSources";
+import { isWorkerAnimeSource } from "$lib/server/workerSourceIds";
 import { getAvailableSourceList } from "$lib/server/sourceCatalog";
 
 const LOAD_TIMEOUT_MS = 12000;

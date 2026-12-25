@@ -8,7 +8,7 @@ import {
 	remoteLatestMovies
 } from '$lib/server/scraperClient';
 import { getAdminSourceCatalog } from '$lib/server/adminSources';
-import { WORKER_ANIME_SOURCE_IDS } from '$lib/server/workerSources';
+import { WORKER_ANIME_SOURCE_IDS } from '$lib/server/workerSourceIds';
 import { listToBackupItems, saveSourceBackup } from '$lib/server/backupMeta';
 
 const TIMEOUT_MS = 10000;

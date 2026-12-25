@@ -1,0 +1,12 @@
+name = "rokuyomu-scraper"
+main = "src/index.ts"
+compatibility_date = "2025-12-23"
+compatibility_flags = ["nodejs_compat"]
+
+[[kv_namespaces]]
+binding = "SCRAPE_CACHE"
+id = "be8657d1d25c4c40af746f55a8ade29c"
+preview_id = "be8657d1d25c4c40af746f55a8ade29c"
+
+[vars]
+# SCRAPER_API_KEY = ""

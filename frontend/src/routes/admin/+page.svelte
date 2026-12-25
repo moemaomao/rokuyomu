@@ -55,7 +55,6 @@
 			notes?: Record<string, string>;
 			animeSourcesError?: string | null;
 			movieSourcesError?: string | null;
-			movieSourcesError?: string | null;
 		};
 	} = $props();
 
@@ -657,6 +656,7 @@
 		disabledIds?: string[];
 		notes?: Record<string, string>;
 		animeSourcesError?: string | null;
+		movieSourcesError?: string | null;
 	};
 
 	type ApiToggleResponse = {

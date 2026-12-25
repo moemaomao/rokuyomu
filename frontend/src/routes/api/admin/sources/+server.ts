@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from '@sveltejs/kit';
 import { getAdminSourceCatalog } from '$lib/server/adminSources';
-import { WORKER_ANIME_SOURCE_IDS } from '$lib/server/workerSources';
+import { WORKER_ANIME_SOURCE_IDS } from '$lib/server/workerSourceIds';
 import {
 	getDisabledSourceIds,
 	setSourceEnabled,
