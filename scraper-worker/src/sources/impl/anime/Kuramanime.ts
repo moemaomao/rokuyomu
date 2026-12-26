@@ -17,6 +17,8 @@
  *     that a Worker cannot reliably mint/replay (CF session, HttpOnly cookies, SW).
  *   - Strategy: prefer embed servers first; for kuramadrive only harvest download
  *     mirrors / any residual media URL; never treat empty player as success.
+ *   - Pixeldrain download links are resolved to https://pixeldrain.com/api/file/{id}
+ *     and exposed as mp4 stream (+ original page as download).
  *
  * Auth still needed for embed path:
  *   1. Episode HTML → csrf + data-kk
@@ -73,6 +75,36 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			/kura[-_]?intro|kura[-_]?logo|kura[-_]?credit/i.test(u) ||
 			/storage\/.*?(intro|logo|credit)/i.test(u)
 		);
+	}
+
+	/** Pixeldrain page → direct API file URL (playable as mp4 if video). */
+	private resolvePixeldrain(url: string): string | null {
+	if (/pixeldrain\.com\/d\//i.test(url)) return null;
+	const m =
+		url.match(/pixeldrain\.com\/u\/([a-zA-Z0-9]+)/i) ||
+		url.match(/pixeldrain\.com\/api\/(?:file|filesystem)\/([a-zA-Z0-9]+)/i);
+	if (!m?.[1]) return null;
+	return `https://pixeldrain.com/api/file/${m[1]}`;
+}
+
+	private async resolvePixeldrainFolder(url: string): Promise<string[]> {
+		const match = url.match(/pixeldrain\.com\/d\/([a-zA-Z0-9]+)/i);
+		if (!match?.[1]) return [];
+
+		try {
+			const response = await fetch(`https://pixeldrain.com/api/list/${match[1]}`, {
+				headers: { Referer: 'https://pixeldrain.com/' }
+			});
+			if (!response.ok) return [];
+			const data = await response.json() as {
+				files?: Array<{ id?: string; name?: string; mime_type?: string }>;
+			};
+			return (data.files || [])
+				.filter((file) => file.id && (/^(video\/|application\/x-mpeg)/i.test(file.mime_type || '') || /\.(mp4|mkv|webm|m3u8)$/i.test(file.name || '')))
+				.map((file) => `https://pixeldrain.com/api/file/${file.id}`);
+		} catch {
+			return [];
+		}
 	}
 
 	private extractAuthFromLeviathan(jsCode: string): string | null {
@@ -153,6 +185,7 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 		const u = url.toLowerCase();
 		if (u.includes('.m3u8') || u.includes('/hls')) return 'hls';
 		if (/\.(mp4|mkv|webm)(\?|$)/i.test(u)) return 'mp4';
+		if (/pixeldrain\.com\/api\/file\//i.test(u)) return 'mp4';
 		return 'embed';
 	}
 
@@ -655,10 +688,48 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 		return text;
 	}
 
-	private collectDownloadsFromHtml(
+	private async collectDownloadsFromHtml(
 		$: cheerio.CheerioAPI,
 		pushStream: (label: string, url: string, forceType?: AnimeStreamType) => void
-	) {
+	): Promise<void> {
+		const collectMirrorLinks = ($.root().find('#animeDownloadLink a[href], #downloadLinkSection a[href], .anime_episode_links a[href]').toArray());
+		for (const el of collectMirrorLinks) {
+			const href = ($(el).attr('href') || '').trim();
+			const label = $(el).text().replace(/\s+/g, ' ').trim() || 'Download';
+			if (!href || href === '#') continue;
+
+			const pixeldrain = this.resolvePixeldrain(href);
+			if (pixeldrain) {
+				if (/pixeldrain\.com\/d\//i.test(href)) {
+					const folderFiles = await this.resolvePixeldrainFolder(href);
+					for (const fileUrl of folderFiles) {
+						pushStream(`${label || 'Pixeldrain'} · Stream`, fileUrl, 'mp4');
+					}
+				} else {
+					pushStream(`${label || 'Pixeldrain'} · Stream`, pixeldrain, 'mp4');
+				}
+				pushStream(`${label || 'Pixeldrain'} · Download`, href, 'download');
+				continue;
+			}
+
+			if (/^https?:\/\//i.test(href) && /pixeldrain\.com\/(?:u|d)\//i.test(href)) {
+				const id = href.match(/pixeldrain\.com\/(?:u|d)\/([a-zA-Z0-9]+)/i)?.[1];
+				if (id) {
+					pushStream(`${label || 'Pixeldrain'} · Stream`, `https://pixeldrain.com/api/file/${id}`, 'mp4');
+					pushStream(`${label || 'Pixeldrain'} · Download`, href, 'download');
+					continue;
+				}
+			}
+
+			if (/\.(mp4|mkv|webm)(\?|$)/i.test(href)) {
+				pushStream(label, href, 'mp4');
+			} else if (/\.m3u8(\?|$)/i.test(href)) {
+				pushStream(label, href, 'hls');
+			} else if (/mega(\.co)?\.nz|gofile\.io|transfer\.it|kuramadrive\.com|kuramadrive/i.test(href)) {
+				pushStream(label, href, 'embed');
+			}
+		}
+
 		const downloadSelectors = [
 			'#animeDownloadLink',
 			'#downloadLinkSection',
@@ -676,28 +747,41 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			'.dlbox'
 		].join(', ');
 
+		const handleHref = (href: string, label: string) => {
+			if (!href || href === '#' || /^javascript:/i.test(href)) return;
+
+			// Pixeldrain → direct API as stream + page as download
+			const pd = this.resolvePixeldrain(href);
+			if (pd) {
+				pushStream(`${label} · Pixeldrain`, pd, 'mp4');
+				pushStream(`${label} · Pixeldrain DL`, href, 'download');
+				return;
+			}
+
+			const isDirectVideo = /\.(mp4|mkv|webm)(\?|$)/i.test(href);
+			const isHls = /\.m3u8(\?|$)/i.test(href);
+
+			if (isDirectVideo || isHls) {
+				pushStream(label, href, isDirectVideo ? 'mp4' : 'hls');
+				return;
+			}
+
+			if (
+				/mega\.nz|mediafire|gofile|acefile|krakenfiles|racaty|zippyshare|solidfiles|userscloud|dropbox|drive\.google/i.test(
+					href
+				)
+			) {
+				pushStream(label, href, 'download');
+			}
+		};
+
 		$(downloadSelectors)
 			.find('a[href]')
 			.each((_, el) => {
 				const $a = $(el);
 				const href = ($a.attr('href') || '').trim();
-				if (!href || href === '#' || /^javascript:/i.test(href)) return;
-
-				const isDirectVideo = /\.(mp4|mkv|webm)(\?|$)/i.test(href);
-				const isHls = /\.m3u8(\?|$)/i.test(href);
 				const label = $a.text().replace(/\s+/g, ' ').trim() || 'Download';
-
-				if (isDirectVideo || isHls) {
-					pushStream(label, href, isDirectVideo ? 'mp4' : 'hls');
-					return;
-				}
-				if (
-					/mega\.nz|mediafire|gofile|pixeldrain|acefile|krakenfiles|racaty|zippyshare|solidfiles|userscloud|dropbox|drive\.google/i.test(
-						href
-					)
-				) {
-					pushStream(label, href, 'download');
-				}
+				handleHref(href, label);
 			});
 
 		$('#animeDownloadLink h6, #downloadLinkSection h6').each((_, el) => {
@@ -706,22 +790,20 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			while ($n.length && !$n.is('h6') && !$n.is('br')) {
 				if ($n.is('a[href]')) {
 					const href = ($n.attr('href') || '').trim();
-					const label = `${quality} — ${$n.text().replace(/\s+/g, ' ').trim() || 'Link'}`;
-					if (href && href !== '#') {
-						const isDirect = /\.(mp4|mkv|webm)(\?|$)/i.test(href);
-						pushStream(label, href, isDirect ? 'mp4' : 'download');
-					}
+					const hostText = $n.text().replace(/\s+/g, ' ').trim() || 'Link';
+					const label = `${quality} — ${hostText}`;
+					handleHref(href, label);
 				}
 				$n = $n.next();
 			}
 		});
 	}
 
-	private extractPlayerFromHtml(
+	private async extractPlayerFromHtml(
 		html: string,
 		pushStream: (label: string, url: string, forceType?: AnimeStreamType) => void,
 		labelPrefix = 'Server'
-	) {
+	): Promise<void> {
 		const $ = cheerio.load(html);
 
 		$('video#player source[src], #player source[src], video source[src], video[src]').each(
@@ -751,7 +833,7 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			}
 		});
 
-		this.collectDownloadsFromHtml($, pushStream);
+		await this.collectDownloadsFromHtml($, pushStream);
 	}
 
 	private async createStreamSession(html: string, episodeUrl: string): Promise<{
@@ -886,11 +968,11 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 		return /kuramadrive|archive/i.test(server);
 	}
 
-	private harvestMediaFromPostHtml(
+	private async harvestMediaFromPostHtml(
 		postHtml: string,
 		server: string,
 		pushStream: (label: string, url: string, forceType?: AnimeStreamType) => void
-	): void {
+	): Promise<void> {
 		const $p = cheerio.load(postHtml);
 
 		$p('#player source, video#player source, video source, source[src], video[src]').each(
@@ -916,6 +998,21 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			const u = raw.replace(/\\\//g, '/').replace(/&amp;/g, '&');
 			if (this.isIntroBumper(u)) continue;
 			if (/chatango|discord|doubleclick|googlesyndication|adservice/i.test(u)) continue;
+
+			const pd = this.resolvePixeldrain(u);
+			if (pd) {
+				pushStream(`${server} · Pixeldrain`, pd, 'mp4');
+				continue;
+			}
+			if (/pixeldrain\.com\/d\/([a-zA-Z0-9]+)/i.test(u)) {
+				const folderFiles = await this.resolvePixeldrainFolder(u);
+				for (const fileUrl of folderFiles) {
+					pushStream(`${server} · Pixeldrain`, fileUrl, 'mp4');
+				}
+				pushStream(`${server} · Pixeldrain Download`, u, 'download');
+				continue;
+			}
+
 			if (/\.(m3u8|mp4|mkv|webm)(\?|$)/i.test(u)) {
 				pushStream(`${server} media`, u);
 				continue;
@@ -931,7 +1028,7 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			}
 		}
 
-		this.collectDownloadsFromHtml($p, pushStream);
+		await this.collectDownloadsFromHtml($p, pushStream);
 	}
 
 	async getEpisodeStreams(episodeId: string): Promise<AnimeStreamSource[]> {
@@ -948,12 +1045,22 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			}
 			if (this.isIntroBumper(abs)) return;
 			seen.add(abs);
+
 			const type: AnimeStreamType = forceType || this.detectStreamType(abs);
+
+			const headers: Record<string, string> = {
+				Referer: this.baseUrl + '/'
+			};
+			// Pixeldrain direct API often happier with its own referer
+			if (/pixeldrain\.com\/api\/file\//i.test(abs)) {
+				headers.Referer = 'https://pixeldrain.com/';
+			}
+
 			streams.push({
 				label: label || 'Server',
 				url: abs,
 				type,
-				headers: { Referer: this.baseUrl + '/' }
+				headers
 			});
 		};
 
@@ -980,8 +1087,8 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 
 			const $ = cheerio.load(html);
 
-			this.extractPlayerFromHtml(html, pushStream, 'Embed');
-			this.collectDownloadsFromHtml($, pushStream);
+			await this.extractPlayerFromHtml(html, pushStream, 'Embed');
+			await this.collectDownloadsFromHtml($, pushStream);
 
 			const session = await this.createStreamSession(html, episodeUrl);
 			if (!session) {
@@ -1018,56 +1125,58 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 
 			uniqueServers = uniqueServers.slice(0, 8);
 
-			if (session) {
-				const pageTokenKey = session.assets.pageTokenKey || 'pageToken';
-				const streamServerKey = session.assets.streamServerKey || 'stream_server';
+			// --- Download mirrors (pixeldrain / mega / gofile / kdrive) ---
+if (session) {
+	const pageTokenKey = session.assets.pageTokenKey || 'pageToken';
+	const streamServerKey = session.assets.streamServerKey || 'stream_server';
 
-				for (const server of uniqueServers) {
-					if (playableCount() > 0 && this.isLocalDriveServer(server)) continue;
+	try {
+		const u = new URL(episodeUrl);
+		u.searchParams.set(pageTokenKey, session.pageToken);
+		u.searchParams.set(streamServerKey, 'kuramadrive'); // atau server apa pun
+		u.searchParams.set('page', '1');
 
-					try {
-						const u = new URL(episodeUrl);
-						u.searchParams.set(pageTokenKey, session.pageToken);
-						u.searchParams.set(streamServerKey, server);
-						u.searchParams.set('page', '1');
+		const dlHtml = await this.cfFetch(
+			u.toString(),
+			{
+				Accept: 'text/html, */*; q=0.01',
+				'X-Requested-With': 'XMLHttpRequest',
+				'X-CSRF-TOKEN': session.csrf,
+				Origin: this.baseUrl,
+				Referer: episodeUrl
+			},
+			'POST', // coba POST dulu (sama seperti stream); kalau kosong coba GET
+			new URLSearchParams({ authorization: session.authorization }).toString()
+		);
 
-						const postHtml = await this.cfFetch(
-							u.toString(),
-							{
-								Accept: 'text/html, */*; q=0.01',
-								'X-Requested-With': 'XMLHttpRequest',
-								'X-CSRF-TOKEN': session.csrf,
-								Origin: this.baseUrl,
-								Referer: episodeUrl
-							},
-							'POST',
-							new URLSearchParams({
-								authorization: session.authorization
-							}).toString()
-						);
+		const $dl = cheerio.load(dlHtml);
+		await this.collectDownloadsFromHtml($dl, pushStream);
 
-						if (
-							!postHtml ||
-							/just a moment|cf-browser-verification|challenge-platform/i.test(postHtml)
-						) {
-							console.warn('[kuramanime] server POST challenged', server);
-							continue;
-						}
+		// fallback: scan semua a[href] di response
+		$dl('a[href*="pixeldrain"], a[href*="mega.nz"], a[href*="gofile"], a[href*="transfer.it"], a[href*="kuramadrive.com"]').each(
+			(_, el) => {
+				const href = ($dl(el).attr('href') || '').trim();
+				const label = $dl(el).text().replace(/\s+/g, ' ').trim() || 'Download';
+				if (!href || href === '#') return;
 
-						const before = streams.length;
-						this.harvestMediaFromPostHtml(postHtml, server, pushStream);
-
-						if (streams.length === before && this.isLocalDriveServer(server)) {
-							console.warn(
-								'[kuramanime] local drive empty (presigned/session required)',
-								server
-							);
-						}
-					} catch (err) {
-						console.warn('[kuramanime] server failed', server, err);
+				const pd = this.resolvePixeldrain(href);
+				if (pd) {
+					// MKV → download only; MP4 bisa coba stream
+					const soft = /mkv/i.test(label) || /\.mkv/i.test(href);
+					if (soft) pushStream(`${label} · Pixeldrain`, href, 'download');
+					else {
+						pushStream(`${label} · Pixeldrain`, pd, 'mp4');
+						pushStream(`${label} · Pixeldrain DL`, href, 'download');
 					}
+					return;
 				}
+				pushStream(label, href, 'download');
 			}
+		);
+	} catch (err) {
+		console.warn('[kuramanime] download harvest failed', err);
+	}
+}
 
 			if (playableCount() === 0) {
 				const fallbackServers = uniqueServers
@@ -1075,14 +1184,42 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 					.slice(0, 4);
 				for (const server of fallbackServers) {
 					try {
-						const tryUrl = `${episodeUrl.replace(/\/$/, '')}?stream_server=${encodeURIComponent(server)}&page=1`;
-						const more = await this.cfFetch(tryUrl, {
-							Accept: 'text/html, */*; q=0.01',
-							Referer: episodeUrl,
-							'X-Requested-With': 'XMLHttpRequest'
-						});
+						let more = '';
+						if (session) {
+							const pageTokenKey = session.assets.pageTokenKey || 'pageToken';
+							const streamServerKey = session.assets.streamServerKey || 'stream_server';
+							const tryUrl = new URL(episodeUrl);
+							tryUrl.searchParams.set(pageTokenKey, session.pageToken);
+							tryUrl.searchParams.set(streamServerKey, server);
+							tryUrl.searchParams.set('page', '1');
+							more = await this.cfFetch(
+								tryUrl.toString(),
+								{
+									Accept: 'text/html, */*; q=0.01',
+									Referer: episodeUrl,
+									Origin: this.baseUrl,
+									'X-Requested-With': 'XMLHttpRequest',
+									'X-CSRF-TOKEN': session.csrf
+								},
+								'POST',
+								new URLSearchParams({ authorization: session.authorization }).toString()
+							);
+						}
+
+						if (!more || /Terjadi kesalahan saat mengambil video/i.test(more)) {
+							const streamServerKey =
+								session?.assets.streamServerKey || 'stream_server';
+							const tryUrl = new URL(episodeUrl);
+							tryUrl.searchParams.set(streamServerKey, server);
+							tryUrl.searchParams.set('page', '1');
+							more = await this.cfFetch(tryUrl.toString(), {
+								Accept: 'text/html, */*; q=0.01',
+								Referer: episodeUrl,
+								'X-Requested-With': 'XMLHttpRequest'
+							});
+						}
 						if (more && !/just a moment|challenge-platform/i.test(more)) {
-							this.harvestMediaFromPostHtml(more, server, pushStream);
+							await this.harvestMediaFromPostHtml(more, server, pushStream);
 						}
 						if (playableCount() > 0) break;
 					} catch (err) {
@@ -1092,7 +1229,7 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 			}
 
 			if (streams.length === 0) {
-				this.collectDownloadsFromHtml($, pushStream);
+				await this.collectDownloadsFromHtml($, pushStream);
 			}
 
 			if (playableCount() === 0 && streams.length > 0) {
@@ -1109,6 +1246,5 @@ export class KuramanimeSource extends BaseAnimeSource implements IAnimeSource {
 		return streams;
 	}
 }
-
 
 export default KuramanimeSource;

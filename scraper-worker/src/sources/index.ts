@@ -59,7 +59,7 @@ export const WORKER_SOURCE_IDS = new Set([
 	'meionovel',
 	'ngomik',
 	'nhvnovels',
-	'noicetranslations',
+'noicetranslations',		
 	'nomadtranslations',
 	'novelib',
 	'novelshaven',

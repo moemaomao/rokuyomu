@@ -425,4 +425,4 @@ challenge detection, and KV cache errors.
 - [Node scraper README](../scraper/README.md)
 - [Frontend README](../frontend/README.md)
 - [Setup guide](../docs/SETUP.en.md)
-- [License](../LICENSE.txt)
+- [License](../LICENSE.txt)''
