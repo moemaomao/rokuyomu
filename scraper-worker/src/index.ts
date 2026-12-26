@@ -57,7 +57,35 @@ function page(c: any): number {
 }
 
 function wildcardId(c: any): string {
-	const raw = String(c.req.param('*') || '').replace(/^\/+|\/+$/g, '');
+	const sourceId = String(c.req.param('sourceId') || '').toLowerCase();
+	const segments = new URL(c.req.url).pathname.split('/').filter(Boolean);
+	const decodeSegment = (segment: string): string => {
+		try {
+			return decodeURIComponent(segment);
+		} catch {
+			return segment;
+		}
+	};
+
+	const sourceIndex = segments.findIndex(
+		(segment) => decodeSegment(segment).toLowerCase() === sourceId
+	);
+	if (sourceIndex < 0) return '';
+
+	const markerIndex = segments.findIndex(
+		(segment, index) =>
+			index > sourceIndex &&
+			['series', 'episode', 'chapter', 'manga', 'novel-chapter', 'detail', 'streams'].includes(
+				decodeSegment(segment).toLowerCase()
+			)
+	);
+	if (markerIndex < 0) return '';
+
+	const raw = segments
+		.slice(markerIndex + 1)
+		.map(decodeSegment)
+		.join('/')
+		.replace(/^\/+|\/+$/g, '');
 	return raw ? `/${raw}` : '';
 }
 
