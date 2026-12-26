@@ -32,7 +32,7 @@ function baseUrl(sourceId?: string): string {
 	const u = workerSet
 		? env.WORKER_SCRAPER_URL ||
 			(typeof process !== 'undefined' ? process.env?.WORKER_SCRAPER_URL : '') ||
-			''
+			'http://127.0.0.1:8787'
 		: env.SCRAPER_BASE_URL ||
 			(typeof process !== 'undefined' ? process.env?.SCRAPER_BASE_URL : '') ||
 			'http://localhost:3000';
@@ -43,13 +43,16 @@ function workerBaseUrl(): string {
 	const u =
 		env.WORKER_SCRAPER_URL ||
 		(typeof process !== 'undefined' ? process.env?.WORKER_SCRAPER_URL : '') ||
-		'';
+		'http://127.0.0.1:8787';
 	return String(u).replace(/\/$/, '');
 }
 
 async function fetchJsonArray<T>(url: string): Promise<T[]> {
 	if (!url) throw new Error('WORKER_SCRAPER_URL is not configured');
-	const res = await fetch(url, { headers: { Accept: 'application/json' } });
+	const headers: Record<string, string> = { Accept: 'application/json' };
+	const key = apiKey();
+	if (key) headers['x-api-key'] = key;
+	const res = await fetch(url, { headers });
 	if (!res.ok) throw new Error(`Worker ${res.status} ${url}`);
 	return (await res.json()) as T[];
 }
@@ -133,7 +136,27 @@ async function withWorkerMovieFallback<T>(
 // ── Public API ──────────────────────────────────────────────────────────────
 
 export async function remoteSourceList(): Promise<Array<{ id: string; name: string; meta?: SourceMeta }>> {
-	return scraperFetch('/sources');
+	let sources: Array<{ id: string; name: string; meta?: SourceMeta }> = [];
+	try {
+		sources = await scraperFetch<Array<{ id: string; name: string; meta?: SourceMeta }>>('/sources');
+	} catch (error) {
+		console.warn('[Source Catalog] scraper list unavailable:', error);
+	}
+	let workerSources: Array<{ id: string; name: string; meta?: SourceMeta }> = [];
+	try {
+		workerSources = await fetchJsonArray(`${workerBaseUrl()}/sources`);
+	} catch (error) {
+		console.warn('[Source Catalog] worker list unavailable:', error);
+	}
+	const knownIds = new Set(sources.map((source) => source.id.toLowerCase()));
+	const combined = [
+		...sources,
+		...workerSources.filter((source) => !knownIds.has(source.id.toLowerCase()))
+	];
+	if (combined.length === 0) {
+		throw new Error('No manga sources could be loaded from the scraper or worker.');
+	}
+	return combined;
 }
 
 export async function remoteAnimeSourceList(): Promise<Array<{ id: string; name: string; meta?: SourceMeta }>> {
