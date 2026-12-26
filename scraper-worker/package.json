@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@10.10.0",
+  "packageManager": "pnpm@9.15.4",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
