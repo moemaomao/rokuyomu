@@ -1,6 +1,7 @@
 {
   "scripts": {
-    "sync-worker-sources": "pnpm --dir frontend sync-worker-sources"
+    "sync-worker-sources": "pnpm --dir scraper-worker sync-worker-sources",
+    "push:worker": "git subtree push --prefix=scraper-worker https://github.com/yomuroku/rokuyomu-scraper-worker.git main"
   },
   "dependencies": {
     "idb": "^8.0.3"
