@@ -23,13 +23,13 @@ let cachedMovieSourceList: {
 } | null = null;
 let pendingMovieSourceList: Promise<Array<{ id: string; name: string; meta?: SourceMeta }>> | null = null;
 
-function baseUrl(sourceId?: string): string {
+function baseUrl(sourceId?: string, forceScraper = false): string {
 	const workerSet = sourceId
 		? isWorkerSource(sourceId) ||
 			isWorkerAnimeSource(sourceId) ||
 			isWorkerMovieSource(sourceId)
 		: false;
-	const u = workerSet
+	const u = workerSet && !forceScraper
 		? env.WORKER_SCRAPER_URL ||
 			(typeof process !== 'undefined' ? process.env?.WORKER_SCRAPER_URL : '') ||
 			'http://127.0.0.1:8787'
@@ -65,8 +65,12 @@ function apiKey(): string {
 	);
 }
 
-async function scraperFetch<T>(path: string, sourceId?: string): Promise<T> {
-	const url = `${baseUrl(sourceId)}${path.startsWith('/') ? path : '/' + path}`;
+async function scraperFetch<T>(
+	path: string,
+	sourceId?: string,
+	forceScraper = false
+): Promise<T> {
+	const url = `${baseUrl(sourceId, forceScraper)}${path.startsWith('/') ? path : '/' + path}`;
 	const headers: Record<string, string> = { Accept: 'application/json' };
 	const key = apiKey();
 	if (key) headers['x-api-key'] = key;
@@ -89,7 +93,7 @@ function encodePathId(id: string): string {
 function isCloudflareChallenge(error: unknown): boolean {
 	return (
 		error instanceof Error &&
-		/Cloudflare(?:\/StackProtect)? challenge|challenge detected|Still blocked after Byparr/i.test(
+		/Cloudflare(?:\/StackProtect)? challenge|challenge detected|Still blocked after Byparr|fetchWithCf failed (?:403|503)/i.test(
 			error.message
 		)
 	);
@@ -305,9 +309,11 @@ export async function remoteLatestAnime(
 		page: String(page),
 		type: opts.type || 'all'
 	});
-	const data = await scraperFetch<Anime[]>(
-		`/anime/${encodeURIComponent(sourceId)}/latest?${params.toString()}`,
-		sourceId
+	const path = `/anime/${encodeURIComponent(sourceId)}/latest?${params.toString()}`;
+	const data = await withWorkerAnimeFallback(
+		sourceId,
+		() => scraperFetch<Anime[]>(path, sourceId),
+		() => scraperFetch<Anime[]>(path, sourceId, true)
 	);
 	return data.map((item) => ({ ...item, sourceId: item.sourceId || sourceId }));
 }
@@ -322,9 +328,11 @@ export async function remoteSearchAnime(
 		page: String(opts.page || 1),
 		type: opts.type || 'all'
 	});
-	const data = await scraperFetch<Anime[]>(
-		`/anime/${encodeURIComponent(sourceId)}/search?${params.toString()}`,
-		sourceId
+	const path = `/anime/${encodeURIComponent(sourceId)}/search?${params.toString()}`;
+	const data = await withWorkerAnimeFallback(
+		sourceId,
+		() => scraperFetch<Anime[]>(path, sourceId),
+		() => scraperFetch<Anime[]>(path, sourceId, true)
 	);
 	return data.map((item) => ({ ...item, sourceId: item.sourceId || sourceId }));
 }
