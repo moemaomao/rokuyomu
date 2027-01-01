@@ -158,7 +158,7 @@ export class ReynimeSource extends BaseAnimeSource implements IAnimeSource {
 
 	private async fetchApiJson<T>(pathWithQuery: string): Promise<T> {
 		const url = this.api(pathWithQuery);
-		const htmlOrJson = await this.fetchHtml(url);
+		const htmlOrJson = await this.fetchHtml(url, { useWreq: false });
 		try {
 			return JSON.parse(htmlOrJson) as T;
 		} catch {

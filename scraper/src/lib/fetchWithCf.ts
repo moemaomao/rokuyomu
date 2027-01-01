@@ -72,9 +72,10 @@ function wreqOpts(): { browser: string; os: string } {
 async function doFetch(
 	url: string,
 	headers: Record<string, string>,
-	request: { method?: string; body?: string } = {}
+	request: { method?: string; body?: string } = {},
+	useWreq = true
 ): Promise<{ status: number; statusText: string; ok: boolean; html: string }> {
-	const wfetch = getWreqFetch();
+	const wfetch = useWreq ? getWreqFetch() : null;
 	const initBase = {
 		headers,
 		redirect: 'follow' as const,
@@ -276,6 +277,7 @@ export type FetchWithCfOptions = {
 	method?: string;
 	body?: string;
 	preferSolverBody?: boolean;
+	useWreq?: boolean;
 };
 
 export async function fetchWithCf(
@@ -296,12 +298,13 @@ export async function fetchWithCf(
 
 	const headers = applyCfSessionHeaders(url, baseHeaders);
 	const request = { method: opts.method, body: opts.body };
+	const useWreq = opts.useWreq !== false;
 	const reused = Boolean(getCfSession(url));
 	if (reused) {
 		console.log(`[cf] reuse cookie ${safeHost(url)}`);
 	}
 
-	const res = await doFetch(url, headers, request);
+	const res = await doFetch(url, headers, request, useWreq);
 
 	if (!isCloudflareChallenge(res.status, res.html)) {
 		if (!res.ok) {
@@ -316,7 +319,7 @@ export async function fetchWithCf(
 	envSeeded.delete(hostOf(url));
 	if (seedEnvCookiesForHost(url)) {
 		const retryHeaders = applyCfSessionHeaders(url, baseHeaders);
-		const retry = await doFetch(url, retryHeaders, request);
+		const retry = await doFetch(url, retryHeaders, request, useWreq);
 		if (!isCloudflareChallenge(retry.status, retry.html) && retry.ok) {
 			console.log(`[cf] ok with env cookies ${safeHost(url)}`);
 			return retry.html;
@@ -358,7 +361,7 @@ export async function fetchWithCf(
 		'User-Agent': solved.userAgent
 	});
 
-	const retry = await doFetch(url, retryHeaders, request);
+	const retry = await doFetch(url, retryHeaders, request, useWreq);
 
 	if (isCloudflareChallenge(retry.status, retry.html)) {
 		clearCfSession(url);

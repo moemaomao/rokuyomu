@@ -45,8 +45,10 @@ import { HanimuSource } from '../impl/anime/Hanimu';
 import { AnimeHeavenSource } from '../impl/anime/AnimeHeaven';
 import { MovieffmanimeSource } from '../impl/anime/Movieffmanime';
 import { ReynimeSource } from '../impl/anime/Reynime';
+import { DonghuaStreamSource } from '../impl/anime/DonghuaStream';
 
 const animeSources: Record<string, IAnimeSource> = {
+	donghuastream: new DonghuaStreamSource(),
 	reynime: new ReynimeSource(),
 	movieffmanime: new MovieffmanimeSource(),
 	animeheaven: new AnimeHeavenSource(),

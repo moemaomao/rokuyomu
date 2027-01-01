@@ -18,13 +18,14 @@ export abstract class BaseAnimeSource implements IAnimeSource {
 		'Accept-Language': 'en-US,en;q=0.5'
 	};
 
-	protected async fetchHtml(path: string): Promise<string> {
+	protected async fetchHtml(path: string, options: { useWreq?: boolean } = {}): Promise<string> {
 		const url = path.startsWith('http') ? path : `${this.baseUrl}${path}`;
 		return fetchWithCf(url, {
 			headers: {
 				...this.headers,
 				Referer: this.baseUrl
-			}
+			},
+			...options
 		});
 	}
 
