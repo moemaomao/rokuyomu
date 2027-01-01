@@ -342,9 +342,11 @@ export async function remoteAnimeDetails(
 	animeId: string
 ): Promise<AnimeDetails> {
 	const id = encodePathId(animeId);
-	const details = await scraperFetch<AnimeDetails>(
-		`/anime/${encodeURIComponent(sourceId)}/series/${id}`,
-		sourceId
+	const path = `/anime/${encodeURIComponent(sourceId)}/series/${id}`;
+	const details = await withWorkerAnimeFallback(
+		sourceId,
+		() => scraperFetch<AnimeDetails>(path, sourceId),
+		() => scraperFetch<AnimeDetails>(path, sourceId, true)
 	);
 	return { ...details, sourceId: details.sourceId || sourceId };
 }
