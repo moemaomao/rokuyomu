@@ -25,7 +25,7 @@ import type {
 } from '../../types-anime';
 
 export class DonghuaStreamSource extends BaseAnimeSource implements IAnimeSource {
-	meta = { flag: 'id', lang: 'EN', isR18: false };
+	meta = { flag: 'gb', lang: 'EN', isR18: false };
 	id = 'donghuastream';
 	name = 'DonghuaStream';
 	baseUrl = 'https://donghuastream.org';
