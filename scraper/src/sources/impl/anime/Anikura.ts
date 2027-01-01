@@ -186,11 +186,9 @@ export class AnikuraSource extends BaseAnimeSource implements IAnimeSource {
 		return map;
 	}
 
-	/** Safe episode extraction — no heavy matchAll on full page */
 	private extractEpisodes(html: string, numId: string): AnimeEpisode[] {
 		const byNum = new Map<number, string>();
 
-		// 1) ?ep=N links
 		const epLinkRe = /[?&]ep=(\d+)/g;
 		let m: RegExpExecArray | null;
 		while ((m = epLinkRe.exec(html))) {
@@ -198,7 +196,6 @@ export class AnikuraSource extends BaseAnimeSource implements IAnimeSource {
 			if (n > 0 && n < 5000) byNum.set(n, `Episode ${n}`);
 		}
 
-		// 2) "number":N,"title":"..." (escaped and plain)
 		const titleRe =
 			/"number\\?":\s*(\d+)\s*,\s*\\?"title\\?":\s*\\?"([^"\\]*)\\?"/g;
 		while ((m = titleRe.exec(html))) {
@@ -212,7 +209,6 @@ export class AnikuraSource extends BaseAnimeSource implements IAnimeSource {
 			}
 		}
 
-		// 3) fill from is_sub / listedEpisodes
 		const isSub = parseInt((html.match(/is_sub":(\d+)/) || html.match(/is_sub\\":(\d+)/) || [])[1] || '0', 10);
 		const listed = parseInt(
 			(html.match(/listedEpisodes":(\d+)/) ||

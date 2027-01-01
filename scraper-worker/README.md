@@ -56,6 +56,33 @@ Keep these registries synchronized when adding, removing, or migrating a source.
 
 ---
 
+## Adding a Worker source
+
+The sync command updates source ID allowlists and frontend routing metadata. It does **not**
+copy or generate an adapter, nor does it register a loader.
+
+1. Implement the adapter under `src/sources/impl/` using the matching source contract and base
+   class.
+2. Register its lazy loader:
+   - Manga and novel: `loaders` in `src/sources/index.ts`
+   - Anime: `animeLoaders` in `src/sources/index.ts`
+   - Movie: `loaders` in `src/sources/movie.ts`
+
+   The loader key must match the adapter's `id`.
+3. Add the source ID to the matching array in `scripts/worker-sources.json`. Novel IDs must also
+   be present in `manga`.
+4. From `scraper-worker/`, run:
+
+   ```bash
+   pnpm run sync-worker-sources
+   ```
+
+   This generates the Worker ID sets and updates `frontend/src/lib/server/workerSourceIds.ts`.
+5. Type-check and verify the source appears in the relevant `/sources` endpoint. Deploy the Worker
+   and frontend after confirming the routing metadata is correct.
+
+---
+
 ## API
 
 | Method | Path | Description |

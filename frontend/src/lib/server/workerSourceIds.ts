@@ -100,6 +100,7 @@ export const WORKER_NOVEL_SOURCE_IDS = new Set([
 
 export const WORKER_ANIME_SOURCE_IDS = new Set([
 	'anichin',
+	'anichinmyid',
 	'anikura',
 	'animeindo',
 	'anisail',

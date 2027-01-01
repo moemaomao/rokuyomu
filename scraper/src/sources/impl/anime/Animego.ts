@@ -34,7 +34,6 @@ import type {
 
 const PER_PAGE_TARGET = 24;
 
-/** Encode extra headers as base64url(JSON) for /api/stream-proxy?headers= */
 function encodeProxyHeaders(headers: Record<string, string>): string {
 	const json = JSON.stringify(headers);
 	const b64 =
@@ -44,10 +43,6 @@ function encodeProxyHeaders(headers: Record<string, string>): string {
 	return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-/**
- * Build a proxied stream URL that goes through the Worker stream-proxy.
- * Frontend / download code should treat this as a normal HLS/MP4 URL.
- */
 function toStreamProxyUrl(
 	rawUrl: string,
 	opts: { referer?: string; headers?: Record<string, string> } = {}
@@ -57,7 +52,6 @@ function toStreamProxyUrl(
 	if (opts.headers && Object.keys(opts.headers).length) {
 		params.set('headers', encodeProxyHeaders(opts.headers));
 	}
-	// Relative path — works both on rokuyomu.workers.dev and local dev
 	return `/api/stream-proxy?${params.toString()}`;
 }
 
@@ -647,7 +641,6 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 
 			const detected = type || this.detectStreamType(u);
 
-			// For HLS / MP4 that need special headers or have CORS, route via stream-proxy
 			let finalUrl = u;
 			if (detected === 'hls' || detected === 'mp4') {
 				const needsProxy =
@@ -695,7 +688,6 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 
 		const origin = base.replace(/\/$/, '');
 
-		// Always keep the embed as fallback for in-player viewing
 		if (mal) {
 			const embedUrl = `${origin}/embed/mal/${mal}?ep=${encodeURIComponent(ep)}&track=sub`;
 			push('Anixo Player', embedUrl, 'embed', {
@@ -710,7 +702,6 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 			});
 		}
 
-		// Try to extract real HLS and proxy it
 		if (mal) {
 			try {
 				const scraped = await this.scrapeAnixoEmbed(origin, mal, ep);
@@ -762,7 +753,6 @@ export class AnimegoSource extends BaseAnimeSource implements IAnimeSource {
 			}
 		}
 
-		// Other player slots (1, 2, 3)
 		for (const slot of [1, 2, 3]) {
 			try {
 				const player = await this.fetchPlayer(animeId, slot);

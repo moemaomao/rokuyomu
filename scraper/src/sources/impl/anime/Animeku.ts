@@ -277,7 +277,6 @@ export class AnimekuSource extends BaseAnimeSource implements IAnimeSource {
 				.slice(0, PER_PAGE_TARGET);
 		}
 
-		// Page > 1
 		if (filter === 'donghua') {
 			const html = await this.fetchHtml('/donghua-list');
 			const $ = cheerio.load(html);
@@ -316,8 +315,6 @@ export class AnimekuSource extends BaseAnimeSource implements IAnimeSource {
 			.filter((it) => this.matchesTypeFilter(it, filter))
 			.slice(0, PER_PAGE_TARGET);
 	}
-
-	// ─── Search ────────────────────────────────────────────────────────────
 
 	async searchAnime(
 		query: string,
@@ -368,8 +365,6 @@ export class AnimekuSource extends BaseAnimeSource implements IAnimeSource {
 		const filter = this.normalizeTypeFilter(opts?.type);
 		return this.dedupeByTitle(items).filter((it) => this.matchesTypeFilter(it, filter));
 	}
-
-	// ─── Details ───────────────────────────────────────────────────────────
 
 	async getAnimeDetails(animeId: string): Promise<AnimeDetails> {
 		let path = this.cleanId(animeId);

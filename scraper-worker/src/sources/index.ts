@@ -59,7 +59,7 @@ export const WORKER_SOURCE_IDS = new Set([
 	'meionovel',
 	'ngomik',
 	'nhvnovels',
-'noicetranslations',		
+	'noicetranslations',
 	'nomadtranslations',
 	'novelib',
 	'novelshaven',
@@ -119,6 +119,7 @@ export const WORKER_NOVEL_SOURCE_IDS = new Set([
 
 export const WORKER_ANIME_SOURCE_IDS = new Set([
 	'anichin',
+	'anichinmyid',
 	'anikura',
 	'animeindo',
 	'anisail',
@@ -211,6 +212,7 @@ const animeInstanceCache = new Map<string, IAnimeSource>();
 
 const animeLoaders: Record<string, () => Promise<IAnimeSource>> = {
 	anichin: async () => new (await import('./impl/anime/Anichin')).AnichinSource(),
+	anichinmyid: async () => new (await import('./impl/anime/Anichinmyid')).AnichinmyidSource(),
 	anikura: async () => new (await import('./impl/anime/Anikura')).AnikuraSource(),
 	animeindo: async () => new (await import('./impl/anime/Animeindo')).AnimeindoSource(),
 	anisail: async () => new (await import('./impl/anime/Anisail')).AnisailSource(),

@@ -55,7 +55,6 @@ export class AnimePaheSource extends BaseAnimeSource implements IAnimeSource {
 		const id = this.cleanId(animeId);
 		const m = id.match(/\/series\/([^/]+)/i);
 		if (m?.[1]) return decodeURIComponent(m[1]);
-		// fallback: strip episode suffix
 		return id
 			.replace(/^\//, '')
 			.replace(/-episode-\d+(?:\.\d+)?(?:-english-subbed|-english-dubbed|-subbed|-dubbed)?$/i, '');
