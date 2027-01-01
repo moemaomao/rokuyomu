@@ -1,18 +1,18 @@
 /**
- * ZonaFilm (zonafilm.shop) — Movie & Series
+ * ZonaFilm (web.zonafilm.team) — Movie & Series
  *
  * Latest  : /  and /page/{n}/  + /tv/ and /tv/page/{n}/ (merged)
  * Search  : /?s={q}  (post_type post + tv)
  * Detail  : /{slug}/  or /tv/{slug}/
  * Episode : /eps/{slug}-episode-{n}/
- * Streams : iframe embeds loaded from the site's player tabs via AJAX
+ * Streams : MuviPro AJAX tabs → iframe embeds (Abyss, etc.)
  * Downloads: #download / .gmr-download-list (safelinkearn base64 decoded)
  *
  * Homepage target: ~24 titles from mixed sections + Series Terbaru / Arsip TV.
  * Episode badge from .gmr-quality-item / Eps meta / TV Show badge.
  * Cloudflare may appear → use fetchWithCf.
  *
- * Domain mirror: zonafilm.in redirects to active host; update BASE if needed.
+ * Domain: zonafilm.shop / zonafilm.in redirect to web.zonafilm.team — update BASE if host changes.
  */
 
 import * as cheerio from 'cheerio';
@@ -25,7 +25,7 @@ import type {
 	MovieTitle
 } from '../../types-movie';
 
-const BASE = 'https://zonafilm.shop';
+const BASE = 'https://web.zonafilm.team';
 const SOURCE_ID = 'zonafilm';
 const SOURCE_NAME = 'ZonaFilm';
 const PAGE_SIZE = 24;
@@ -58,8 +58,13 @@ const BLOCKED_SLUGS = new Set([
 	'contact',
 	'about',
 	'dmca',
+	'dcma',
 	'zonafilm21',
-	'zonafilm'
+	'zonafilm',
+	'order-by-title',
+	'best-rating',
+	'advertisment-zonafilm-xyz',
+	'tutorial-cara-download-movie-di-zonafilm'
 ]);
 
 function absUrl(href: string): string {
@@ -168,7 +173,9 @@ async function loadHtml(url: string): Promise<cheerio.CheerioAPI> {
 function parseCard($: cheerio.CheerioAPI, el: Element): MovieTitle | null {
 	const root = $(el);
 	const link =
-		root.is('a') && root.attr('href') ? root : root.find('a[href*="zonafilm"], a[href]').first();
+		root.is('a') && root.attr('href')
+			? root
+			: root.find('a[href*="zonafilm"], a[href]').first();
 	const href = link.attr('href') || '';
 	if (!href) return null;
 	if (/\/(category|genre|country|year|director|tag|page)\//i.test(href)) return null;
@@ -212,10 +219,11 @@ function parseCard($: cheerio.CheerioAPI, el: Element): MovieTitle | null {
 		root.text().match(/Eps?\s*[:.]?\s*(\d+)/i)?.[0] ||
 		'';
 
+	const combined = `${title} ${badgeText} ${qualityBadge}`;
 	const isSeries =
 		slug.startsWith('tv/') ||
 		/\/tv\//i.test(href) ||
-		/\b(tv\s*show|series|season)\b/i.test(`${title} ${badgeText} ${qualityBadge}`) ||
+		/\b(tv\s*show|series|season)\b/i.test(combined) ||
 		/\bEps?\s*[:.]?\s*\d+/i.test(epsBadge) ||
 		/\bEps?\s*[:.]?\s*\d+/i.test(root.text());
 
@@ -387,26 +395,47 @@ function extractMeta($: cheerio.CheerioAPI): Record<string, string> {
 function isValidEmbed(url: string): boolean {
 	if (!url || !/^https?:\/\//i.test(url)) return false;
 	if (/XXXXXX|about:blank|javascript:/i.test(url)) return false;
-	if (/googlesyndication|doubleclick|facebook|twitter|analytics|zonafilm\.(shop|in)/i.test(url)) {
+	if (
+		/googlesyndication|doubleclick|facebook|twitter|analytics|zonafilm\.(shop|in|team)/i.test(
+			url
+		)
+	) {
 		return false;
 	}
 	if (/\/d\/[a-z0-9]+/i.test(url) && !/\/e\//i.test(url)) return false;
-	if (/safelinkearn|ouo\.|linkvertise/i.test(url)) return false;
+	if (/safelinkearn|ouo\.|linkvertise|gofile|filedon|acefile|pixeldrain/i.test(url)) return false;
+	if (/player\.abyssplayer|abysscdn|abyssplayer|morencius|iamcdn/i.test(url)) return true;
 	if (/\/(e|v|embed|player|watch)\//i.test(url)) return true;
-	return /player|embed|stream|video|abyss|byselapuix|bysel|dood|mixdrop|filemoon|mp4upload|streamtape|vidsrc|ok\.ru|vidhide|luluvdo|morencius|vidmoly|streamwish|voe\.sx/i.test(
+	return /player|embed|stream|video|bysel|dood|mixdrop|filemoon|mp4upload|streamtape|vidsrc|ok\.ru|vidhide|luluvdo|vidmoly|streamwish|voe\.sx|hydra/i.test(
 		url
 	);
 }
 
-async function extractEmbeds(
-	$: cheerio.CheerioAPI,
-	referer: string
-): Promise<MovieStream[]> {
+async function fetchPlayerTab(postId: string, tab: string, referer: string): Promise<string> {
+	const body = new URLSearchParams({
+		action: 'muvipro_player_content',
+		tab,
+		post_id: postId
+	}).toString();
+
+	const res = await fetchWithCf(`${BASE}/wp-admin/admin-ajax.php`, {
+		method: 'POST',
+		headers: {
+			'User-Agent': UA,
+			Accept: 'text/html, */*; q=0.01',
+			'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+			'X-Requested-With': 'XMLHttpRequest',
+			Origin: BASE,
+			Referer: referer
+		},
+		body
+	});
+	return typeof res === 'string' ? res : await (res as Response).text?.() ?? String(res);
+}
+
+async function extractEmbeds($: cheerio.CheerioAPI, referer: string): Promise<MovieStream[]> {
 	const streams: MovieStream[] = [];
 	const seen = new Set<string>();
-	const playerRoot = $('#muvipro_player_content_id');
-	const postId = playerRoot.attr('data-id');
-	if (!playerRoot.length || !postId) return streams;
 
 	const push = (url: string, name: string, serverId: string) => {
 		const u = absUrl(url);
@@ -421,6 +450,15 @@ async function extractEmbeds(
 		});
 	};
 
+	const playerRoot = $('#muvipro_player_content_id, .muvipro_player_content');
+	const postId =
+		playerRoot.attr('data-id') ||
+		$('body')
+			.attr('class')
+			?.match(/postid-(\d+)/)?.[1] ||
+		'';
+
+	// Static iframes already in HTML
 	playerRoot.find('iframe[src], iframe[data-src], iframe[data-lazy-src]').each((_, el) => {
 		const $el = $(el);
 		const src = $el.attr('src') || $el.attr('data-src') || $el.attr('data-lazy-src') || '';
@@ -447,43 +485,27 @@ async function extractEmbeds(
 		}
 	});
 
+	if (!postId) return streams;
+
 	const tabs: Array<{ id: string; label: string }> = [];
-	$('#gmr-tab a[href^="#"]').each((_, el) => {
+	$('#gmr-tab a[href^="#"], ul.muvipro-player-tabs a[href^="#"]').each((_, el) => {
 		const $tab = $(el);
-		const id = ($tab.attr('href') || '').slice(1);
-		if (!id) return;
+		const id = ($tab.attr('href') || '').replace(/^#/, '');
+		if (!id || id === 'download' || !/^p\d+$/i.test(id)) return;
 		tabs.push({
 			id,
 			label: $tab.text().replace(/\s+/g, ' ').trim() || `Server ${tabs.length + 1}`
 		});
 	});
+	if (!tabs.length) {
+		tabs.push({ id: 'p1', label: 'Server 1' });
+	}
 
 	const tabStreams = await Promise.all(
 		tabs.map(async ({ id, label }) => {
 			try {
-				const body = new URLSearchParams({
-					action: 'muvipro_player_content',
-					tab: id,
-					post_id: postId
-				});
-				const response = await fetch(`${BASE}/wp-admin/admin-ajax.php`, {
-					method: 'POST',
-					headers: {
-						'User-Agent': UA,
-						Accept: 'text/html, */*; q=0.01',
-						'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-						'X-Requested-With': 'XMLHttpRequest',
-						Origin: BASE,
-						Referer: referer
-					},
-					body: body.toString(),
-					signal: AbortSignal.timeout(20_000)
-				});
-				if (!response.ok) {
-					throw new Error(`HTTP ${response.status} loading ${label}`);
-				}
-
-				const player = cheerio.load(await response.text());
+				const html = await fetchPlayerTab(postId, id, referer);
+				const player = cheerio.load(html);
 				const found: MovieStream[] = [];
 				player('iframe[src], iframe[data-src], iframe[data-lazy-src]').each((_, el) => {
 					const $frame = player(el);
@@ -507,7 +529,7 @@ async function extractEmbeds(
 				return found;
 			} catch (error) {
 				console.warn(`[ZonaFilm] failed to load ${label} player for ${referer}:`, error);
-				return [];
+				return [] as MovieStream[];
 			}
 		})
 	);
@@ -517,7 +539,7 @@ async function extractEmbeds(
 
 function isDownloadHost(url: string, text = ''): boolean {
 	const u = `${url} ${text}`.toLowerCase();
-	return /gofile|filedon|acefile|pixeldrain|mediafire|krakenfiles|mega\.nz|zippyshare|racaty|hxfile|upstream|solidfiles|userscloud|dbree|anonfiles|mirrored\.to|mp4upload|buzzheavier|byselapuix|safelinkearn|drive\.google|uptobox|filespayouts|filemoon|dood|buzz/i.test(
+	return /gofile|filedon|acefile|pixeldrain|mediafire|krakenfiles|mega\.nz|zippyshare|racaty|hxfile|upstream|solidfiles|userscloud|dbree|anonfiles|mirrored\.to|mp4upload|buzzheavier|byselapuix|safelinkearn|drive\.google|uptobox|filespayouts|filemoon|dood|buzz|fpgo|send\.now|telegra\.ph/i.test(
 		u
 	);
 }
@@ -555,7 +577,7 @@ function extractDownloads($: cheerio.CheerioAPI): MovieStream[] {
 	const seen = new Set<string>();
 
 	const hosterRe =
-		/gofile|filedon|acefile|pixeldrain|mediafire|krakenfiles|mega\.nz|racaty|hxfile|byselapuix|safelinkearn|drive\.google|uptobox|buzzheavier|filespayouts|filemoon|doodstream|\bdood\b/i;
+		/gofile|filedon|acefile|pixeldrain|mediafire|krakenfiles|mega\.nz|racaty|hxfile|byselapuix|safelinkearn|drive\.google|uptobox|buzzheavier|filespayouts|filemoon|doodstream|\bdood\b|fpgo|send\.now/i;
 
 	$(
 		'#download a[href], .gmr-download-list a[href], .gmr-download-wrap a[href], .list-inline.gmr-download-list a[href]'
@@ -583,7 +605,7 @@ function extractDownloads($: cheerio.CheerioAPI): MovieStream[] {
 		const hostLabel =
 			hostText.replace(/\s*\|\s*/g, ' · ').trim() ||
 			(abs.match(
-				/(gofile|filedon|acefile|pixeldrain|mediafire|krakenfiles|mega|byselapuix)/i
+				/(gofile|filedon|acefile|pixeldrain|mediafire|krakenfiles|mega|byselapuix|fpgo)/i
 			)?.[1] ??
 				'Download');
 
@@ -661,8 +683,6 @@ function extractEpisodeLinks(
 		number: i + 1
 	}));
 }
-
-// ── source ─────────────────────────────────────────────────────────────────
 
 export class ZonaFilmMovieSource implements IMovieSource {
 	meta = { flag: 'id', lang: 'ID', isR18: false };
@@ -803,7 +823,7 @@ export class ZonaFilmMovieSource implements IMovieSource {
 			/\btv\s*show\b/i.test($('.gmr-posttype, .post-type, .badge').text());
 
 		let streams = await extractEmbeds($, url);
-		let downloads = extractDownloads($);
+		const downloads = extractDownloads($);
 
 		if (slug.startsWith('tv/') && episodes.length) {
 			streams = streams.filter(
@@ -897,7 +917,12 @@ export class ZonaFilmMovieSource implements IMovieSource {
 			);
 		}
 
-		return (await this.detail(slug)).streams || [];
+		const url = this.detailUrl(slug);
+		const $ = await loadHtml(url);
+		if (isJunkDetailPage($)) return [];
+		const embeds = await extractEmbeds($, url);
+		const downloads = extractDownloads($);
+		return [...embeds, ...downloads];
 	}
 }
 
