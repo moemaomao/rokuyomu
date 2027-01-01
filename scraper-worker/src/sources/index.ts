@@ -135,6 +135,7 @@ export const WORKER_ANIME_SOURCE_IDS = new Set([
 	'nekopoi',
 	'ohentai',
 	'otakudesu',
+	'reynime',
 	'samehadaku'
 ]);
 
@@ -229,6 +230,7 @@ const animeLoaders: Record<string, () => Promise<IAnimeSource>> = {
 	nekopoi: async () => new (await import('./impl/anime/NekoPoi')).NekoPoiSource(),
 	ohentai: async () => new (await import('./impl/anime/Ohentai')).OhentaiSource(),
 	otakudesu: async () => new (await import('./impl/anime/Otakudesu')).OtakudesuSource(),
+	reynime: async () => new (await import('./impl/anime/Reynime')).ReynimeSource(),
 	samehadaku: async () => new (await import('./impl/anime/Samehadaku')).SamehadakuSource(),
 };
 

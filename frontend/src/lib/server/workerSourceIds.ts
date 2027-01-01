@@ -116,6 +116,7 @@ export const WORKER_ANIME_SOURCE_IDS = new Set([
 	'nekopoi',
 	'ohentai',
 	'otakudesu',
+	'reynime',
 	'samehadaku'
 ]);
 
